@@ -14,7 +14,7 @@ type Course = { id: string; title: string; summary: string | null; category: str
 type Path = { id: string; title: string; summary: string | null; versions: { courses: { courseVersionId: string; required?: boolean }[] }[] };
 type Assessment = { id: string; title: string; passPercent: number; questions: Question[] };
 type Survey = { id: string; title: string; anonymous: boolean; questions: Question[] };
-type SurveyResult = { externalUrl?: string; url?: string };
+type CoursewareAccessLink = { externalUrl?: string; contentUrl?: string; contentPath?: string };
 
 const statuses = { ASSIGNED: ['待开始', 'A iniciar'], IN_PROGRESS: ['学习中', 'Em andamento'], COMPLETED: ['已完成', 'Concluído'], CANCELLED: ['已取消', 'Cancelado'] };
 export function LearningScreen() {
@@ -58,9 +58,10 @@ export function LearningScreen() {
     if (!api || !activity.assetId) return;
     setError(''); setMessage('');
     try {
-      const access = await api.request<SurveyResult>(`/learning/courseware/${activity.assetId}/access-link${activity.assetVersion ? `?version=${activity.assetVersion}` : ''}`);
+      const access = await api.request<CoursewareAccessLink>(`/learning/courseware/${activity.assetId}/access-link${activity.assetVersion ? `?version=${activity.assetVersion}` : ''}`);
       if (access?.externalUrl) await Linking.openURL(access.externalUrl);
-      else if (access?.url) await Linking.openURL(new URL(access.url, `${mobileApiBase}/`).toString());
+      else if (access?.contentUrl) await Linking.openURL(access.contentUrl);
+      else if (access?.contentPath) await Linking.openURL(new URL(access.contentPath, new URL(mobileApiBase).origin).toString());
       else setError(label('暂时无法打开此课件，请刷新后重试。', 'Não foi possível abrir este material. Atualize e tente novamente.'));
     } catch (failure) { setError(failure instanceof Error ? failure.message : label('无法打开课件。', 'Não foi possível abrir o material.')); }
   };
