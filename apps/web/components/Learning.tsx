@@ -2,11 +2,13 @@
 import { useState } from 'react';
 import type { LearningEmployee, LearningAssignmentPage, MyLearningAssignmentPage } from '@northstar/contracts';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
+import { LearningManagement } from './LearningManagement';
 
-type AssignmentPage = LearningAssignmentPage & Partial<Pick<MyLearningAssignmentPage, 'linked'>>;
+type AssignmentItem = LearningAssignmentPage['items'][number] & { progress?: { completedActivityIds?: string[]; lastActivityId?: string | null } | null; courseVersion?: { version: number; activities: unknown[] } | null };
+type AssignmentPage = Omit<LearningAssignmentPage, 'items'> & { items: AssignmentItem[] } & Partial<Pick<MyLearningAssignmentPage, 'linked'>>;
 const statuses = { ASSIGNED: '待开始', IN_PROGRESS: '学习中', COMPLETED: '已完成', CANCELLED: '已取消' };
 const date = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN') : '未知';
-export function Learning({ api, permissionCodes, employeeId }: { api: WorkspaceApi; permissionCodes: string[]; employeeId: string | null }) {
+export function Learning({ api, file, permissionCodes, tenantPermissionCodes, employeeId }: { api: WorkspaceApi; file: (path: string) => Promise<Blob>; permissionCodes: string[]; tenantPermissionCodes: string[]; employeeId: string | null }) {
   const [mine, setMine] = useState(true);
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
@@ -32,7 +34,7 @@ export function Learning({ api, permissionCodes, employeeId }: { api: WorkspaceA
     finally { setBusy(false); }
   };
   const refresh = () => { setError(''); setMessage(''); setRevision(value => value + 1); };
-  return <section className="panel" aria-label="学习计划">
+  return <><LearningManagement api={api} file={file} permissionCodes={permissionCodes} tenantPermissionCodes={tenantPermissionCodes} /><section className="panel" aria-label="学习计划">
     <div className="panel-heading"><h2>学习计划</h2><button disabled={busy || plans.loading} onClick={refresh}>刷新学习计划</button></div>
     <p className="muted">查看分配的学习任务并记录开始、完成状态。预计分钟仅供安排，不计算工时或薪酬。</p>
     {[error, plans.error, eligible.error].filter(Boolean).map((text, index) => <p className="notice" role="alert" key={index}>{text}</p>)}
@@ -79,12 +81,13 @@ export function Learning({ api, permissionCodes, employeeId }: { api: WorkspaceA
           {item.summary && <p style={{ whiteSpace: 'pre-wrap' }}>{item.summary}</p>}
           <p>截止日期：{item.dueDate ?? '未设置'} · 预计时长：{item.estimatedMinutes == null ? '未设置' : `${item.estimatedMinutes} 分钟`}</p>
           <p>分配时间：{date(item.assignedAt)}{item.status === 'COMPLETED' ? ` · 完成时间：${date(item.completedAt)}` : ''}</p>
-          {canUpdate && item.employee.id === employeeId && ['ASSIGNED', 'IN_PROGRESS'].includes(item.status) && <button disabled={busy || plans.loading} onClick={() => act(() => api(`/learning-assignments/${item.id}`, 'PATCH', { expectedVersion: item.version, status: item.status === 'ASSIGNED' ? 'IN_PROGRESS' : 'COMPLETED' }))}>{item.status === 'ASSIGNED' ? '开始学习' : '标记完成'}</button>}
+          {item.courseVersion && Array.isArray(item.courseVersion.activities) && item.courseVersion.activities.length > 0 && <section aria-label="课程学习内容"><h4>课程内容 · v{item.courseVersion.version}</h4>{item.courseVersion.activities.filter((activity): activity is Record<string, unknown> => !!activity && typeof activity === 'object' && !Array.isArray(activity)).map((activity, index) => { const activityId = typeof activity.id === 'string' ? activity.id : String(index); const done = item.progress?.completedActivityIds?.includes(activityId) ?? false; return <div key={activityId} className="leader-history"><div><span>{done ? '✓ ' : ''}{String(activity.title ?? `第 ${index + 1} 项`)}</span>{typeof activity.assetId === 'string' && <button type="button" onClick={() => void (async () => { try { const version = typeof activity.assetVersion === 'number' ? `?version=${activity.assetVersion}` : ''; const content = await api<{ externalUrl?: string; contentUrl?: string; contentPath?: string }>(`/learning/courseware/${activity.assetId}/content${version}`); const url = content.externalUrl ?? content.contentUrl ?? content.contentPath; if (url) window.open(url, '_blank', 'noopener,noreferrer'); else throw Error('课件暂不可用，请联系培训管理员。'); } catch (failure) { setError(failure instanceof Error ? failure.message : '课件打开失败。'); } })()}>打开课件</button>}{canUpdate && item.employee.id === employeeId && ['ASSIGNED', 'IN_PROGRESS'].includes(item.status) && <button type="button" disabled={busy} onClick={() => act(() => api(`/learning-assignments/${item.id}/progress`, 'PATCH', { expectedVersion: item.version, completedActivityIds: done ? item.progress?.completedActivityIds?.filter(id => id !== activityId) ?? [] : [...(item.progress?.completedActivityIds ?? []), activityId], lastActivityId: activityId }))}>{done ? '撤销完成' : '标记已学'}</button>}<span>{activity.required === false ? '选修' : '必修'}</span></div></div>; })}</section>}
+          {canUpdate && item.employee.id === employeeId && ['ASSIGNED', 'IN_PROGRESS'].includes(item.status) && !(item.courseVersion && item.courseVersion.activities.length > 0) && <button disabled={busy || plans.loading} onClick={() => act(() => api(`/learning-assignments/${item.id}`, 'PATCH', { expectedVersion: item.version, status: item.status === 'ASSIGNED' ? 'IN_PROGRESS' : 'COMPLETED' }))}>{item.status === 'ASSIGNED' ? '开始学习' : '标记完成'}</button>}
           {!mine && selected?.id === item.employee.id && !eligible.loading && ['ASSIGNED', 'IN_PROGRESS'].includes(item.status) && <button disabled={busy || plans.loading} onClick={() => act(() => api(`/learning-assignments/${item.id}/cancel`, 'POST', { expectedVersion: item.version }))}>取消分配</button>}
         </article>)}
         {plans.data?.items.length === 0 && <p className="empty">暂无学习计划。</p>}
       </>}
       <nav className="chart-toolbar" aria-label="学习计划分页"><button disabled={busy || plans.loading || page <= 1} onClick={() => setPage(value => value - 1)}>上一页</button><span>第 {page} 页 · 共 {plans.data?.total ?? 0} 条</span><button disabled={busy || plans.loading || !plans.data || page * 20 >= plans.data.total} onClick={() => setPage(value => value + 1)}>下一页</button></nav>
     </>}
-  </section>;
+  </section></>;
 }
