@@ -8,7 +8,7 @@ import { mobileApiBase } from '../src/config';
 
 type Activity = { id: string; title: string; type?: string; required?: boolean; assetId?: string; assetVersion?: number; externalUrl?: string; assessmentId?: string; surveyId?: string; questions?: Question[] };
 type Question = { id: string; prompt: string; type: string; options?: string[]; scaleMin?: number; scaleMax?: number };
-type Assignment = { id: string; title: string; summary: string | null; dueDate: string | null; estimatedMinutes: number | null; status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'; completedAt: string | null; assignedAt: string | null; version: number; progress?: { completedActivityIds?: string[]; lastActivityId?: string | null }; courseVersion?: { version: number; activities: Activity[] } | null };
+type Assignment = { id: string; title: string; summary: string | null; dueDate: string | null; estimatedMinutes: number | null; status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'; completedAt: string | null; assignedAt: string | null; version: number; progress?: { completedActivityIds?: string[]; lastActivityId?: string | null }; courseVersion?: { id?: string; courseId?: string; version: number; activities: Activity[] } | null };
 type AssignmentPage = { linked: boolean; items: Assignment[]; total: number };
 type Course = { id: string; title: string; summary: string | null; category: string | null; status: string; versions: { id: string; version: number; activities: Activity[]; estimatedMinutes: number | null }[] };
 type Path = { id: string; title: string; summary: string | null; versions: { courses: { courseVersionId: string; required?: boolean }[] }[] };
@@ -27,13 +27,13 @@ export function LearningScreen() {
   const [assessmentId, setAssessmentId] = useState(''), [surveyTarget, setSurveyTarget] = useState<Activity | null>(null), [answers, setAnswers] = useState<Record<string, unknown>>({});
   const canRead = !!context?.permissionCodes.includes('learning.read');
   const canUpdate = !!context?.permissionCodes.includes('learning.update_self');
-  const assignments = useRemote<AssignmentPage>(canRead && page === 'mine' ? '/learning-assignments/mine?page=1&pageSize=50' : null);
+  const assignments = useRemote<AssignmentPage>(canRead ? '/learning-assignments/mine?page=1&pageSize=50' : null);
   const courses = useRemote<Course[]>(canRead && page === 'catalog' ? '/learning/courses' : null);
   const paths = useRemote<Path[]>(canRead && page === 'catalog' ? '/learning/paths' : null);
   const assessment = useRemote<Assessment>(assessmentId ? `/learning/assessments/${assessmentId}` : null);
   const survey = useRemote<Survey>(surveyTarget?.surveyId ? `/learning/surveys/${surveyTarget.surveyId}` : null);
   const labelStatus = (status: Assignment['status']) => statuses[status][pt ? 1 : 0];
-  const reload = () => { setError(''); if (page === 'mine') assignments.reload(); else { courses.reload(); paths.reload(); } };
+  const reload = () => { setError(''); assignments.reload(); if (page === 'catalog') { courses.reload(); paths.reload(); } };
   const completedIds = (item: Assignment) => item.progress?.completedActivityIds ?? [];
   const activityRows = useMemo(() => assignments.data?.items.map(item => ({ item, activities: item.courseVersion?.activities ?? [] })) ?? [], [assignments.data]);
   const run = async (work: () => Promise<unknown>, success?: string) => {
@@ -47,6 +47,13 @@ export function LearningScreen() {
     const done = new Set(completedIds(item)); done.add(activity.id);
     void run(() => api!.request(`/learning-assignments/${item.id}/progress`, { method: 'PATCH', body: JSON.stringify({ expectedVersion: item.version, completedActivityIds: [...done], lastActivityId: activity.id }) }), label('学习进度已更新。', 'Progresso atualizado.'));
   };
+  const isAssigned = (course: Course) => assignments.data?.items.some(item => item.courseVersion?.courseId ? item.courseVersion.courseId === course.id : item.title === course.title && item.courseVersion?.version === course.versions[0]?.version) ?? false;
+  const enrollCourse = (course: Course) => void run(async () => {
+    await api!.request(`/learning/courses/${course.id}/enroll`, { method: 'POST' });
+    setPage('mine');
+    assignments.reload();
+    courses.reload();
+  }, label('课程已加入我的学习计划。', 'Curso adicionado ao meu plano de aprendizagem.'));
   const openCourseware = async (activity: Activity) => {
     if (!api || !activity.assetId) return;
     setError(''); setMessage('');
@@ -87,7 +94,7 @@ export function LearningScreen() {
         {activities.length === 0 && canUpdate && item.status === 'IN_PROGRESS' && <Action title={label('标记完成', 'Marcar como concluído')} disabled={busy} onPress={() => void run(() => api!.request(`/learning-assignments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ expectedVersion: item.version, status: 'COMPLETED' }) }))} />}
         {item.status === 'COMPLETED' && <Text style={ui.subtitle}>{label('完成时间：', 'Concluído em: ')}{item.completedAt ? new Date(item.completedAt).toLocaleDateString(locale) : '—'}</Text>}
       </View>)}{assignments.data?.items.length === 0 && <Text style={ui.subtitle}>{label('暂无学习计划。', 'Nenhum plano de aprendizagem.')}</Text>}</> : <>
-        <RemoteStatus {...courses} reload={reload} />{courses.data?.map(course => <View style={ui.card} key={course.id}><Text style={ui.label}>{course.title}</Text><Text style={ui.subtitle}>{course.category ?? label('课程', 'Curso')} · v{course.versions[0]?.version ?? course.status}</Text>{!!course.summary && <Text style={ui.body}>{course.summary}</Text>}<Text style={ui.subtitle}>{label('课件活动：', 'Atividades: ')}{course.versions[0]?.activities?.length ?? 0}</Text></View>)}
+        <RemoteStatus {...courses} reload={reload} />{courses.data?.map(course => { const assigned = isAssigned(course); return <View style={ui.card} key={course.id}><Text style={ui.label}>{course.title}</Text><Text style={ui.subtitle}>{course.category ?? label('课程', 'Curso')} · v{course.versions[0]?.version ?? course.status}</Text>{!!course.summary && <Text style={ui.body}>{course.summary}</Text>}<Text style={ui.subtitle}>{label('课件活动：', 'Atividades: ')}{course.versions[0]?.activities?.length ?? 0}</Text><Action title={assigned ? label('已加入我的计划', 'Já está no meu plano') : label('加入学习计划', 'Adicionar ao plano')} secondary={assigned} disabled={busy || assignments.loading || assigned} onPress={() => enrollCourse(course)} /></View>; })}
         <Text style={ui.section}>{label('学习路径', 'Trilhas')}</Text><RemoteStatus {...paths} reload={reload} />{paths.data?.map(path => <View style={ui.card} key={path.id}><Text style={ui.label}>{path.title}</Text>{!!path.summary && <Text style={ui.body}>{path.summary}</Text>}<Text style={ui.subtitle}>{label('课程数：', 'Cursos: ')}{path.versions[0]?.courses?.length ?? 0}</Text></View>)}
         {courses.data?.length === 0 && paths.data?.length === 0 && <Text style={ui.subtitle}>{label('当前没有开放的课程或学习路径。', 'Não há cursos ou trilhas abertos.')}</Text>}
       </>}
