@@ -1,0 +1,188 @@
+import type { components } from './generated';
+export type { paths, components } from './generated';
+
+export type UUID = string;
+export type ApiPage<T> = { items: T[]; page: number; pageSize: number; total: number };
+export type ApiErrorCode = 'VALIDATION_ERROR' | 'UNAUTHENTICATED' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'RATE_LIMITED' | 'INTERNAL_ERROR' | 'REQUEST_ERROR';
+export type ApiFieldError = { field: string; rules: string[] };
+export type ApiError = { statusCode: number; code: ApiErrorCode; message: string | string[]; fieldErrors?: ApiFieldError[]; requestId: string };
+export type WorkflowStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type WorkflowBusinessType = 'HC_REQUEST' | 'LEAVE_REQUEST' | 'EMPLOYEE_TRANSFER' | 'EMPLOYEE_SEPARATION' | 'ATTENDANCE_CORRECTION' | 'SALARY_CHANGE';
+export type UserSummary = { id: UUID; displayName: string; email: string; roleCodes: string[] };
+export type OrgUnitType = 'GROUP' | 'COMPANY' | 'BUSINESS_UNIT' | 'BUSINESS_DIVISION' | 'DEPARTMENT' | 'TEAM' | 'OTHER';
+export type OrgUnit = { id: UUID; parentId?: UUID | null; type: OrgUnitType; code: string; name: string; active: boolean; level: number; costCenterId?: UUID | null; costCenter?: CostCenter | null; leadership?: OrganizationLeadershipBinding[]; directCount?: number; subtreeCount?: number };
+export type Job = { id: UUID; code: string; title: string; description: string; active: boolean };
+export type Position = { id: UUID; orgUnitId: UUID; jobId?: UUID | null; code: string; title: string; active: boolean; maxOccupants: number; job?: Job | null; gradeId?: UUID | null; costCenterId?: UUID | null; versionId?: UUID; jobVersionId?: UUID | null; approvedHc?: number; approvedFte?: number; allowMultipleHolders?: boolean };
+export type ReportingLine = { type: 'SOLID' | 'DOTTED' | 'PROJECT'; source: 'POSITION' | 'ASSIGNMENT' | 'DEPARTMENT'; contextLabel: string | null; targetPositionId: UUID; targetPositionTitle: string; holders: { id: UUID; fullName: string; status: string }[] };
+export type EmploymentAssignment = { id: UUID; employeeId: UUID; positionId: UUID; kind: 'PRIMARY' | 'SECONDARY'; validFrom: string; validTo: string | null; cancelledAt: string | null; reason: string; workloadFte: number | string; hcUnits: number; position?: (Position & { orgUnit: OrgUnit }) | null; positionHistoryAvailable?: boolean; reporting?: ReportingLine[] };
+export type PositionRoleMapping = { id: UUID; positionId: UUID; roleId: UUID; assignmentKinds: ('PRIMARY' | 'SECONDARY')[]; validFrom: string; validTo: string | null; cancelledAt: string | null; reason: string };
+export type RoleGrant = { roleCode: string; dataScope: string; orgUnitIds: UUID[]; permissionCodes: string[]; source: 'DIRECT' | 'POSITION'; sourceId: UUID };
+export type UiLocale = 'pt-BR' | 'zh-CN';
+export type UserContext = { user: { id: UUID; displayName: string; employeeId: UUID | null; orgUnitId: UUID | null; roleCodes: string[]; uiLocale: UiLocale | null }; permissionCodes: string[]; dataScopes: string[]; grants: RoleGrant[] };
+export type EmploymentSnapshot = { employee: (EmployeeSummary & { position: Position; supervisor: { displayName: string } | null }) | null; assignments: EmploymentAssignment[]; organizationPath: OrgUnit[]; asOf: string; totalWorkloadFte?: number; profileIsCurrent?: boolean; organizationPathUsesCurrentMaster: boolean };
+export type DirectoryEntry = { id: UUID; fullName: string; orgUnitId: UUID | null; organizationName: string | null; positionTitle: string | null; positionHistoryAvailable?: boolean };
+export type EmployeeSummary = { id: UUID; employeeNo: string; fullName: string; orgUnitId: UUID | null; positionId: UUID | null; status: string; orgUnit?: OrgUnit | null; position?: Position | null; positionHistoryAvailable?: boolean };
+export type EmployeeDetail = EmployeeSummary & { email?: string | null; phone?: string | null; hireDate?: string | null; supervisor?: { id: UUID; displayName: string } | null; profileVersion: number; canEditProfile: boolean; canConfirmArrival: boolean; canManageAccount: boolean; fieldAccess: { email: EmployeeFieldAccess; phone: EmployeeFieldAccess } };
+export type WorkflowTask = { id: UUID; instanceId: UUID; stepOrder: number; status: string; assignedAt: string; instance: { id: UUID; businessType: WorkflowBusinessType; businessId: UUID; requesterUserId: UUID; submittedAt: string; status: WorkflowStatus } };
+
+export type CostCenter = { id: UUID; code: string; name: string; active: boolean };
+export type OrgLeadership = { id: UUID; orgUnitId: UUID; employeeId: UUID; kind: 'PRIMARY' | 'ACTING'; validFrom: string; validTo: string | null; cancelledAt: string | null; reason: string; employee: { id: UUID; fullName: string; status: string } };
+export type HCBudget = { id: UUID; orgUnitId: UUID; positionId: UUID; fiscalYear: number; plannedCount: number; occupiedCount: number | null; remainingCount: number | null; orgUnit: { id: UUID; name: string }; position: Position };
+export type HCRequest = { id: UUID; requestNo: string; budgetId: UUID; orgUnitId: UUID; positionId: UUID; requestedCount: number; reason: string; neededBy: string; status: string; requesterUserId: UUID; orgUnit: { name: string }; position: Position };
+export type WorkAccount = { id: UUID; displayName: string; email: string };
+export type WorkflowTemplate = { id: UUID; name: string; businessType: WorkflowBusinessType; version: number; active: boolean; steps: { name?: string; stepOrder: number; approverUserId: UUID | null; approverRoleId: UUID | null; approverOrgLeader?: boolean }[] };
+export type ApprovalTaskDetail = { task: WorkflowTask; requesterName: string; business: { requestNo?: string; requestedCount?: number; reason?: string; neededBy?: string; orgUnit?: { name: string }; position?: { title: string }; startAt?: string; endAt?: string; requestedAt?: string; leaveType?: { name: string }; currency?: string; amount?: string | number; effectiveOn?: string } | null };
+
+export type RoleDefinition = { fieldPolicies?: RoleFieldPolicy[]; id: UUID; code: string; name: string; version: number; isSystem: boolean; active: boolean; dataScope: 'TENANT' | 'ORG_SUBTREE' | 'SELECTED_ORGS' | 'SELF'; permissionCodes: string[]; orgUnitIds: UUID[]; references: { assignments: number; positionMappings: number; workflowSteps: number } };
+export type RoleImpactPreview = { roleId: UUID; version: number; active: boolean; permissionCodes: string[]; dataScope: RoleDefinition['dataScope']; orgUnitIds: UUID[]; directUsers: { userId: UUID; displayName: string; employeeNo: string | null; status: string }[]; derivedUsers: { userId: UUID; displayName: string; employeeNo: string | null; assignmentId: UUID; positionId: UUID; orgUnitId: UUID; kind: string }[]; workflowReferences: { stepId: UUID; templateId: UUID; name: string; active: boolean; version: number; stepOrder: number }[]; pendingTasks: { id: UUID; instanceId: UUID; assigneeUserId: UUID; stepOrder: number }[]; impactToken: string };
+export type PermissionDefinition = { code: string; module: string; description: string };
+export type DirectRoleAssignment = { userId: UUID; version: number; roleIds: UUID[] };
+
+export type OrganizationChart = components['schemas']['OrganizationChart'];
+export type OrganizationChartPosition = components['schemas']['OrganizationChartPosition'];
+export type OrganizationChartNode = components['schemas']['OrganizationChartNode'];
+export type OrganizationChartCapacityMode = components['schemas']['OrganizationChartCapacityMode'];
+export type OrganizationSnapshot = components['schemas']['OrganizationSnapshot'];
+export type OrganizationCapacitySummary = components['schemas']['OrganizationCapacitySummary'];
+export type OrganizationVersion = components['schemas']['OrganizationVersion'];
+export type OrgVersion = components['schemas']['OrganizationVersion'];
+export type OrganizationSnapshotUnit = components['schemas']['OrganizationSnapshotUnit'];
+export type OrganizationSnapshotPosition = components['schemas']['OrganizationSnapshotPosition'];
+export type OrganizationLeadershipBinding = components['schemas']['OrganizationLeadershipBinding'];
+export type OrganizationMigrationIssue = components['schemas']['OrganizationMigrationIssue'];
+export type OrganizationCatalog = components['schemas']['OrganizationCatalog'];
+export type OrganizationCatalogItem = components['schemas']['OrganizationCatalogItem'];
+export type OrganizationSalaryBand = components['schemas']['OrganizationSalaryBand'];
+export type OrganizationChange = components['schemas']['OrganizationChange'];
+export type OrganizationChangeInput = components['schemas']['OrganizationChangeInput'];
+export type OrganizationDecisionInput = components['schemas']['OrganizationDecisionInput'];
+export type OrganizationJDVersion = components['schemas']['OrganizationJDVersion'];
+export type OrganizationPositionJD = components['schemas']['OrganizationPositionJD'];
+export type OrganizationVirtualMembership = components['schemas']['OrganizationVirtualMembership'];
+
+export type CapacitySummary = OrganizationCapacitySummary;
+export type Catalog = OrganizationCatalog;
+export type Change = OrganizationChange;
+export type WorkflowTemplateStep = { name?: string; stepOrder: number; approverUserId?: UUID | null; approverRoleId?: UUID | null; approverOrgLeader?: boolean };
+
+export type RoleFieldPolicy = components['schemas']['RoleFieldPolicy'];
+export type EmployeeFieldAccess = components['schemas']['EmployeeFieldAccess'];
+export type AuthorizationGrant = components['schemas']['AuthorizationGrant'];
+export type CurrentAuthorizationView = components['schemas']['CurrentAuthorizationView'];
+export type AuthorizationEvent = components['schemas']['AuthorizationEvent'];
+export type AuthorizationEventPage = components['schemas']['AuthorizationEventPage'];
+
+export type OrganizationTypeRulesView = components['schemas']['OrganizationTypeRulesView'];
+export type OrganizationTypeAuditView = components['schemas']['OrganizationTypeAuditView'];
+
+export type OrganizationIdentityBrief = components['schemas']['OrganizationIdentityBrief'];
+
+export type OrganizationIdentityVersion = components['schemas']['OrganizationIdentityVersion'];
+
+export type OrganizationIdentity = components['schemas']['OrganizationIdentity'];
+
+export type OrganizationIdentityList = components['schemas']['OrganizationIdentityList'];
+
+export type OrganizationIdentityHistory = components['schemas']['OrganizationIdentityHistory'];
+
+export type OrganizationIdentityCreateInput = components['schemas']['OrganizationIdentityCreateInput'];
+
+export type MyVirtualOrganizationsView = components['schemas']['MyVirtualOrganizationsView'];
+export type MyVirtualOrganizationMembership = components['schemas']['MyVirtualOrganizationMembership'];
+
+export type ProjectAllocationSummary = components['schemas']['ProjectAllocationSummary'];
+export type ProjectAllocationInput = components['schemas']['ProjectAllocationInput'];
+
+export type CostAllocationRecord = components['schemas']['CostAllocationRecord'];
+export type EmployeeCostAllocationView = components['schemas']['EmployeeCostAllocationView'];
+export type MyCostAllocationView = components['schemas']['MyCostAllocationView'];
+
+export type Notification = components['schemas']['Notification'];
+export type NotificationPage = components['schemas']['NotificationPage'];
+
+export type AttendanceSettings = components['schemas']['AttendanceSettings'];
+
+export type LeaveType = components['schemas']['LeaveType'];
+export type WorkCalendar = components['schemas']['WorkCalendar'];
+export type WorkCalendarInput = components['schemas']['WorkCalendarInput'];
+export type LeavePolicyVersion = components['schemas']['LeavePolicyVersion'];
+export type LeavePolicyInput = components['schemas']['LeavePolicyInput'];
+
+export type AttendanceEmployee = components['schemas']['AttendanceEmployee'];
+
+export type AttendancePunch = components['schemas']['AttendancePunch'];
+
+export type AttendancePunchPage = components['schemas']['AttendancePunchPage'];
+
+export type LeaveRequestInput = components['schemas']['LeaveRequestInput'];
+
+export type LeaveRequest = components['schemas']['LeaveRequest'];
+
+export type LeaveRequestPage = components['schemas']['LeaveRequestPage'];
+
+export type AttendanceCorrectionInput = components['schemas']['AttendanceCorrectionInput'];
+
+export type AttendanceCorrection = components['schemas']['AttendanceCorrection'];
+
+export type AttendanceCorrectionPage = components['schemas']['AttendanceCorrectionPage'];
+
+export type LearningEmployee = components['schemas']['LearningEmployee'];
+
+export type LearningAssignmentInput = components['schemas']['LearningAssignmentInput'];
+
+export type LearningAssignment = components['schemas']['LearningAssignment'];
+
+export type LearningAssignmentPage = components['schemas']['LearningAssignmentPage'];
+
+export type MyLearningAssignmentPage = components['schemas']['MyLearningAssignmentPage'];
+
+export type BlacklistInput = components['schemas']['BlacklistInput'];
+
+export type BlacklistEntry = components['schemas']['BlacklistEntry'];
+
+export type BlacklistPage = components['schemas']['BlacklistPage'];
+
+export type UserDisplay = components['schemas']['UserDisplay'];
+
+export type ServiceRequestInput = components['schemas']['ServiceRequestInput'];
+
+export type ServiceRequest = components['schemas']['ServiceRequest'];
+
+export type ServiceRequestMessage = components['schemas']['ServiceRequestMessage'];
+
+export type ServiceRequestPage = components['schemas']['ServiceRequestPage'];
+
+export type ServiceMessagePage = components['schemas']['ServiceMessagePage'];
+
+export type ServiceReplyResult = components['schemas']['ServiceReplyResult'];
+
+export type AuditLogItem = components['schemas']['AuditLogItem'];
+
+export type AuditLogPage = components['schemas']['AuditLogPage'];
+
+export type LoginResult = components['schemas']['LoginResult'];
+export type ChangePasswordInput = components['schemas']['ChangePasswordInput'];
+export type ChangePasswordResult = components['schemas']['ChangePasswordResult'];
+export type EmployeeAccount = components['schemas']['EmployeeAccount'];
+export type EmployeeAccountView = components['schemas']['EmployeeAccountView'];
+export type AccountCredentialResult = components['schemas']['AccountCredentialResult'];
+export type AccountLinkResult = components['schemas']['AccountLinkResult'];
+export type AccountProvisionInput = components['schemas']['AccountProvisionInput'];
+export type AccountLinkInput = components['schemas']['AccountLinkInput'];
+export type AccountResetPasswordInput = components['schemas']['AccountResetPasswordInput'];
+export type EmployeeFormMetadata = components['schemas']['EmployeeFormMetadata'];
+export type EmployeeFormOptions = components['schemas']['EmployeeFormOptions'];
+export type EmployeeProfileUpdateInput = components['schemas']['EmployeeProfileUpdateInput'];
+export type EmployeeProfileUpdateResult = components['schemas']['EmployeeProfileUpdateResult'];
+export type MyEmployeeProfile = components['schemas']['MyEmployeeProfile'];
+export type MyEmployeeProfileView = components['schemas']['MyEmployeeProfileView'];
+export type RecruitingCandidate = components['schemas']['RecruitingCandidate'];
+export type RecruitingCandidateInput = components['schemas']['RecruitingCandidateInput'];
+export type RecruitingCandidateUpdate = components['schemas']['RecruitingCandidateUpdate'];
+export type RecruitingOfferInput = components['schemas']['RecruitingOfferInput'];
+export type RecruitingOffer = components['schemas']['RecruitingOffer'];
+export type RecruitingOfferStatusInput = components['schemas']['RecruitingOfferStatusInput'];
+export type RecruitingHCOption = components['schemas']['RecruitingHCOption'];
+export type RecruitingCandidatePage = components['schemas']['RecruitingCandidatePage'];
+export type RecruitingOfferPage = components['schemas']['RecruitingOfferPage'];
+export type RecruitingHCOptionPage = components['schemas']['RecruitingHCOptionPage'];

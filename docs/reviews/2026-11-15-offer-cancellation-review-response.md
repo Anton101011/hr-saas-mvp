@@ -1,0 +1,8 @@
+# Offer 撤销审查复核
+
+独立静态审查原文保存在同目录 offer-cancellation-claude-review.md。实际HTTP已在成本分配全量验收执行通过。
+
+1. 对“待入职任职应当前收尾”的建议暂不采用。此路径明确只允许PRE_ONBOARDING，员工尚未确认到岗；任职属于入职安排，撤销应作废，不能因计划到岗日期已过就制造实际任职历史。PositionLedger仅将ACTIVE/SUSPENDED/PENDING_EXIT计为在岗，待入职通过PositionReservation预留管理。实际离职路径则结束已经发生的任职，语义有意不同。虚拟成员与成本配置是已发布的有效期配置，其历史发布事实仍须保留，不能等同于实际在岗证明。HTTP覆盖取消后预留释放和已到岗不能取消。
+2. endAssignmentSources中的positionReservation可选链位于旧转岗/离职逻辑，不属于本次新增。真实TransactionClient必有该delegate，未发现当前运行缺陷；作为后续该路径维护时的清理项记录，不借本次变更扩大重构范围。
+
+原审查未运行测试，结论中的严重度建立在“所有关联期间都代表实际在岗”这一假设之上；本项目应按上面的明确业务语义解读。日后若允许PRE_ONBOARDING转回或重新入职，须新增独立状态流而不能复用撤销路径。

@@ -1,0 +1,22 @@
+const assert=require('node:assert/strict');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
+(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.CHROME_EXECUTABLE_PATH ? { executablePath: process.env.CHROME_EXECUTABLE_PATH } : {})});
+ const page=await browser.newPage({viewport:{width:1440,height:1000},acceptDownloads:true});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:8000');await page.waitForLoadState('networkidle');
+ await page.getByRole('button',{name:'组织架构',exact:false}).first().click();
+ const chart=page.locator('#organization-viewer');await chart.locator('svg').waitFor();
+ const count=await chart.locator('[data-chart-node]').count();assert.ok(count>1);
+ await chart.getByRole('button',{name:'横向',exact:true}).click();assert.equal(await chart.getByRole('button',{name:'横向',exact:true}).getAttribute('aria-pressed'),'true');
+ await chart.getByRole('button',{name:'放大',exact:true}).click();assert.ok((await chart.locator('.chart-toolbar').textContent()).includes('110%'));
+ await chart.getByRole('button',{name:'全屏',exact:true}).click();assert.ok((await chart.getAttribute('class')).includes('org-fullscreen'));await page.keyboard.press('Escape');assert.ok(!(await chart.getAttribute('class')).includes('org-fullscreen'));await chart.getByRole('button',{name:'全屏',exact:true}).waitFor();
+ const svgDownload=page.waitForEvent('download');await chart.getByRole('button',{name:'下载 SVG',exact:true}).click();assert.equal((await svgDownload).suggestedFilename(),'组织架构.svg');
+ const pngDownload=page.waitForEvent('download');await chart.getByRole('button',{name:'下载 PNG',exact:true}).click();assert.equal((await pngDownload).suggestedFilename(),'组织架构.png');
+ await chart.getByRole('button',{name:'重置',exact:true}).click();
+ const root=chart.locator('[data-chart-node]').last();const id=await root.getAttribute('data-chart-node');await chart.getByLabel('查看局部组织').selectOption(id);assert.ok(await chart.locator('[data-chart-node]').count()<=count);
+ await chart.getByRole('button',{name:'重置',exact:true}).click();
+ await page.screenshot({path:'/tmp/hr-organization-desktop.png',fullPage:true});
+ await page.getByRole('button',{name:'维护',exact:true}).first().click();await page.locator('#org-metadata-form').waitFor();assert.equal(await page.locator('#org-metadata-form input[name="cost_center_code"]').count(),1);await page.getByRole('button',{name:'关闭',exact:true}).click();
+ await page.setViewportSize({width:390,height:844});await page.screenshot({path:'/tmp/hr-organization-mobile-web.png',fullPage:true});
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({nodeCount:count,checks:['horizontal','zoom','fullscreen/Escape','SVG download','PNG download','subtree','metadata form','390px screenshot'],errors}));await browser.close();
+})().catch(e=>{console.error(e);process.exit(1);});

@@ -1,0 +1,52 @@
+'use client';
+import { createContext, FormEvent, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { CostCenter, HCBudget, HCRequest, OrgUnit, UserContext, LoginResult, ChangePasswordResult } from '@northstar/contracts';
+import { hasWorkspacePermission } from '../workspace-permissions';
+import { WorkspaceLogin } from '../WorkspaceLogin';
+import { WorkspacePasswordChange } from '../WorkspacePasswordChange';
+import { useLocale } from '../i18n/LocaleProvider';
+import { apiErrorMessage } from '@northstar/i18n';
+import { WorkspaceApiError, type WorkspaceApi, type WorkspaceMutation } from '../workspace-api';
+type Session = {revision:number;context:UserContext;api:WorkspaceApi;can:(permission:string)=>boolean;busy:boolean;message:string;units:OrgUnit[];costs:CostCenter[];budgets:HCBudget[];requests:HCRequest[];mutate:WorkspaceMutation;refresh:()=>Promise<void>;logout:()=>void;changePassword:(currentPassword:string,newPassword:string)=>Promise<void>};
+const SessionContext=createContext<Session|null>(null);
+export function useWorkspaceSession(){const session=useContext(SessionContext);if(!session)throw Error('WorkspaceSessionProvider is required');return session;}
+export function WorkspaceSessionProvider({children}:{children:React.ReactNode}){
+  const {locale,setLocale}=useLocale();
+  const sessionGeneration = useRef(0);
+  const [revision,setRevision]=useState(0);
+  const [token,setToken]=useState('');const [passwordToken,setPasswordToken]=useState('');const [context,setContext]=useState<UserContext|null>(null);
+  const [busy,setBusy]=useState(false);const [message,setMessage]=useState('');
+  const [units,setUnits]=useState<OrgUnit[]>([]);const [costs,setCosts]=useState<CostCenter[]>([]);
+  const [budgets,setBudgets]=useState<HCBudget[]>([]);const [requests,setRequests]=useState<HCRequest[]>([]);
+  const can=(permission:string)=>hasWorkspacePermission(context,permission);
+  const request=useCallback(async <T,>(path:string,method='GET',body?:unknown,access=token):Promise<T>=>{
+    const generation=sessionGeneration.current;
+    let response: Response;
+    try { response=await fetch(`/api/v1${path}`,{method,headers:{Accept:'application/json',...(access?{Authorization:`Bearer ${access}`}:{ }),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)}); }
+    catch(error) { const code=error instanceof DOMException && error.name==='TimeoutError'?'TIMEOUT':'NETWORK_ERROR'; throw new WorkspaceApiError(apiErrorMessage(locale,code),0,code); }
+    const data=await response.json().catch(()=>null);
+    if(generation!==sessionGeneration.current)throw new WorkspaceApiError(apiErrorMessage(locale,'SESSION_CHANGED'),0,'SESSION_CHANGED');
+    if(!response.ok){if(response.status===401&&access){sessionGeneration.current++;setToken('');setPasswordToken('');setContext(null);setUnits([]);setBudgets([]);setRequests([]);setCosts([]);}const code=typeof data?.code==='string'?data.code:String(response.status);throw new WorkspaceApiError(apiErrorMessage(locale,code),response.status,code,Array.isArray(data?.fieldErrors)?data.fieldErrors:[]);}return data as T;
+  },[token,locale]);
+  const load=useCallback(async(current=context)=>{
+    if(!current)return;
+    const permitted=(permission:string)=>hasWorkspacePermission(current,permission);
+    const rows=await Promise.all([permitted('organization.read')?request<OrgUnit[]>('/org-units'):Promise.resolve([]),permitted('organization.read')?request<CostCenter[]>('/cost-centers'):Promise.resolve([]),permitted('hc.read')?request<HCBudget[]>('/hc-budgets'):Promise.resolve([]),permitted('hc.read')?request<{items:HCRequest[]}>('/hc-requests'):Promise.resolve({items:[]})]);
+    setUnits(rows[0]);setCosts(rows[1]);setBudgets(rows[2]);setRequests(rows[3].items);
+  },[context,request]);
+  useEffect(()=>{load().catch(error=>setMessage(error.message));},[load]);
+  const act=async(work:()=>Promise<unknown>,successMessage='已保存，数据已刷新。')=>{if(busy||!context)return;setBusy(true);setMessage('');try{await work();const fresh=await request<UserContext>('/me');if(JSON.stringify(fresh)!==JSON.stringify(context))setContext(fresh);await load(fresh);setRevision(value=>value+1);setMessage(successMessage);}catch(error){setMessage(error instanceof Error?error.message:'操作失败');}finally{setBusy(false);}};
+  const form=(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();return Object.fromEntries(new FormData(event.currentTarget));};
+  const login=async(event:FormEvent<HTMLFormElement>)=>{const data=form(event);if(busy)return;setBusy(true);setMessage('');try{const result=await request<LoginResult>('/auth/login','POST',{account:data.account,password:data.password},'');if(result.passwordChangeRequired){setToken('');setContext(null);setPasswordToken(result.accessToken);return;}setPasswordToken('');const me=await request<UserContext>('/me','GET',undefined,result.accessToken);if(me.user.uiLocale)setLocale(me.user.uiLocale);setToken(result.accessToken);setContext(me);setUnits([]);}catch(error){setMessage(error instanceof Error?error.message:'登录失败');}finally{setBusy(false);}};
+  const logout=()=>{sessionGeneration.current++;setToken('');setPasswordToken('');setContext(null);setUnits([]);setCosts([]);setBudgets([]);setRequests([]);setLocale('pt-BR');setMessage('已退出登录');};
+  const changePassword=async(currentPassword:string,newPassword:string)=>{
+    const access=passwordToken||token;
+    if(!access)throw Error('请重新登录后修改密码。');
+    const result=await request<ChangePasswordResult>('/auth/password','POST',{currentPassword,newPassword},access);
+    if(!result.changed||!result.reauthenticate)throw Error('密码修改结果无效，请重新登录确认。');
+    logout();setMessage('密码已更新，请重新登录。');
+  };
+  if (passwordToken) return <WorkspacePasswordChange changePassword={changePassword} cancel={logout}/>;
+  if (!context) return <WorkspaceLogin submit={login} busy={busy} message={message}/>;
+  return <SessionContext.Provider value={{revision,context,api:request,can,busy,message,units,costs,budgets,requests,mutate:act,refresh:()=>act(async()=>{},'已刷新数据与权限。'),logout,changePassword}}>{children}</SessionContext.Provider>;
+}

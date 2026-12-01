@@ -1,0 +1,1 @@
+export { BusinessType, CandidateStatus, CertificateRequestStatus, CertificateType, DataScope, EmployeeStatus, HCRequestStatus, OfferStatus, OrgUnitType, Prisma, PrismaClient, TaskStatus, TrainingCourseStatus, TrainingParticipationStatus, TrainingSessionStatus, WorkflowActionType, WorkflowStatus } from '@prisma/client';

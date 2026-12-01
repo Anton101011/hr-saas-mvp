@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Northstar HR",
+    "slug": "northstar-hr",
+    "scheme": "northstarhr",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": { "bundleIdentifier": "com.northstar.hr", "supportsTablet": true },
+    "plugins": ["expo-router"]
+  }
+}

@@ -1,0 +1,4 @@
+fastapi>=0.139,<1
+uvicorn>=0.51,<1
+openpyxl>=3.1,<4
+python-multipart>=0.0.20,<1

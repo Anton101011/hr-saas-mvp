@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f6f8">
+    <title>Northstar People</title>
+    <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/organization-chart.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#overview" aria-label="Northstar People 首页">
+          <span class="brand-mark">N</span>
+          <span class="brand-copy"><strong>northstar</strong><small>PEOPLE PLATFORM</small></span>
+        </a>
+        <div class="workspace-switcher">
+          <span class="workspace-avatar">N</span>
+          <span class="workspace-name"><strong>Northstar</strong><small>Demo workspace</small></span>
+          <span class="chevron">⌄</span>
+        </div>
+        <div class="nav-label">WORKSPACE</div>
+        <nav class="main-nav" aria-label="主导航">
+          <button class="nav-item active" data-view="overview"><span class="nav-icon">◫</span><span>概览</span></button>
+          <button class="nav-item" data-view="hc"><span class="nav-icon">▦</span><span>HC 与预算</span><span class="nav-count" id="hc-nav-count"></span></button>
+          <button class="nav-item" data-view="hiring"><span class="nav-icon">♧</span><span>招聘与 Offer</span></button>
+          <button class="nav-item" data-view="people"><span class="nav-icon">♙</span><span>员工</span></button>
+          <button class="nav-item" data-view="organization"><span class="nav-icon">⌘</span><span>组织架构</span></button>
+          <button class="nav-item" data-view="approvals"><span class="nav-icon">◷</span><span>审批中心</span><span class="nav-count" id="approval-nav-count"></span></button>
+        </nav>
+        <div class="nav-label nav-label-spaced">MANAGE</div>
+        <nav class="main-nav" aria-label="管理导航">
+          <button class="nav-item" data-view="attendance"><span class="nav-icon">◉</span><span>考勤与假期</span></button>
+          <button class="nav-item" data-view="payroll"><span class="nav-icon">＄</span><span>工资单</span></button>
+          <button class="nav-item" data-view="salary"><span class="nav-icon">↗</span><span>调薪审批</span></button>
+          <button class="nav-item" data-view="service-center"><span class="nav-icon">▤</span><span>员工服务中心</span></button>
+          <button class="nav-item" data-view="messages"><span class="nav-icon">✉</span><span>消息中心</span></button>
+          <button class="nav-item" data-view="blacklist"><span class="nav-icon">⊘</span><span>黑名单</span></button>
+          <button class="nav-item" data-view="roles"><span class="nav-icon">⚙</span><span>用户与权限</span></button>
+        </nav>
+        <div class="sidebar-footer">
+          <div class="support-card"><span class="support-icon">✳</span><div><strong>需要帮助？</strong><small>查看产品使用指南</small></div><span class="external-icon">↗</span></div>
+          <div class="profile-mini"><span class="avatar avatar-indigo" id="sidebar-avatar">A</span><span class="profile-copy"><strong id="sidebar-user-name">Alex Morgan</strong><small id="sidebar-user-role">HR administrator</small></span><button class="more-button" aria-label="个人菜单">···</button></div>
+        </div>
+      </aside>
+
+      <div class="main-column">
+        <header class="topbar">
+          <button class="mobile-menu" id="mobile-menu" aria-label="打开导航">☰</button>
+          <div class="breadcrumbs"><span>Northstar</span><span class="crumb-slash">/</span><strong id="page-crumb">概览</strong></div>
+          <div class="topbar-actions">
+            <label class="demo-switcher"><span>演示身份</span><select id="user-switcher" aria-label="切换演示身份"></select></label>
+            <button class="icon-button" aria-label="搜索">⌕</button>
+            <button class="icon-button notification-button" aria-label="通知">♧<i></i></button>
+            <span class="avatar avatar-indigo top-avatar" id="top-avatar">A</span>
+          </div>
+        </header>
+        <main id="page-content" class="page-content" tabindex="-1"></main>
+      </div>
+    </div>
+
+    <dialog id="modal" class="modal">
+      <div class="modal-content" id="modal-content"></div>
+    </dialog>
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>

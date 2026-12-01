@@ -1,0 +1,94 @@
+// Mutating real-backend browser acceptance test, restricted to the local fixture.
+const assert = require('node:assert/strict');
+const { readFileSync, mkdirSync } = require('node:fs');
+const path = require('node:path');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
+if (process.env.ALLOW_LOCAL_HTTP_TESTS !== 'yes') throw Error('Set ALLOW_LOCAL_HTTP_TESTS=yes to write explicit development fixtures');
+const credentials = JSON.parse(readFileSync(path.resolve(__dirname, '../../../.local/demo-accounts.json'), 'utf8'));
+const base = 'http://127.0.0.1:4000/api/v1';
+async function api(token, endpoint, method = 'GET', body) {
+  const response = await fetch(base + endpoint, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  assert.ok(response.ok, `${endpoint} returned ${response.status}`); return response.json();
+}
+(async () => {
+  const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_EXECUTABLE_PATH ? { executablePath: process.env.CHROME_EXECUTABLE_PATH } : {}) });
+  const errors = [];
+  async function login(name) {
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto('http://127.0.0.1:3000'); await page.waitForLoadState('networkidle');
+    await page.getByLabel('工号 / 账号').fill(credentials.accounts[name].email);
+    await page.getByLabel('密码', { exact: true }).fill(credentials.accounts[name].password);
+    const pending = page.waitForResponse(response => response.url().endsWith('/auth/login') && response.request().method() === 'POST');
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    const response = await pending; assert.equal(response.status(), 200);
+    const token = (await response.json()).accessToken;
+    await page.getByText('已登录', { exact: true }).waitFor();
+    return { page, token };
+  }
+  async function save(page, button, endpoint, method, status) {
+    const pending = page.waitForResponse(response => response.url().endsWith(endpoint) && response.request().method() === method);
+    await page.getByRole('button', { name: button, exact: true }).click();
+    const response = await pending; assert.equal(response.status(), status, `${button} returned ${response.status()}`);
+    const body = await response.json();
+    await page.getByRole('button', { name: '刷新数据', exact: true }).waitFor();
+    return body;
+  }
+  const admin = await login('admin');
+  const department = (await api(admin.token, '/org-units')).find(u => u.code === 'LOCAL-RD');
+  const approver = (await api(admin.token, '/users?q=approver%40northstar.local'))[0];
+  const stamp = Date.now().toString(36).toUpperCase();
+  const title = `浏览器验收职位 ${stamp}`;
+  await admin.page.getByRole('button', { name: '职位与编制', exact: false }).click();
+  await admin.page.getByLabel('职务编码', { exact: true }).fill(`WEB-J-${stamp}`);
+  await admin.page.getByLabel('职务名称', { exact: true }).fill(`浏览器职务 ${stamp}`);
+  const job = await save(admin.page, '新增职务', '/jobs', 'POST', 201);
+  await admin.page.getByLabel('职位所属组织').selectOption(department.id);
+  await admin.page.getByLabel('职位关联职务').selectOption(job.id);
+  await admin.page.getByLabel('职位编码', { exact: true }).fill(`WEB-P-${stamp}`);
+  await admin.page.getByLabel('职位名称', { exact: true }).fill(title);
+  await admin.page.getByLabel('初始 HC', { exact: true }).fill('2');
+  await admin.page.getByLabel('初始 FTE', { exact: true }).fill('2');
+  const position = await save(admin.page, '新增职位', '/positions', 'POST', 201);
+  await admin.page.getByRole('button', { name: 'HC 与预算', exact: false }).click();
+  await admin.page.getByText('配置核定年度预算（管理员）', { exact: true }).click();
+  await admin.page.getByLabel('核定预算职位').selectOption(position.id);
+  await admin.page.getByLabel('核定人数', { exact: true }).fill('2');
+  const budget = await save(admin.page, '保存年度预算', '/hc-budgets', 'PUT', 200);
+  await admin.page.getByRole('button', { name: '审批配置', exact: false }).click();
+  await admin.page.locator('[data-flow-node]').first().waitFor();
+  while(await admin.page.locator('[data-flow-node]').count()>1)await admin.page.getByRole('button',{name:`删除第${await admin.page.locator('[data-flow-node]').count()}步`,exact:true}).click();
+  await admin.page.locator('.workflow-node-select').first().click();
+  await admin.page.getByLabel('节点审批成员').selectOption(approver.id);
+  await save(admin.page, '发布新版本', '/workflow-templates', 'PUT', 200);
+  const manager = await login('manager');
+  await manager.page.getByRole('button', { name: 'HC 与预算', exact: false }).click();
+  await manager.page.locator('select[name="budgetId"]').selectOption(budget.id);
+  await manager.page.getByLabel('期望到岗日期', { exact: true }).fill(`${new Date().getUTCFullYear()}-12-20`);
+  await manager.page.getByLabel('申请原因', { exact: true }).fill(`真实浏览器联调 ${stamp}`);
+  const request = await save(manager.page, '保存草稿', '/hc-requests', 'POST', 201);
+  const row = manager.page.getByRole('row').filter({ hasText: request.requestNo });
+  const submitted = manager.page.waitForResponse(response => response.url().endsWith(`/hc-requests/${request.id}/submit`));
+  await row.getByRole('button', { name: '提交审批', exact: true }).click(); assert.equal((await submitted).status(), 200);
+  await row.getByText('待审批', { exact: true }).waitFor();
+  const reviewer = await login('approver');
+  await reviewer.page.getByRole('button', { name: '审批中心', exact: false }).click();
+  const tasks = await api(reviewer.token, '/workflow-tasks?status=PENDING');
+  const index = tasks.findIndex(task => task.instance.businessId === request.id); assert.ok(index >= 0);
+  await reviewer.page.getByRole('button', { name: '查看详情', exact: true }).nth(index).click();
+  await reviewer.page.getByText(request.requestNo, { exact: true }).waitFor();
+  await reviewer.page.getByLabel('审批意见', { exact: true }).fill('真实浏览器验收通过');
+  mkdirSync('/tmp/hr-live-screenshots', { recursive: true });
+  await reviewer.page.screenshot({ path: '/tmp/hr-live-screenshots/approval-detail.png', fullPage: true });
+  await save(reviewer.page, '批准申请', '/decision', 'POST', 200);
+  await manager.page.getByRole('button', { name: '刷新数据', exact: true }).click();
+  await row.getByText('已通过', { exact: true }).waitFor();
+  const used = (await api(manager.token, '/hc-budgets')).find(b => b.id === budget.id);
+  assert.equal(used.occupiedCount, 1); assert.equal(used.remainingCount, 1);
+  await manager.page.screenshot({ path: '/tmp/hr-live-screenshots/approved-request.png', fullPage: true });
+  await reviewer.page.setViewportSize({ width: 390, height: 844 });
+  await reviewer.page.screenshot({ path: '/tmp/hr-live-screenshots/approval-mobile-width.png', fullPage: true });
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ result: 'passed', requestNo: request.requestNo, checks: ['real browser login', 'Job and Position creation', 'annual budget configuration', 'HC template publication', 'manager request submission', 'reviewer approval', 'request and quota refresh', '390px layout'], errors }));
+  await browser.close();
+})().catch(error => { console.error(error.message); process.exit(1); });

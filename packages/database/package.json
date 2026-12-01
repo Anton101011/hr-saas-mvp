@@ -1,0 +1,17 @@
+{
+  "name": "@northstar/database",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "prisma db seed",
+    "test:constraints": "node --test test/*.test.mjs"
+  },
+  "dependencies": { "@prisma/client": "^6.19.0", "dotenv": "^16.4.7" },
+  "devDependencies": { "prisma": "^6.19.0", "tsx": "^4.20.6", "@electric-sql/pglite": "^0.5.12" },
+  "prisma": { "seed": "tsx prisma/seed.ts" }
+}

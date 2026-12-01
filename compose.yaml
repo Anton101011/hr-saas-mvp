@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: northstar
+      POSTGRES_PASSWORD: northstar
+      POSTGRES_DB: northstar_hr
+    ports:
+      - "5432:5432"
+    volumes:
+      - northstar-postgres:/var/lib/postgresql/data
+
+volumes:
+  northstar-postgres:

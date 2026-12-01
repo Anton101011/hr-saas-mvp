@@ -1,0 +1,44 @@
+import {EmployeeProfileController} from './employee-profile.controller';
+import {EmployeeProfileService} from './employee-profile.service';
+import { CostAllocationController } from './cost-allocation.controller';
+import { CostAllocationService } from './cost-allocation.service';
+import { ProjectAllocationController } from './project-allocation.controller';
+import { ProjectAllocationService } from './project-allocation.service';
+import { MyVirtualOrganizationsController } from './my-virtual-organizations.controller';
+import { MyVirtualOrganizationsService } from './my-virtual-organizations.service';
+import { OrganizationIdentityController } from './organization-identity.controller';
+import { OrganizationIdentityService } from './organization-identity.service';
+import { OrganizationTypeRulesController } from './organization-type-rules.controller';
+import { OrganizationTypeRulesService } from './organization-type-rules.service';
+import { JobProfileController, JobProfileSelfController } from './job-profile.controller';
+import { JobProfileService } from './job-profile.service';
+import { CompetencyController } from './competency.controller';
+import { CompetencyService } from './competency.service';
+import { JdDraftController } from './jd-draft.controller';
+import { JdDraftService } from './jd-draft.service';
+import { OrganizationPlanController } from './organization-plan.controller';
+import { OrganizationPlanService } from './organization-plan.service';
+import { EmployeeChangeController } from './employee-change.controller';
+import { EmployeeChangeService } from './employee-change.service';
+import { WorkflowsModule } from '../workflows/workflows.module';
+import { OrgChartController } from './org-chart.controller';
+import { OrgChartService } from './org-chart.service';
+import { DepartmentManagementController } from './department-management.controller';
+import { DepartmentManagementService } from './department-management.service';
+import { OrganizationTemporalController } from './organization-temporal.controller';
+import { OrganizationTemporalService } from './organization-temporal.service';
+import { OrganizationCatalogController } from './organization-catalog.controller';
+import { OrganizationCatalogService } from './organization-catalog.service';
+import { OrganizationWorkspaceController } from './organization-workspace.controller';
+import { OrganizationWorkspaceService } from './organization-workspace.service';
+import { Module } from '@nestjs/common';
+import { PeopleController } from './people.controller';
+import { PeopleService } from './people.service';
+import { EmploymentService } from './employment.service';
+import { EmploymentController } from './employment.controller';
+import { PositionLedgerController } from './position-ledger.controller';
+import { PositionDefinitionService } from './position-definition.service';
+import { PositionReportingService } from './position-reporting.service';
+
+@Module({ imports: [WorkflowsModule], controllers: [EmployeeProfileController, CostAllocationController, ProjectAllocationController, MyVirtualOrganizationsController, OrganizationIdentityController, OrganizationTypeRulesController, JobProfileController, JobProfileSelfController, CompetencyController, JdDraftController, OrganizationPlanController, EmployeeChangeController, OrgChartController, DepartmentManagementController, OrganizationTemporalController, OrganizationCatalogController, OrganizationWorkspaceController, PeopleController, EmploymentController, PositionLedgerController], providers: [EmployeeProfileService, CostAllocationService, ProjectAllocationService, MyVirtualOrganizationsService, OrganizationIdentityService, OrganizationTypeRulesService, JobProfileService, CompetencyService, JdDraftService, OrganizationPlanService, EmployeeChangeService, OrgChartService, DepartmentManagementService, OrganizationTemporalService, OrganizationCatalogService, OrganizationWorkspaceService, PeopleService, EmploymentService, PositionDefinitionService, PositionReportingService] })
+export class PeopleModule {}

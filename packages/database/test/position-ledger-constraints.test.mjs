@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+const require = createRequire(process.env.HR_DB_CHECK_ROOT ? `${process.env.HR_DB_CHECK_ROOT}/check.cjs` : import.meta.url);
+const { PGlite } = require('@electric-sql/pglite');
+const { btree_gist } = require('@electric-sql/pglite/contrib/btree_gist');
+
+test('additive ledger migration preserves data and enforces dated staffing/reporting context', async () => {
+  const db = new PGlite({ extensions: { btree_gist } });
+  let checks = 0;
+  const fail = async (sql, args, code) => { await assert.rejects(db.query(sql, args), error => error.code === code); checks++; };
+  const ta = randomUUID(), tb = randomUUID(), oa = randomUUID(), ob = randomUUID(), job = randomUUID();
+  const a = randomUUID(), b = randomUUID(), c = randomUUID(), foreign = randomUUID(), employee = randomUUID(), pending = randomUUID(), assignment = randomUUID();
+  try {
+    await db.exec(await readFile(new URL('../prisma/migrations/20261027090000_initial/migration.sql', import.meta.url), 'utf8'));
+    await db.query('INSERT INTO "Tenant" (id,slug,name) VALUES ($1,\'a\',\'A\'),($2,\'b\',\'B\')', [ta, tb]);
+    await db.query('INSERT INTO "OrgUnit" (id,"tenantId",type,code,name) VALUES ($1,$2,\'COMPANY\',\'A\',\'A\'),($3,$4,\'COMPANY\',\'B\',\'B\')', [oa, ta, ob, tb]);
+    await db.query('INSERT INTO "Job" (id,"tenantId",code,title) VALUES ($1,$2,\'DEV\',\'Developer\')', [job, ta]);
+    for (const [id, code] of [[a, 'A'], [b, 'B'], [c, 'C']]) await db.query('INSERT INTO "Position" (id,"tenantId","orgUnitId","jobId",code,title,"maxOccupants") VALUES ($1,$2,$3,$4,$5,$5,3)', [id, ta, oa, job, code]);
+    await db.query('INSERT INTO "Position" (id,"tenantId","orgUnitId",code,title) VALUES ($1,$2,$3,\'F\',\'Foreign\')', [foreign, tb, ob]);
+    await db.query('INSERT INTO "Employee" (id,"tenantId","employeeNo","fullName","orgUnitId","positionId",status) VALUES ($1,$2,\'1\',\'Active\',$3,$4,\'ACTIVE\'),($5,$2,\'2\',\'Pending\',$3,$4,\'PRE_ONBOARDING\')', [employee, ta, oa, a, pending]);
+    await db.query('INSERT INTO "EmploymentAssignment" (id,"tenantId","employeeId","positionId",kind,"validFrom",reason) VALUES ($1,$2,$3,$4,\'PRIMARY\',\'2026-01-01Z\',\'existing\')', [assignment, ta, employee, a]);
+    await db.exec(await readFile(new URL('../prisma/migrations/20261027110000_position_ledger/migration.sql', import.meta.url), 'utf8'));
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM "JobVersion"')).rows[0].n, 1); checks++;
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM "PositionVersion"')).rows[0].n, 4); checks++;
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM "EmploymentAssignment" WHERE "employeeId"=$1', [employee])).rows[0].n, 1); checks++;
+    const reservation = (await db.query('SELECT * FROM "PositionReservation" WHERE "employeeId"=$1', [pending])).rows[0];
+    assert.ok(reservation.plannedAssignmentId); checks++;
+    await fail('INSERT INTO "PositionCapacity" (id,"tenantId","positionId","approvedHc","approvedFte","validFrom",reason) VALUES ($1,$2,$3,1,1,\'2099-01-01Z\',\'overlap\')', [randomUUID(), ta, a], '23P01');
+    await fail('UPDATE "EmploymentAssignment" SET "workloadFte"=1.001 WHERE id=$1', [assignment], '23514');
+    await fail('UPDATE "EmploymentAssignment" SET "hcUnits"=2 WHERE id=$1', [assignment], '23514');
+    await db.query('UPDATE "Position" SET "maxOccupants"=0 WHERE id=$1', [c]); checks++;
+    const relation = 'INSERT INTO "PositionReportingRelation" (id,"tenantId","sourcePositionId","targetPositionId",type,"validFrom",reason) VALUES ($1,$2,$3,$4,$5,\'2099-01-01Z\',\'test\')';
+    await db.query(relation, [randomUUID(), ta, a, b, 'SOLID']);
+    await fail(relation, [randomUUID(), ta, a, c, 'SOLID'], '23P01');
+    await db.query(relation, [randomUUID(), ta, a, c, 'DOTTED']); checks++;
+    await fail(relation, [randomUUID(), ta, a, c, 'DOTTED'], '23P01');
+    await fail(relation, [randomUUID(), ta, b, b, 'DOTTED'], '23514');
+    await fail(relation, [randomUUID(), ta, b, foreign, 'DOTTED'], '23503');
+    const override = 'INSERT INTO "AssignmentReportingOverride" (id,"tenantId","sourceAssignmentId","targetPositionId",type,mode,"validFrom",reason) VALUES ($1,$2,$3,$4,$5,$6,\'2099-01-01Z\',\'test\')';
+    await fail(override, [randomUUID(), ta, assignment, b, 'SOLID', 'ADD'], '23514');
+    await db.query(override, [randomUUID(), ta, assignment, b, 'SOLID', 'REPLACE']);
+    await fail(override, [randomUUID(), ta, assignment, c, 'SOLID', 'REPLACE'], '23P01');
+    await fail('UPDATE "PositionReservation" SET status=\'CONVERTED\' WHERE id=$1', [reservation.id], '23514');
+    await fail('UPDATE "PositionReservation" SET status=\'CONVERTED\',"endedAt"=CURRENT_TIMESTAMP,"convertedAssignmentId"=$1 WHERE id=$2', [assignment, reservation.id], '23503');
+    await db.query('UPDATE "PositionReservation" SET status=\'CONVERTED\',"endedAt"=CURRENT_TIMESTAMP,"convertedAssignmentId"="plannedAssignmentId" WHERE id=$1', [reservation.id]); checks++;
+    const role = randomUUID(), mapping = randomUUID();
+    await db.query('INSERT INTO "Role" (id,"tenantId",code,name) VALUES ($1,$2,\'position-template\',\'Template\')', [role, ta]);
+    await db.query('INSERT INTO "PositionRoleMapping" (id,"tenantId","positionId","roleId","validFrom",reason) VALUES ($1,$2,$3,$4,\'2099-01-01Z\',\'default scope\')', [mapping, ta, a, role]);
+    assert.equal((await db.query('SELECT ("assignmentKinds")[1]::text AS kind FROM "PositionRoleMapping" WHERE id=$1', [mapping])).rows[0].kind, 'PRIMARY'); checks++;
+    await fail('UPDATE "PositionRoleMapping" SET "assignmentKinds"=ARRAY[]::"AssignmentKind"[] WHERE id=$1', [mapping], '23514');
+    assert.equal(checks, 20);
+  } finally { await db.close(); }
+});

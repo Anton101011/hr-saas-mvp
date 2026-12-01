@@ -1,0 +1,2461 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+enum UiLocale {
+  PT_BR
+  ZH_CN
+}
+enum LeaveUnit {
+  WORKDAY
+  HALF_DAY
+  HOUR
+}
+enum ConfigurationVersionStatus {
+  DRAFT
+  PUBLISHED
+  RETIRED
+}
+enum LeavePolicyScopeType {
+  TENANT
+  ORG_UNIT
+  POSITION
+}
+enum LeaveBalanceEntryKind {
+  OPENING
+  MANUAL_CREDIT
+  MANUAL_DEBIT
+  RESERVATION
+  CONSUMPTION
+  RELEASE
+  REVERSAL
+}
+enum OrganizationIdentityKind {
+  LEGAL_ENTITY
+  OPERATING_UNIT
+}
+
+enum OrgUnitType {
+  GROUP
+  COMPANY
+  BUSINESS_UNIT
+  BUSINESS_DIVISION
+  DEPARTMENT
+  TEAM
+  OTHER
+}
+enum EmployeeStatus {
+  PRE_ONBOARDING
+  ACTIVE
+  PENDING_EXIT
+  SUSPENDED
+  SEPARATED
+  CANCELLED
+}
+enum AssignmentKind {
+  PRIMARY
+  SECONDARY
+}
+enum ReportingType {
+  SOLID
+  DOTTED
+  PROJECT
+}
+enum ReportingOverrideMode {
+  ADD
+  REPLACE
+}
+enum ReservationStatus {
+  RESERVED
+  CONVERTED
+  RELEASED
+}
+enum DataScope {
+  TENANT
+  ORG_SUBTREE
+  SELECTED_ORGS
+  SELF
+}
+enum HCRequestStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+enum CandidateStatus {
+  NEW
+  SCREENING
+  OFFERED
+  HIRED
+  REJECTED
+}
+enum OfferStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  CANCELLED
+}
+enum BusinessType {
+  HC_REQUEST
+  LEAVE_REQUEST
+  EMPLOYEE_TRANSFER
+  EMPLOYEE_SEPARATION
+  ATTENDANCE_CORRECTION
+  SALARY_CHANGE
+}
+enum WorkflowStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+enum TaskStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SKIPPED
+}
+enum WorkflowActionType {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  CANCELLED
+}
+enum ChangeType {
+  TRANSFER
+  SEPARATION
+}
+enum SeparationType {
+  VOLUNTARY
+  INVOLUNTARY
+  OTHER
+}
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+enum PunchType {
+  IN
+  OUT
+}
+enum CorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+enum LearningStatus {
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+enum PayrollBatchStatus {
+  DRAFT
+  IMPORTED
+  PUBLISHED
+  CANCELLED
+}
+enum SalaryChangeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+enum ServiceRequestStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_EMPLOYEE
+  RESOLVED
+  CLOSED
+}
+enum BlacklistSubjectType {
+  CANDIDATE
+  FORMER_EMPLOYEE
+  OTHER
+}
+enum BlacklistStatus {
+  ACTIVE
+  REVOKED
+}
+enum CertificateType {
+  EMPLOYMENT
+  PAYROLL
+}
+enum CertificateRequestStatus {
+  PENDING
+  ISSUED
+  REJECTED
+  CANCELLED
+}
+enum TrainingCourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+enum TrainingSessionStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+enum TrainingParticipationStatus {
+  ENROLLED
+  ATTENDED
+  ABSENT
+  CANCELLED
+}
+enum PerformanceCycleStatus {
+  DRAFT
+  OPEN
+  CLOSED
+}
+enum PerformanceReviewStatus {
+  DRAFT
+  SELF_SUBMITTED
+  MANAGER_SUBMITTED
+  ACKNOWLEDGED
+  APPEALED
+  APPEAL_RESOLVED
+}
+enum PerformanceAppealOutcome {
+  UPHELD
+  REVISED
+}
+enum DevelopmentPlanStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+enum DevelopmentActionType {
+  COURSE
+  PROJECT
+  MENTORING
+  OTHER
+}
+enum DevelopmentActionStatus {
+  PLANNED
+  COMPLETED
+  CANCELLED
+}
+enum TalentNominationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+enum WarningStatus {
+  ISSUED
+  ACKNOWLEDGED
+  APPEALED
+  REVIEWED
+  WITHDRAWN
+}
+enum ConfidentialReportStatus {
+  SUBMITTED
+  TRIAGED
+  INVESTIGATING
+  FEEDBACK_SENT
+  CLOSED
+}
+
+model Tenant {
+  costAllocationProfiles EmployeeCostAllocationProfile[]
+  costAllocations EmployeeCostAllocation[]
+  costAllocationLines EmployeeCostAllocationLine[]
+  organizationIdentities OrganizationIdentity[]
+  organizationIdentityVersions OrganizationIdentityVersion[]
+  roleFieldPolicies RoleFieldPolicy[]
+  organizationPlans OrganizationPlan[]
+  competencies Competency[]
+  jobProfiles JobProfile[]
+  jobProfileVersions JobProfileVersion[]
+  profileRequirements ProfileRequirement[]
+  positionProfiles PositionProfileBinding[]
+  competencyAssessments CompetencyAssessment[]
+  jdDrafts JDDraft[]
+  orgUnitVersion_tenant OrgUnitVersion[] @relation("OrgUnitVersion_tenant")
+  orgCapacity_tenant OrgCapacity[] @relation("OrgCapacity_tenant")
+  employeeStatusPeriod_tenant EmployeeStatusPeriod[] @relation("EmployeeStatusPeriod_tenant")
+  orgLeadershipBinding_tenant OrgLeadershipBinding[] @relation("OrgLeadershipBinding_tenant")
+  jobCategory_tenant JobCategory[] @relation("JobCategory_tenant")
+  grade_tenant Grade[] @relation("Grade_tenant")
+  jDVersion_tenant JDVersion[] @relation("JDVersion_tenant")
+  positionJDAssignment_tenant PositionJDAssignment[] @relation("PositionJDAssignment_tenant")
+  virtualOrgMembership_tenant VirtualOrgMembership[] @relation("VirtualOrgMembership_tenant")
+  organizationChange_tenant OrganizationChange[] @relation("OrganizationChange_tenant")
+  organizationEvent_tenant OrganizationEvent[] @relation("OrganizationEvent_tenant")
+  salaryBand_tenant SalaryBand[] @relation("SalaryBand_tenant")
+  organizationMigrationIssue_tenant OrganizationMigrationIssue[] @relation("OrganizationMigrationIssue_tenant")
+  jobFamily_tenant JobFamily[] @relation("JobFamily_tenant")
+  careerSequence_tenant CareerSequence[] @relation("CareerSequence_tenant")
+  jobDescription_tenant JobDescription[] @relation("JobDescription_tenant")
+  virtualOrg_tenant VirtualOrg[] @relation("VirtualOrg_tenant")
+  id                  String @id @default(uuid()) @db.Uuid
+  slug                String @unique
+  name                String
+  businessTimeZone    String @default("UTC")
+  attendanceSettingsVersion Int @default(1)
+  createdAt           DateTime @default(now())
+  users               User[]
+  orgUnits            OrgUnit[]
+  positions           Position[]
+  jobs                Job[]
+  employmentAssignments EmploymentAssignment[]
+  positionRoleMappings PositionRoleMapping[]
+  jobVersions JobVersion[]
+  positionVersions PositionVersion[]
+  positionCapacities PositionCapacity[]
+  reportingRelations PositionReportingRelation[]
+  reportingOverrides AssignmentReportingOverride[]
+  positionReservations PositionReservation[]
+  employees           Employee[]
+  roles               Role[]
+  rolePermissions     RolePermission[]
+  roleAssignments     UserRole[]
+  roleScopes          RoleOrgScope[]
+  budgets             HCBudget[]
+  hcRequests          HCRequest[]
+  candidates          Candidate[]
+  offers              Offer[]
+  workflowTemplates   WorkflowTemplate[]
+  workflowInstances   WorkflowInstance[]
+  workflowTasks       WorkflowTask[]
+  workflowActions     WorkflowAction[]
+  leaveTypes          LeaveType[]
+  leaveRequests       LeaveRequest[]
+  workCalendars       WorkCalendar[]
+  workCalendarVersions WorkCalendarVersion[]
+  calendarHolidays    WorkCalendarHoliday[]
+  leavePolicyVersions LeavePolicyVersion[]
+  leaveBalanceEntries LeaveBalanceEntry[]
+  punches             AttendancePunch[]
+  corrections         AttendanceCorrection[]
+  employeeChanges     EmployeeChange[]
+  learningAssignments LearningAssignment[]
+  payrollBatches      PayrollBatch[]
+  payslips            Payslip[]
+  payslipLines        PayslipLine[]
+  notifications       Notification[]
+  serviceRequests     ServiceRequest[]
+  serviceMessages     ServiceRequestMessage[]
+  auditLogs           AuditLog[]
+  costCenters         CostCenter[]
+  orgLeadership       OrgLeadership[]
+  blacklistEntries    BlacklistEntry[]
+  salaryChanges      SalaryChange[]
+  certificateRequests CertificateRequest[]
+  certificateIssues CertificateIssue[]
+  trainingCourses TrainingCourse[]
+  trainingSessions TrainingSession[]
+  trainingParticipations TrainingParticipation[]
+  trainingFeedback TrainingFeedback[]
+  performanceCycles PerformanceCycle[]
+  performanceReviews PerformanceReview[]
+  performanceGoals PerformanceGoal[]
+  performanceReviewEvents PerformanceReviewEvent[]
+  developmentPlans DevelopmentPlan[]
+  developmentGoals DevelopmentGoal[]
+  developmentActions DevelopmentAction[]
+  talentNominations TalentNomination[]
+  talentNominationEvents TalentNominationEvent[]
+  warningRecords WarningRecord[]
+  warningEvents WarningEvent[]
+  confidentialReports ConfidentialReport[]
+  confidentialReportIdentities ConfidentialReportIdentity[]
+  confidentialReportEvents ConfidentialReportEvent[]
+}
+
+model User {
+  requestedPlans OrganizationPlan[] @relation("PlanRequester")
+  reviewedPlans OrganizationPlan[] @relation("PlanReviewer")
+  authoredProfiles JobProfile[] @relation("ProfileAuthor")
+  reviewedProfiles JobProfile[] @relation("ProfileReviewer")
+  authoredJDDrafts JDDraft[] @relation("DraftAuthor")
+  reviewedJDDrafts JDDraft[] @relation("DraftReviewer")
+  assessedCompetencies CompetencyAssessment[] @relation("AssessmentAssessor")
+  organizationChange_requestedBy OrganizationChange[] @relation("OrganizationChange_requestedBy")
+  organizationChange_reviewer OrganizationChange[] @relation("OrganizationChange_reviewer")
+  id                 String @id @default(uuid()) @db.Uuid
+  tenantId           String @db.Uuid
+  email              String
+  displayName        String
+  uiLocale           UiLocale?
+  accessVersion      Int @default(1)
+  sessionVersion     Int @default(1)
+  mustChangePassword Boolean @default(false)
+  passwordHash       String
+  status             UserStatus @default(ACTIVE)
+  createdAt          DateTime @default(now())
+  tenant             Tenant @relation(fields: [tenantId], references: [id])
+  employee           Employee? @relation("EmployeeAccount")
+  supervised         Employee[] @relation("EmployeeSupervisor")
+  roleAssignments    UserRole[]
+  requestedHC        HCRequest[] @relation("HCRequester")
+  recruitedCandidates Candidate[] @relation("CandidateRecruiter")
+  workflowRequests   WorkflowInstance[] @relation("WorkflowRequester")
+  assignedTasks      WorkflowTask[] @relation("TaskAssignee")
+  decidedTasks       WorkflowTask[] @relation("TaskDecider")
+  approvedCorrections AttendanceCorrection[] @relation("CorrectionApprover")
+  workflowApproverSteps WorkflowTemplateStep[] @relation("TemplateStepApprover")
+  workflowActions    WorkflowAction[]
+  learningAssigned   LearningAssignment[] @relation("LearningAssigner")
+  payrollUploads     PayrollBatch[] @relation("PayrollUploader")
+  notifications     Notification[]
+  requestedServices ServiceRequest[] @relation("ServiceRequester")
+  assignedServices  ServiceRequest[] @relation("ServiceAssignee")
+  serviceMessages   ServiceRequestMessage[]
+  auditLogs         AuditLog[]
+  blacklistCreated  BlacklistEntry[]
+  employeeChanges   EmployeeChange[] @relation("ChangeActor")
+  salaryChangesInitiated SalaryChange[] @relation("SalaryChangeRequester")
+  requestedCertificates CertificateRequest[] @relation("CertificateRequester")
+  reviewedCertificates CertificateRequest[] @relation("CertificateReviewer")
+  issuedCertificates CertificateIssue[] @relation("CertificateIssuer")
+  authoredTrainingCourses TrainingCourse[] @relation("TrainingCourseAuthor")
+  authoredTrainingSessions TrainingSession[] @relation("TrainingSessionAuthor")
+  trainingEnrollments TrainingParticipation[] @relation("TrainingEnroller")
+  recordedTrainingParticipations TrainingParticipation[] @relation("TrainingParticipationRecorder")
+  createdPerformanceCycles PerformanceCycle[] @relation("PerformanceCycleAuthor")
+  createdPerformanceReviews PerformanceReview[] @relation("PerformanceReviewAuthor")
+  performanceReviewManager PerformanceReview[] @relation("PerformanceReviewManager")
+  performanceAppealResolvers PerformanceReview[] @relation("PerformanceAppealResolver")
+  performanceGoalAuthors PerformanceGoal[] @relation("PerformanceGoalAuthor")
+  performanceReviewEvents PerformanceReviewEvent[] @relation("PerformanceEventActor")
+  developmentPlanAuthors DevelopmentPlan[] @relation("DevelopmentPlanAuthor")
+  developmentGoalAuthors DevelopmentGoal[] @relation("DevelopmentGoalAuthor")
+  developmentActionAuthors DevelopmentAction[] @relation("DevelopmentActionAuthor")
+  talentNominationsMade TalentNomination[] @relation("TalentNominator")
+  talentNominationsReviewed TalentNomination[] @relation("TalentNominationReviewer")
+  talentNominationEvents TalentNominationEvent[] @relation("TalentNominationEventActor")
+  warningsIssued WarningRecord[] @relation("WarningIssuer")
+  warningsReviewed WarningRecord[] @relation("WarningReviewer")
+  warningEvents WarningEvent[] @relation("WarningEventActor")
+  confidentialReportIdentities ConfidentialReportIdentity[] @relation("ReportIdentityUser")
+  confidentialReportEvents ConfidentialReportEvent[] @relation("ReportEventActor")
+  createdCalendarVersions WorkCalendarVersion[] @relation("CalendarVersionCreator")
+  createdLeavePolicyVersions LeavePolicyVersion[] @relation("LeavePolicyVersionCreator")
+  leaveBalanceEntries LeaveBalanceEntry[] @relation("LeaveBalanceActor")
+
+  @@unique([tenantId, email])
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+}
+
+model OrgUnit {
+  legalEntityId String? @db.Uuid
+  operatingUnitId String? @db.Uuid
+  legalEntity OrganizationIdentity? @relation("OrgUnitLegalIdentity", fields: [tenantId, legalEntityId], references: [tenantId, id])
+  operatingUnit OrganizationIdentity? @relation("OrgUnitOperatingIdentity", fields: [tenantId, operatingUnitId], references: [tenantId, id])
+  orgUnitVersion_orgUnit OrgUnitVersion[] @relation("OrgUnitVersion_orgUnit")
+  orgUnitVersion_parentOrgUnit OrgUnitVersion[] @relation("OrgUnitVersion_parentOrgUnit")
+  orgCapacity_orgUnit OrgCapacity[] @relation("OrgCapacity_orgUnit")
+  orgLeadershipBinding_orgUnit OrgLeadershipBinding[] @relation("OrgLeadershipBinding_orgUnit")
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  parentId  String? @db.Uuid
+  type      OrgUnitType
+  code      String
+  name      String
+  active    Boolean @default(true)
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  parent    OrgUnit? @relation("OrgTree", fields: [tenantId, parentId], references: [tenantId, id])
+  children  OrgUnit[] @relation("OrgTree")
+  employees Employee[]
+  positions Position[]
+  budgets   HCBudget[]
+  hcRequests HCRequest[]
+  roleScopes RoleOrgScope[]
+  positionVersions PositionVersion[]
+  costCenterId String? @db.Uuid
+  costCenter CostCenter? @relation(fields: [tenantId, costCenterId], references: [tenantId, id])
+  leadership OrgLeadership[]
+  leavePolicies LeavePolicyVersion[] @relation("LeavePolicyOrgUnit")
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, id])
+  @@index([tenantId, parentId])
+}
+
+model Position {
+  profileBindings PositionProfileBinding[]
+  orgLeadershipBinding_position OrgLeadershipBinding[] @relation("OrgLeadershipBinding_position")
+  positionJDAssignment_position PositionJDAssignment[] @relation("PositionJDAssignment_position")
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  orgUnitId String @db.Uuid
+  code      String
+  title     String
+  active    Boolean @default(true)
+  jobId     String? @db.Uuid
+  maxOccupants Int @default(1)
+  job       Job? @relation(fields: [tenantId, jobId], references: [tenantId, id])
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  orgUnit   OrgUnit @relation(fields: [tenantId, orgUnitId], references: [tenantId, id])
+  employees Employee[]
+  budgets   HCBudget[]
+  hcRequests HCRequest[]
+  assignments EmploymentAssignment[]
+  roleMappings PositionRoleMapping[]
+  versions PositionVersion[]
+  capacities PositionCapacity[]
+  reportingFrom PositionReportingRelation[] @relation("ReportingSource")
+  reportingTo PositionReportingRelation[] @relation("ReportingTarget")
+  talentNominations TalentNomination[]
+  reportingOverrides AssignmentReportingOverride[]
+  reservations PositionReservation[]
+  leavePolicies LeavePolicyVersion[] @relation("LeavePolicyPosition")
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, id])
+  @@index([tenantId, orgUnitId])
+}
+
+model Employee {
+  costAllocationProfile EmployeeCostAllocationProfile?
+  competencyAssessments CompetencyAssessment[]
+  employeeStatusPeriod_employee EmployeeStatusPeriod[] @relation("EmployeeStatusPeriod_employee")
+  virtualOrgMembership_employee VirtualOrgMembership[] @relation("VirtualOrgMembership_employee")
+  id               String @id @default(uuid()) @db.Uuid
+  tenantId         String @db.Uuid
+  userId           String? @unique @db.Uuid
+  profileVersion   Int @default(1)
+  employeeNo       String
+  fullName         String
+  email            String?
+  phone            String?
+  orgUnitId        String @db.Uuid
+  positionId       String @db.Uuid
+  supervisorUserId String? @db.Uuid
+  hireDate         DateTime? @db.Date
+  status           EmployeeStatus @default(PRE_ONBOARDING)
+  tenant           Tenant @relation(fields: [tenantId], references: [id])
+  user             User? @relation("EmployeeAccount", fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+  supervisor       User? @relation("EmployeeSupervisor", fields: [supervisorUserId], references: [id])
+  orgUnit          OrgUnit @relation(fields: [tenantId, orgUnitId], references: [tenantId, id])
+  position         Position @relation(fields: [tenantId, positionId], references: [tenantId, id])
+  changes          EmployeeChange[]
+  leaveRequests    LeaveRequest[]
+  leaveBalanceEntries LeaveBalanceEntry[]
+  punches          AttendancePunch[]
+  corrections      AttendanceCorrection[]
+  learningAssignments LearningAssignment[]
+  payslips         Payslip[]
+  offers           Offer[]
+  salaryChanges    SalaryChange[]
+  certificateRequests CertificateRequest[]
+  certificateIssues CertificateIssue[]
+  trainingParticipations TrainingParticipation[]
+  trainingFeedback TrainingFeedback[]
+  performanceReviews PerformanceReview[]
+  performanceGoals PerformanceGoal[]
+  developmentPlans DevelopmentPlan[]
+  developmentGoals DevelopmentGoal[]
+  developmentActions DevelopmentAction[]
+  talentNominations TalentNomination[]
+  warningRecords WarningRecord[]
+  confidentialReports ConfidentialReport[]
+  assignments      EmploymentAssignment[]
+  reservations     PositionReservation[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId])
+  orgLeadership OrgLeadership[]
+
+  @@unique([tenantId, employeeNo])
+  @@index([tenantId, orgUnitId, status])
+}
+
+model Permission {
+  code        String @id
+  module      String
+  description String
+  roleLinks   RolePermission[]
+}
+
+model Role {
+  fieldPolicies RoleFieldPolicy[]
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  code        String
+  name        String
+  version     Int @default(1)
+  isSystem    Boolean @default(false)
+  active      Boolean @default(true)
+  dataScope   DataScope @default(SELF)
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  assignments UserRole[]
+  permissions RolePermission[]
+  orgScopes   RoleOrgScope[]
+  workflowSteps WorkflowTemplateStep[]
+  positionMappings PositionRoleMapping[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+}
+
+// Current implementation supports dated assignments/mappings. Full bitemporal
+// definition versions and publication are specified in docs/企业级组织职位权限设计.md.
+model Job {
+  profiles JobProfile[]
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  code      String
+  title     String
+  description String @default("")
+  active    Boolean @default(true)
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  positions Position[]
+  versions JobVersion[]
+  positionVersions PositionVersion[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+}
+
+model EmploymentAssignment {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  employeeId String @db.Uuid
+  positionId String @db.Uuid
+  kind       AssignmentKind
+  validFrom  DateTime @db.Timestamptz(3)
+  validTo    DateTime? @db.Timestamptz(3)
+  reason     String
+  createdAt  DateTime @default(now())
+  cancelledAt DateTime?
+  workloadFte Decimal @default(1) @db.Decimal(8, 3)
+  hcUnits Int @default(1)
+  tenant     Tenant @relation(fields: [tenantId], references: [id])
+  employee   Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  position   Position @relation(fields: [tenantId, positionId], references: [tenantId, id])
+  reportingOverrides AssignmentReportingOverride[]
+  convertedReservations PositionReservation[] @relation("ConvertedReservation")
+  plannedReservations PositionReservation[] @relation("PlannedReservation")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, employeeId, positionId], map: "assignment_reservation_context_key")
+  @@index([tenantId, employeeId, validFrom])
+  @@index([tenantId, positionId, validFrom])
+}
+
+model PositionRoleMapping {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  positionId String @db.Uuid
+  roleId     String @db.Uuid
+  assignmentKinds AssignmentKind[] @default([PRIMARY])
+  validFrom  DateTime @db.Timestamptz(3)
+  validTo    DateTime? @db.Timestamptz(3)
+  reason     String
+  createdAt  DateTime @default(now())
+  cancelledAt DateTime?
+  tenant     Tenant @relation(fields: [tenantId], references: [id])
+  position   Position @relation(fields: [tenantId, positionId], references: [tenantId, id])
+  role       Role @relation(fields: [tenantId, roleId], references: [tenantId, id])
+
+  @@index([tenantId, positionId, validFrom])
+}
+
+model JobVersion {
+  familyId String? @db.Uuid
+  categoryId String? @db.Uuid
+  sequenceId String? @db.Uuid
+  family JobFamily? @relation("JobVersion_family", fields: [tenantId, familyId], references: [tenantId, id])
+  category JobCategory? @relation("JobVersion_category", fields: [tenantId, categoryId], references: [tenantId, id])
+  sequence CareerSequence? @relation("JobVersion_sequence", fields: [tenantId, sequenceId], references: [tenantId, id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  jobId String @db.Uuid
+  title String
+  description String @default("")
+  active Boolean @default(true)
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  reason String
+  recordedAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  job Job @relation(fields: [tenantId, jobId], references: [tenantId, id])
+
+  @@index([tenantId, jobId, validFrom])
+}
+
+model PositionVersion {
+  gradeId String? @db.Uuid
+  costCenterId String? @db.Uuid
+  grade Grade? @relation("PositionVersion_grade", fields: [tenantId, gradeId], references: [tenantId, id])
+  costCenter CostCenter? @relation("PositionVersion_costCenter", fields: [tenantId, costCenterId], references: [tenantId, id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  positionId String @db.Uuid
+  jobId String? @db.Uuid
+  orgUnitId String @db.Uuid
+  title String
+  active Boolean @default(true)
+  allowMultipleHolders Boolean @default(false)
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  reason String
+  recordedAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  position Position @relation(fields: [tenantId, positionId], references: [tenantId, id])
+  job Job? @relation(fields: [tenantId, jobId], references: [tenantId, id])
+  orgUnit OrgUnit @relation(fields: [tenantId, orgUnitId], references: [tenantId, id])
+
+  @@index([tenantId, positionId, validFrom])
+}
+
+model PositionCapacity {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  positionId String @db.Uuid
+  approvedHc Int
+  approvedFte Decimal @db.Decimal(10, 3)
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  reason String
+  recordedAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  position Position @relation(fields: [tenantId, positionId], references: [tenantId, id])
+
+  @@index([tenantId, positionId, validFrom])
+}
+
+model PositionReportingRelation {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  sourcePositionId String @db.Uuid
+  targetPositionId String @db.Uuid
+  type ReportingType
+  contextLabel String?
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime?
+  reason String
+  recordedAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  sourcePosition Position @relation("ReportingSource", fields: [tenantId, sourcePositionId], references: [tenantId, id])
+  targetPosition Position @relation("ReportingTarget", fields: [tenantId, targetPositionId], references: [tenantId, id])
+
+  @@index([tenantId, sourcePositionId, validFrom])
+}
+
+model AssignmentReportingOverride {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  sourceAssignmentId String @db.Uuid
+  targetPositionId String @db.Uuid
+  type ReportingType
+  mode ReportingOverrideMode
+  contextLabel String?
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime?
+  reason String
+  recordedAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  sourceAssignment EmploymentAssignment @relation(fields: [tenantId, sourceAssignmentId], references: [tenantId, id])
+  targetPosition Position @relation(fields: [tenantId, targetPositionId], references: [tenantId, id])
+
+  @@index([tenantId, sourceAssignmentId, validFrom])
+}
+
+model PositionReservation {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  positionId String @db.Uuid
+  employeeId String @db.Uuid
+  offerId String? @unique @db.Uuid
+  plannedAssignmentId String? @unique @db.Uuid
+  convertedAssignmentId String? @db.Uuid
+  reservedHc Int @default(1)
+  reservedFte Decimal @default(1) @db.Decimal(8, 3)
+  status ReservationStatus @default(RESERVED)
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  endedAt DateTime? @db.Timestamptz(3)
+  reason String
+  recordedAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  position Position @relation(fields: [tenantId, positionId], references: [tenantId, id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  offer Offer? @relation(fields: [tenantId, offerId], references: [tenantId, id])
+  convertedAssignment EmploymentAssignment? @relation("ConvertedReservation", fields: [tenantId, convertedAssignmentId, employeeId, positionId], references: [tenantId, id, employeeId, positionId], map: "PositionReservation_tenantId_convertedAssignmentId_fkey")
+  plannedAssignment EmploymentAssignment? @relation("PlannedReservation", fields: [tenantId, plannedAssignmentId, employeeId, positionId], references: [tenantId, id, employeeId, positionId], map: "reservation_planned_assignment_fkey")
+
+  @@index([tenantId, positionId, status, validFrom])
+  @@index([tenantId, employeeId, status])
+}
+
+model RolePermission {
+  tenantId      String @db.Uuid
+  roleId        String @db.Uuid
+  permissionCode String
+  tenant         Tenant @relation(fields: [tenantId], references: [id])
+  role          Role @relation(fields: [tenantId, roleId], references: [tenantId, id])
+  permission    Permission @relation(fields: [permissionCode], references: [code])
+
+  @@id([tenantId, roleId, permissionCode])
+}
+
+model UserRole {
+  tenantId String @db.Uuid
+  userId   String @db.Uuid
+  roleId   String @db.Uuid
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+  user     User @relation(fields: [tenantId, userId], references: [tenantId, id])
+  role     Role @relation(fields: [tenantId, roleId], references: [tenantId, id])
+
+  @@id([tenantId, userId, roleId])
+  @@index([tenantId, roleId])
+}
+
+model RoleOrgScope {
+  tenantId  String @db.Uuid
+  roleId    String @db.Uuid
+  orgUnitId String @db.Uuid
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  role      Role @relation(fields: [tenantId, roleId], references: [tenantId, id])
+  orgUnit   OrgUnit @relation(fields: [tenantId, orgUnitId], references: [tenantId, id])
+
+  @@id([tenantId, roleId, orgUnitId])
+}
+
+model HCBudget {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @db.Uuid
+  orgUnitId    String @db.Uuid
+  positionId   String @db.Uuid
+  fiscalYear   Int
+  plannedCount Int
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  orgUnit      OrgUnit @relation(fields: [orgUnitId], references: [id])
+  position     Position @relation(fields: [positionId], references: [id])
+  requests     HCRequest[]
+
+  @@unique([tenantId, orgUnitId, positionId, fiscalYear])
+}
+
+model HCRequest {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  requestNo       String
+  budgetId        String @db.Uuid
+  orgUnitId       String @db.Uuid
+  positionId      String @db.Uuid
+  requesterUserId String @db.Uuid
+  requestedCount  Int
+  reason          String
+  neededBy        DateTime @db.Date
+  status          HCRequestStatus @default(DRAFT)
+  workflowId      String? @db.Uuid
+  createdAt       DateTime @default(now())
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  budget          HCBudget @relation(fields: [budgetId], references: [id])
+  orgUnit         OrgUnit @relation(fields: [orgUnitId], references: [id])
+  position        Position @relation(fields: [positionId], references: [id])
+  requester       User @relation("HCRequester", fields: [requesterUserId], references: [id])
+  candidates      Candidate[]
+  offers          Offer[]
+
+  @@unique([tenantId, requestNo])
+  @@index([tenantId, status, createdAt])
+}
+
+model Candidate {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  version         Int @default(1)
+  hcRequestId     String @db.Uuid
+  recruiterUserId String @db.Uuid
+  fullName        String
+  email           String?
+  phone           String?
+  status          CandidateStatus @default(NEW)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  hcRequest       HCRequest @relation(fields: [hcRequestId], references: [id])
+  recruiter       User @relation("CandidateRecruiter", fields: [recruiterUserId], references: [id])
+  offers          Offer[]
+
+  @@index([tenantId, hcRequestId, status])
+}
+
+model Offer {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  version         Int @default(1)
+  candidateId     String @db.Uuid
+  hcRequestId     String @db.Uuid
+  plannedHireDate DateTime @db.Date
+  employmentType  String
+  workLocation    String
+  workloadFte     Decimal @default(1) @db.Decimal(8, 3)
+  status          OfferStatus @default(DRAFT)
+  employeeId      String? @db.Uuid
+  sentAt          DateTime?
+  acceptedAt      DateTime?
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  candidate       Candidate @relation(fields: [candidateId], references: [id])
+  hcRequest       HCRequest @relation(fields: [hcRequestId], references: [id])
+  employee        Employee? @relation(fields: [employeeId], references: [id])
+  reservations    PositionReservation[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+}
+
+model WorkflowTemplate {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @db.Uuid
+  businessType BusinessType
+  name         String
+  version      Int @default(1)
+  active       Boolean @default(true)
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  steps        WorkflowTemplateStep[]
+  instances    WorkflowInstance[]
+
+  @@unique([tenantId, businessType, version])
+}
+
+model WorkflowTemplateStep {
+  approverOrgLeader Boolean @default(false)
+  name           String @default("审批")
+  id             String @id @default(uuid()) @db.Uuid
+  templateId     String @db.Uuid
+  stepOrder      Int
+  approverRoleId String? @db.Uuid
+  approverUserId String? @db.Uuid
+  template       WorkflowTemplate @relation(fields: [templateId], references: [id])
+  approverRole   Role? @relation(fields: [approverRoleId], references: [id])
+  approverUser   User? @relation("TemplateStepApprover", fields: [approverUserId], references: [id])
+
+  @@unique([templateId, stepOrder])
+}
+
+model WorkflowInstance {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  businessType    BusinessType
+  businessId      String @db.Uuid
+  requesterUserId String @db.Uuid
+  templateId      String? @db.Uuid
+  status          WorkflowStatus @default(PENDING)
+  currentStep     Int @default(1)
+  submittedAt     DateTime @default(now())
+  completedAt     DateTime?
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  requester       User @relation("WorkflowRequester", fields: [requesterUserId], references: [id])
+  template        WorkflowTemplate? @relation(fields: [templateId], references: [id])
+  tasks           WorkflowTask[]
+  actions         WorkflowAction[]
+  leaveRequests   LeaveRequest[]
+  corrections     AttendanceCorrection[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, businessType, businessId])
+  @@index([tenantId, status, submittedAt])
+}
+
+model WorkflowTask {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  instanceId      String @db.Uuid
+  stepOrder       Int
+  assigneeUserId  String @db.Uuid
+  status          TaskStatus @default(PENDING)
+  comment         String?
+  assignedAt      DateTime @default(now())
+  decidedAt       DateTime?
+  decidedByUserId String? @db.Uuid
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  instance        WorkflowInstance @relation(fields: [instanceId], references: [id])
+  assignee        User @relation("TaskAssignee", fields: [assigneeUserId], references: [id])
+  decidedBy       User? @relation("TaskDecider", fields: [decidedByUserId], references: [id])
+  actions         WorkflowAction[]
+
+  @@index([tenantId, assigneeUserId, status])
+}
+
+model WorkflowAction {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  instanceId  String @db.Uuid
+  taskId      String? @db.Uuid
+  actorUserId String @db.Uuid
+  action      WorkflowActionType
+  comment     String?
+  createdAt   DateTime @default(now())
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  instance    WorkflowInstance @relation(fields: [instanceId], references: [id])
+  task        WorkflowTask? @relation(fields: [taskId], references: [id])
+  actor       User @relation(fields: [actorUserId], references: [id])
+
+  @@index([tenantId, instanceId, createdAt])
+  @@index([tenantId, actorUserId, createdAt])
+}
+
+model EmployeeChange {
+  id             String @id @default(uuid()) @db.Uuid
+  tenantId       String @db.Uuid
+  employeeId     String @db.Uuid
+  actorUserId    String @db.Uuid
+  type           ChangeType
+  separationType SeparationType?
+  effectiveOn    DateTime @db.Date
+  reason         String
+  before         Json
+  after          Json
+  workflowId     String? @db.Uuid
+  createdAt      DateTime @default(now())
+  tenant         Tenant @relation(fields: [tenantId], references: [id])
+  employee       Employee @relation(fields: [employeeId], references: [id])
+  actor          User @relation("ChangeActor", fields: [actorUserId], references: [id])
+
+  @@index([tenantId, employeeId, createdAt])
+}
+
+model LeaveType {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code     String
+  name     String
+  active   Boolean @default(true)
+  unit     LeaveUnit @default(WORKDAY)
+  version  Int @default(1)
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+  requests LeaveRequest[]
+  policyVersions LeavePolicyVersion[]
+  balanceEntries LeaveBalanceEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+}
+
+model LeaveRequest {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  employeeId  String @db.Uuid
+  leaveTypeId String @db.Uuid
+  leaveTypeNameSnapshot String?
+  policyVersionId String? @db.Uuid
+  calendarVersionId String? @db.Uuid
+  leaveUnit LeaveUnit?
+  leaveUnits Decimal? @db.Decimal(12, 4)
+  startAt     DateTime
+  endAt       DateTime
+  reason      String
+  status      LeaveStatus @default(PENDING)
+  workflowId  String? @db.Uuid
+  workflow    WorkflowInstance? @relation(fields: [tenantId, workflowId], references: [tenantId, id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  employee    Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  leaveType   LeaveType @relation(fields: [tenantId, leaveTypeId], references: [tenantId, id])
+  policyVersion LeavePolicyVersion? @relation("LeaveRequestPolicy", fields: [tenantId, policyVersionId], references: [tenantId, id])
+  calendarVersion WorkCalendarVersion? @relation("LeaveRequestCalendar", fields: [tenantId, calendarVersionId], references: [tenantId, id])
+  balanceEntries LeaveBalanceEntry[]
+
+  @@index([tenantId, employeeId, startAt])
+  @@index([tenantId, status, createdAt])
+  @@unique([tenantId, id])
+}
+
+model WorkCalendar {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  versions WorkCalendarVersion[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+}
+
+model WorkCalendarVersion {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  calendarId String @db.Uuid
+  version Int
+  revision Int @default(1)
+  status ConfigurationVersionStatus @default(DRAFT)
+  effectiveFrom DateTime @db.Date
+  effectiveTo DateTime? @db.Date
+  timeZone String
+  workWeekDays Int[]
+  dayStart String
+  dayEnd String
+  breakStart String?
+  breakEnd String?
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now())
+  publishedAt DateTime?
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  calendar WorkCalendar @relation(fields: [tenantId, calendarId], references: [tenantId, id])
+  createdBy User @relation("CalendarVersionCreator", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  holidays WorkCalendarHoliday[]
+  policies LeavePolicyVersion[]
+  leaveRequests LeaveRequest[] @relation("LeaveRequestCalendar")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, calendarId, version])
+  @@index([tenantId, status, effectiveFrom])
+}
+
+model WorkCalendarHoliday {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  calendarVersionId String @db.Uuid
+  date DateTime @db.Date
+  name String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  calendarVersion WorkCalendarVersion @relation(fields: [tenantId, calendarVersionId], references: [tenantId, id])
+
+  @@unique([tenantId, calendarVersionId, date])
+  @@unique([tenantId, id])
+}
+
+model LeavePolicyVersion {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  leaveTypeId String @db.Uuid
+  version Int
+  revision Int @default(1)
+  status ConfigurationVersionStatus @default(DRAFT)
+  scopeType LeavePolicyScopeType
+  orgUnitId String? @db.Uuid
+  positionId String? @db.Uuid
+  calendarVersionId String @db.Uuid
+  unit LeaveUnit @default(WORKDAY)
+  effectiveFrom DateTime @db.Date
+  effectiveTo DateTime? @db.Date
+  minimumNoticeMinutes Int @default(0)
+  maximumConsecutiveUnits Decimal? @db.Decimal(12, 4)
+  allowOverlap Boolean @default(false)
+  requireSufficientBalance Boolean @default(false)
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now())
+  publishedAt DateTime?
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  leaveType LeaveType @relation(fields: [tenantId, leaveTypeId], references: [tenantId, id])
+  calendarVersion WorkCalendarVersion @relation(fields: [tenantId, calendarVersionId], references: [tenantId, id])
+  orgUnit OrgUnit? @relation("LeavePolicyOrgUnit", fields: [tenantId, orgUnitId], references: [tenantId, id])
+  position Position? @relation("LeavePolicyPosition", fields: [tenantId, positionId], references: [tenantId, id])
+  createdBy User @relation("LeavePolicyVersionCreator", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  requests LeaveRequest[] @relation("LeaveRequestPolicy")
+  balanceEntries LeaveBalanceEntry[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, leaveTypeId, status, effectiveFrom])
+  @@index([tenantId, scopeType, orgUnitId, positionId, effectiveFrom])
+}
+
+model LeaveBalanceEntry {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  leaveTypeId String @db.Uuid
+  unit LeaveUnit @default(WORKDAY)
+  requestId String? @db.Uuid
+  policyVersionId String? @db.Uuid
+  kind LeaveBalanceEntryKind
+  delta Decimal @db.Decimal(12, 4)
+  idempotencyKey String
+  reason String?
+  sourceType String
+  sourceId String?
+  actorUserId String? @db.Uuid
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  leaveType LeaveType @relation(fields: [tenantId, leaveTypeId], references: [tenantId, id])
+  request LeaveRequest? @relation(fields: [tenantId, requestId], references: [tenantId, id])
+  policyVersion LeavePolicyVersion? @relation(fields: [tenantId, policyVersionId], references: [tenantId, id])
+  actor User? @relation("LeaveBalanceActor", fields: [tenantId, actorUserId], references: [tenantId, id])
+
+  @@unique([tenantId, employeeId, leaveTypeId, idempotencyKey])
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, leaveTypeId, createdAt])
+  @@index([tenantId, requestId, kind])
+}
+
+model AttendancePunch {
+  id             String @id @default(uuid()) @db.Uuid
+  tenantId       String @db.Uuid
+  employeeId     String @db.Uuid
+  type           PunchType
+  occurredAt     DateTime
+  recordedAt     DateTime?
+  workDate       DateTime? @db.Date
+  businessTimeZone String?
+  source         String @default("IOS")
+  idempotencyKey String
+  tenant         Tenant @relation(fields: [tenantId], references: [id])
+  employee       Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+
+  @@unique([tenantId, employeeId, idempotencyKey])
+  @@unique([tenantId, employeeId, workDate, type])
+  @@index([tenantId, employeeId, occurredAt])
+}
+
+model AttendanceCorrection {
+  id             String @id @default(uuid()) @db.Uuid
+  tenantId       String @db.Uuid
+  employeeId     String @db.Uuid
+  approverUserId String? @db.Uuid
+  businessTimeZone String?
+  workDate       DateTime @db.Date
+  punchType      PunchType
+  requestedAt    DateTime
+  reason         String
+  status         CorrectionStatus @default(PENDING)
+  workflowId     String? @db.Uuid
+  workflow       WorkflowInstance? @relation(fields: [tenantId, workflowId], references: [tenantId, id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+  tenant         Tenant @relation(fields: [tenantId], references: [id])
+  employee       Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  approver       User? @relation("CorrectionApprover", fields: [tenantId, approverUserId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, employeeId, workDate])
+}
+
+model LearningAssignment {
+  id               String @id @default(uuid()) @db.Uuid
+  tenantId         String @db.Uuid
+  employeeId       String @db.Uuid
+  assignedByUserId String @db.Uuid
+  title            String
+  summary          String?
+  dueDate          DateTime? @db.Date
+  estimatedMinutes Int?
+  status           LearningStatus @default(ASSIGNED)
+  completedAt      DateTime?
+  assignedAt       DateTime?
+  version          Int @default(1)
+  tenant           Tenant @relation(fields: [tenantId], references: [id])
+  employee         Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  assignedBy       User @relation("LearningAssigner", fields: [tenantId, assignedByUserId], references: [tenantId, id])
+
+  @@index([tenantId, employeeId, status])
+}
+
+model TrainingCourse {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  createdByUserId String @db.Uuid
+  title           String @db.VarChar(200)
+  description     String? @db.VarChar(4000)
+  status          TrainingCourseStatus @default(DRAFT)
+  version         Int @default(1)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  createdBy       User @relation("TrainingCourseAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  sessions        TrainingSession[]
+  @@unique([tenantId, id])
+  @@index([tenantId, status, updatedAt])
+}
+
+model TrainingSession {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  courseId        String @db.Uuid
+  createdByUserId String @db.Uuid
+  startsAt        DateTime @db.Timestamptz(3)
+  endsAt          DateTime @db.Timestamptz(3)
+  location        String? @db.VarChar(200)
+  capacity        Int?
+  status          TrainingSessionStatus @default(SCHEDULED)
+  version         Int @default(1)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  course          TrainingCourse @relation(fields: [tenantId, courseId], references: [tenantId, id])
+  createdBy       User @relation("TrainingSessionAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  participants    TrainingParticipation[]
+  feedback        TrainingFeedback[]
+  developmentActions DevelopmentAction[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, courseId])
+  @@index([tenantId, startsAt, status])
+}
+
+model TrainingParticipation {
+  id             String @id @default(uuid()) @db.Uuid
+  tenantId       String @db.Uuid
+  sessionId      String @db.Uuid
+  employeeId     String @db.Uuid
+  enrolledByUserId String @db.Uuid
+  recordedByUserId String? @db.Uuid
+  status         TrainingParticipationStatus @default(ENROLLED)
+  enrolledAt     DateTime @default(now()) @db.Timestamptz(3)
+  recordedAt     DateTime? @db.Timestamptz(3)
+  version        Int @default(1)
+  tenant         Tenant @relation(fields: [tenantId], references: [id])
+  session        TrainingSession @relation(fields: [tenantId, sessionId], references: [tenantId, id])
+  employee       Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  enrolledBy     User @relation("TrainingEnroller", fields: [tenantId, enrolledByUserId], references: [tenantId, id])
+  recordedBy     User? @relation("TrainingParticipationRecorder", fields: [tenantId, recordedByUserId], references: [tenantId, id])
+  feedback       TrainingFeedback?
+  @@unique([tenantId, id, sessionId, employeeId])
+  @@unique([tenantId, sessionId, employeeId])
+  @@index([tenantId, employeeId, enrolledAt])
+}
+
+model TrainingFeedback {
+  id                String @id @default(uuid()) @db.Uuid
+  tenantId          String @db.Uuid
+  participationId   String @db.Uuid
+  sessionId         String @db.Uuid
+  employeeId        String @db.Uuid
+  rating            Int
+  comments          String? @db.VarChar(2000)
+  submittedAt       DateTime @default(now()) @db.Timestamptz(3)
+  tenant            Tenant @relation(fields: [tenantId], references: [id])
+  participation     TrainingParticipation @relation(fields: [tenantId, participationId, sessionId, employeeId], references: [tenantId, id, sessionId, employeeId])
+  session           TrainingSession @relation(fields: [tenantId, sessionId], references: [tenantId, id])
+  employee          Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  @@unique([tenantId, participationId])
+  @@unique([tenantId, participationId, sessionId, employeeId])
+  @@index([tenantId, sessionId, submittedAt])
+}
+
+model PerformanceCycle {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  createdByUserId String @db.Uuid
+  name            String @db.VarChar(160)
+  startsAt        DateTime @db.Timestamptz(3)
+  endsAt          DateTime @db.Timestamptz(3)
+  status          PerformanceCycleStatus @default(DRAFT)
+  version         Int @default(1)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  createdBy       User @relation("PerformanceCycleAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  reviews         PerformanceReview[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@index([tenantId, status, startsAt])
+}
+
+model PerformanceReview {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  cycleId         String @db.Uuid
+  employeeId      String @db.Uuid
+  managerUserId   String @db.Uuid
+  createdByUserId String @db.Uuid
+  appealResolvedByUserId String? @db.Uuid
+  status          PerformanceReviewStatus @default(DRAFT)
+  version         Int @default(1)
+  selfSummary     String? @db.VarChar(4000)
+  managerSummary  String? @db.VarChar(4000)
+  managerScore    Decimal? @db.Decimal(4, 2)
+  appealNote      String? @db.VarChar(2000)
+  appealOutcome   PerformanceAppealOutcome?
+  appealResolutionNote String? @db.VarChar(2000)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  selfSubmittedAt DateTime? @db.Timestamptz(3)
+  managerSubmittedAt DateTime? @db.Timestamptz(3)
+  respondedAt     DateTime? @db.Timestamptz(3)
+  appealResolvedAt DateTime? @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  cycle           PerformanceCycle @relation(fields: [tenantId, cycleId], references: [tenantId, id])
+  employee        Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  manager         User @relation("PerformanceReviewManager", fields: [tenantId, managerUserId], references: [tenantId, id])
+  createdBy       User @relation("PerformanceReviewAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  appealResolvedBy User? @relation("PerformanceAppealResolver", fields: [tenantId, appealResolvedByUserId], references: [tenantId, id])
+  goals           PerformanceGoal[]
+  events          PerformanceReviewEvent[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, cycleId, employeeId])
+  @@unique([tenantId, cycleId, employeeId])
+  @@index([tenantId, managerUserId, status])
+  @@index([tenantId, employeeId, createdAt])
+}
+
+model PerformanceGoal {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  reviewId        String @db.Uuid
+  cycleId         String @db.Uuid
+  employeeId      String @db.Uuid
+  createdByUserId String @db.Uuid
+  title           String @db.VarChar(200)
+  target          String @db.VarChar(2000)
+  weight          Int
+  selfResult      String? @db.VarChar(2000)
+  managerResult   String? @db.VarChar(2000)
+  version         Int @default(1)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  review          PerformanceReview @relation(fields: [tenantId, reviewId, cycleId, employeeId], references: [tenantId, id, cycleId, employeeId])
+  employee        Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  createdBy       User @relation("PerformanceGoalAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, reviewId, createdAt])
+}
+
+model PerformanceReviewEvent {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  reviewId    String @db.Uuid
+  actorUserId String @db.Uuid
+  eventType   String @db.VarChar(40)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  details     Json
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  review      PerformanceReview @relation(fields: [tenantId, reviewId], references: [tenantId, id])
+  actor       User @relation("PerformanceEventActor", fields: [tenantId, actorUserId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, reviewId, createdAt])
+}
+
+model DevelopmentPlan {
+  id                    String @id @default(uuid()) @db.Uuid
+  tenantId              String @db.Uuid
+  employeeId            String @db.Uuid
+  createdByUserId       String @db.Uuid
+  careerTargetProfileId String? @db.Uuid
+  title                 String @db.VarChar(200)
+  status                DevelopmentPlanStatus @default(ACTIVE)
+  version               Int @default(1)
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  tenant                Tenant @relation(fields: [tenantId], references: [id])
+  employee              Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  createdBy             User @relation("DevelopmentPlanAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  careerTargetProfile   JobProfile? @relation(fields: [tenantId, careerTargetProfileId], references: [tenantId, id])
+  goals                 DevelopmentGoal[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, employeeId])
+  @@index([tenantId, employeeId, status])
+}
+
+model DevelopmentGoal {
+  id                String @id @default(uuid()) @db.Uuid
+  tenantId          String @db.Uuid
+  planId            String @db.Uuid
+  employeeId        String @db.Uuid
+  createdByUserId   String @db.Uuid
+  competencyId      String? @db.Uuid
+  title             String @db.VarChar(200)
+  description       String @db.VarChar(2000)
+  targetDate        DateTime? @db.Date
+  version           Int @default(1)
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  tenant            Tenant @relation(fields: [tenantId], references: [id])
+  plan              DevelopmentPlan @relation(fields: [tenantId, planId, employeeId], references: [tenantId, id, employeeId])
+  employee          Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  createdBy         User @relation("DevelopmentGoalAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  competency        Competency? @relation(fields: [tenantId, competencyId], references: [tenantId, id])
+  actions           DevelopmentAction[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, employeeId])
+  @@index([tenantId, planId, createdAt])
+}
+
+model DevelopmentAction {
+  id                 String @id @default(uuid()) @db.Uuid
+  tenantId           String @db.Uuid
+  goalId             String @db.Uuid
+  employeeId         String @db.Uuid
+  createdByUserId    String @db.Uuid
+  trainingSessionId  String? @db.Uuid
+  type               DevelopmentActionType
+  title              String @db.VarChar(200)
+  details            String @db.VarChar(2000)
+  dueAt              DateTime? @db.Date
+  status             DevelopmentActionStatus @default(PLANNED)
+  version            Int @default(1)
+  completedAt        DateTime? @db.Timestamptz(3)
+  completionNote     String? @db.VarChar(2000)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  tenant             Tenant @relation(fields: [tenantId], references: [id])
+  goal               DevelopmentGoal @relation(fields: [tenantId, goalId, employeeId], references: [tenantId, id, employeeId])
+  employee           Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  createdBy          User @relation("DevelopmentActionAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  trainingSession    TrainingSession? @relation(fields: [tenantId, trainingSessionId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, status, dueAt])
+}
+
+model TalentNomination {
+  id                 String @id @default(uuid()) @db.Uuid
+  tenantId           String @db.Uuid
+  employeeId         String @db.Uuid
+  targetPositionId   String @db.Uuid
+  nominatedByUserId  String @db.Uuid
+  reviewedByUserId   String? @db.Uuid
+  rationale          String @db.VarChar(2000)
+  reviewNote         String? @db.VarChar(2000)
+  status             TalentNominationStatus @default(PENDING)
+  version            Int @default(1)
+  nominatedAt        DateTime @default(now()) @db.Timestamptz(3)
+  reviewedAt         DateTime? @db.Timestamptz(3)
+  tenant             Tenant @relation(fields: [tenantId], references: [id])
+  employee           Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  targetPosition     Position @relation(fields: [tenantId, targetPositionId], references: [tenantId, id])
+  nominatedBy        User @relation("TalentNominator", fields: [tenantId, nominatedByUserId], references: [tenantId, id])
+  reviewedBy         User? @relation("TalentNominationReviewer", fields: [tenantId, reviewedByUserId], references: [tenantId, id])
+  events             TalentNominationEvent[]
+  @@unique([tenantId, id])
+  @@index([tenantId, status, nominatedAt])
+  @@index([tenantId, employeeId, nominatedAt])
+}
+
+model TalentNominationEvent {
+  id             String @id @default(uuid()) @db.Uuid
+  tenantId       String @db.Uuid
+  nominationId   String @db.Uuid
+  actorUserId    String @db.Uuid
+  eventType      String @db.VarChar(40)
+  details        Json
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  tenant         Tenant @relation(fields: [tenantId], references: [id])
+  nomination     TalentNomination @relation(fields: [tenantId, nominationId], references: [tenantId, id])
+  actor          User @relation("TalentNominationEventActor", fields: [tenantId, actorUserId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, nominationId, createdAt])
+}
+
+model WarningRecord {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  issuedByUserId String @db.Uuid
+  reviewedByUserId String? @db.Uuid
+  subject String @db.VarChar(200)
+  details String @db.VarChar(4000)
+  status WarningStatus @default(ISSUED)
+  version Int @default(1)
+  employeeResponse String? @db.VarChar(2000)
+  reviewNote String? @db.VarChar(2000)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  acknowledgedAt DateTime? @db.Timestamptz(3)
+  reviewedAt DateTime? @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  issuedBy User @relation("WarningIssuer", fields: [tenantId, issuedByUserId], references: [tenantId, id])
+  reviewedBy User? @relation("WarningReviewer", fields: [tenantId, reviewedByUserId], references: [tenantId, id])
+  events WarningEvent[]
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, createdAt])
+  @@index([tenantId, status, createdAt])
+}
+
+model WarningEvent {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  warningId String @db.Uuid
+  actorUserId String @db.Uuid
+  eventType String @db.VarChar(40)
+  details Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  warning WarningRecord @relation(fields: [tenantId, warningId], references: [tenantId, id])
+  actor User @relation("WarningEventActor", fields: [tenantId, actorUserId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, warningId, createdAt])
+}
+
+model ConfidentialReport {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  subjectEmployeeId String? @db.Uuid
+  category String @db.VarChar(80)
+  subject String @db.VarChar(200)
+  details String @db.VarChar(8000)
+  submitterFeedback String? @db.VarChar(4000)
+  status ConfidentialReportStatus @default(SUBMITTED)
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  subjectEmployee Employee? @relation(fields: [tenantId, subjectEmployeeId], references: [tenantId, id])
+  identity ConfidentialReportIdentity?
+  events ConfidentialReportEvent[]
+  @@unique([tenantId, id])
+  @@index([tenantId, status, createdAt])
+}
+
+model ConfidentialReportIdentity {
+  tenantId String @db.Uuid
+  reportId String @db.Uuid
+  submitterUserId String? @db.Uuid
+  named Boolean @default(false)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  report ConfidentialReport @relation(fields: [tenantId, reportId], references: [tenantId, id])
+  submitter User? @relation("ReportIdentityUser", fields: [tenantId, submitterUserId], references: [tenantId, id])
+  @@id([tenantId, reportId])
+}
+
+model ConfidentialReportEvent {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  reportId String @db.Uuid
+  actorUserId String?
+  eventType String @db.VarChar(40)
+  note String? @db.VarChar(4000)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  report ConfidentialReport @relation(fields: [tenantId, reportId], references: [tenantId, id])
+  actor User? @relation("ReportEventActor", fields: [tenantId, actorUserId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, reportId, createdAt])
+}
+
+model PayrollBatch {
+  id               String @id @default(uuid()) @db.Uuid
+  tenantId         String @db.Uuid
+  period           String
+  currency         String @db.VarChar(3)
+  status           PayrollBatchStatus @default(DRAFT)
+  version          Int @default(1)
+  sourceFileKey    String?
+  uploadedByUserId String @db.Uuid
+  publishedAt      DateTime?
+  createdAt        DateTime @default(now())
+  tenant           Tenant @relation(fields: [tenantId], references: [id])
+  uploadedBy       User @relation("PayrollUploader", fields: [tenantId, uploadedByUserId], references: [tenantId, id])
+  payslips         Payslip[]
+
+  @@unique([tenantId, period, currency])
+  @@unique([tenantId, id])
+}
+
+model SalaryChange {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  employeeId      String @db.Uuid
+  requesterUserId String @db.Uuid
+  oldAmount       Decimal @db.Decimal(14, 2)
+  newAmount       Decimal @db.Decimal(14, 2)
+  currency        String @db.VarChar(3)
+  effectiveOn     DateTime @db.Date
+  reason          String
+  status          SalaryChangeStatus @default(PENDING)
+  version         Int @default(1)
+  workflowId      String? @db.Uuid
+  createdAt       DateTime @default(now())
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  employee        Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  requester       User @relation("SalaryChangeRequester", fields: [tenantId, requesterUserId], references: [tenantId, id])
+
+  @@index([tenantId, employeeId, status])
+  @@unique([tenantId, id])
+}
+
+model Payslip {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  batchId     String @db.Uuid
+  employeeId  String @db.Uuid
+  netAmount   Decimal @db.Decimal(14, 2)
+  currency    String @db.VarChar(3)
+  status      String @default("DRAFT")
+  publishedAt DateTime?
+  snapshotTakenAt DateTime?
+  employeeNoSnapshot String?
+  fullNameSnapshot String?
+  organizationNameSnapshot String?
+  positionTitleSnapshot String?
+  createdAt DateTime?
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  batch       PayrollBatch @relation(fields: [tenantId, batchId], references: [tenantId, id])
+  employee    Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  lines       PayslipLine[]
+  certificateRequests CertificateRequest[] @relation("CertificateRequestPayslip")
+  certificateIssues CertificateIssue[] @relation("CertificateIssuePayslip")
+
+  @@unique([tenantId, employeeId, batchId])
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, employeeId])
+  @@index([tenantId, employeeId, publishedAt])
+}
+
+model PayslipLine {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  payslipId String @db.Uuid
+  itemName  String
+  amount    Decimal @db.Decimal(14, 2)
+  sortOrder Int?
+  createdAt DateTime?
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  payslip   Payslip @relation(fields: [tenantId, payslipId], references: [tenantId, id])
+}
+
+model Notification {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  recipientUserId String @db.Uuid
+  eventType       String
+  title           String
+  body            String
+  businessType    String?
+  businessId      String? @db.Uuid
+  readAt          DateTime?
+  createdAt       DateTime @default(now())
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  recipient       User @relation(fields: [recipientUserId], references: [id])
+
+  @@index([tenantId, recipientUserId, createdAt])
+}
+
+model ServiceRequest {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  requestNo       String
+  requesterUserId String @db.Uuid
+  assigneeUserId  String? @db.Uuid
+  category        String
+  subject         String
+  status          ServiceRequestStatus @default(OPEN)
+  version         Int @default(1)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  requester       User @relation("ServiceRequester", fields: [tenantId, requesterUserId], references: [tenantId, id])
+  assignee        User? @relation("ServiceAssignee", fields: [tenantId, assigneeUserId], references: [tenantId, id], onDelete: Restrict)
+  messages        ServiceRequestMessage[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, requestNo])
+  @@index([tenantId, status, updatedAt])
+}
+
+model ServiceRequestMessage {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  requestId String @db.Uuid
+  senderId  String @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  request   ServiceRequest @relation(fields: [tenantId, requestId], references: [tenantId, id])
+  sender    User @relation(fields: [tenantId, senderId], references: [tenantId, id])
+
+  @@index([tenantId, requestId, createdAt])
+}
+
+model AuditLog {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @db.Uuid
+  actorUserId  String @db.Uuid
+  action       String
+  resourceType String
+  resourceId   String @db.Uuid
+  summary      String
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  actor        User @relation(fields: [tenantId, actorUserId], references: [tenantId, id])
+
+  @@index([tenantId, resourceType, resourceId, createdAt])
+  @@index([tenantId, actorUserId, createdAt])
+}
+
+model BlacklistEntry {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  fullName    String
+  phone       String?
+  email       String?
+  subjectType BlacklistSubjectType
+  reason      String
+  status      BlacklistStatus @default(ACTIVE)
+  expiresOn   DateTime? @db.Date
+  createdById String @db.Uuid
+  createdAt   DateTime @default(now())
+  revokedAt   DateTime?
+  version     Int @default(1)
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  createdBy   User @relation(fields: [tenantId, createdById], references: [tenantId, id])
+
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, phone, email])
+}
+
+enum OrgLeaderKind {
+  PRIMARY
+  ACTING
+}
+model CostCenter {
+  costAllocationLines EmployeeCostAllocationLine[]
+  orgUnitVersion_costCenter OrgUnitVersion[] @relation("OrgUnitVersion_costCenter")
+  positionVersion_costCenter PositionVersion[] @relation("PositionVersion_costCenter")
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  active Boolean @default(true)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  orgUnits OrgUnit[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+}
+model OrgLeadership {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  orgUnitId String @db.Uuid
+  employeeId String @db.Uuid
+  kind OrgLeaderKind
+  validFrom DateTime
+  validTo DateTime?
+  cancelledAt DateTime?
+  reason String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  orgUnit OrgUnit @relation(fields: [tenantId, orgUnitId], references: [tenantId, id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, orgUnitId, validFrom])
+}
+
+enum OrgCapacityScope {
+  DIRECT
+  SUBTREE
+}
+
+enum OrgLeadershipKind {
+  PRIMARY
+  DEPUTY
+  ACTING
+}
+
+enum OrgLeadershipSelection {
+  PRIMARY_HOLDER
+  ANY_ONE
+}
+
+enum VirtualOrgType {
+  PROJECT
+  COMMITTEE
+  OTHER
+}
+
+enum OrganizationChangeStatus {
+  DRAFT
+  PENDING
+  PUBLISHED
+  REJECTED
+  WITHDRAWN
+}
+
+enum OrganizationChangeKind {
+  COST_ALLOCATION
+  ORG_IDENTITY
+  ORG
+  POSITION
+  ORG_CAPACITY
+}
+
+model OrgUnitVersion {
+  legalEntityId String? @db.Uuid
+  operatingUnitId String? @db.Uuid
+  legalEntity OrganizationIdentity? @relation("OrgUnitVersionLegalIdentity", fields: [tenantId, legalEntityId], references: [tenantId, id])
+  operatingUnit OrganizationIdentity? @relation("OrgUnitVersionOperatingIdentity", fields: [tenantId, operatingUnitId], references: [tenantId, id])
+  orgUnit OrgUnit @relation("OrgUnitVersion_orgUnit", fields: [tenantId, orgUnitId], references: [tenantId, id])
+  parentOrgUnit OrgUnit? @relation("OrgUnitVersion_parentOrgUnit", fields: [tenantId, parentOrgUnitId], references: [tenantId, id])
+  costCenter CostCenter? @relation("OrgUnitVersion_costCenter", fields: [tenantId, costCenterId], references: [tenantId, id])
+  tenant Tenant @relation("OrgUnitVersion_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  orgUnitId String @db.Uuid
+  parentOrgUnitId String? @db.Uuid
+  name String
+  type OrgUnitType
+  active Boolean @default(true)
+  costCenterId String? @db.Uuid
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  recordedFrom DateTime @default(now()) @db.Timestamptz(3)
+  recordedTo DateTime? @db.Timestamptz(3)
+  reason String
+  revision Int @default(1)
+@@unique([tenantId, id])
+@@index([tenantId, orgUnitId, validFrom])
+}
+
+model OrgCapacity {
+  orgUnit OrgUnit @relation("OrgCapacity_orgUnit", fields: [tenantId, orgUnitId], references: [tenantId, id])
+  tenant Tenant @relation("OrgCapacity_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  orgUnitId String @db.Uuid
+  scope OrgCapacityScope
+  approvedHc Int
+  approvedFte Decimal @db.Decimal(10, 3)
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  recordedAt DateTime @default(now()) @db.Timestamptz(3)
+  reason String
+@@unique([tenantId, id])
+@@index([tenantId, orgUnitId, validFrom])
+}
+
+model EmployeeStatusPeriod {
+  employee Employee @relation("EmployeeStatusPeriod_employee", fields: [tenantId, employeeId], references: [tenantId, id])
+  tenant Tenant @relation("EmployeeStatusPeriod_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  status EmployeeStatus
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  recordedAt DateTime @default(now()) @db.Timestamptz(3)
+  reason String
+@@unique([tenantId, id])
+@@index([tenantId, employeeId, validFrom])
+}
+
+model OrgLeadershipBinding {
+  orgUnit OrgUnit @relation("OrgLeadershipBinding_orgUnit", fields: [tenantId, orgUnitId], references: [tenantId, id])
+  position Position @relation("OrgLeadershipBinding_position", fields: [tenantId, positionId], references: [tenantId, id])
+  tenant Tenant @relation("OrgLeadershipBinding_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  orgUnitId String @db.Uuid
+  positionId String @db.Uuid
+  kind OrgLeadershipKind
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  reason String
+  selection OrgLeadershipSelection @default(PRIMARY_HOLDER)
+@@unique([tenantId, id])
+@@index([tenantId, orgUnitId, validFrom])
+}
+
+model OrganizationMigrationIssue {
+  tenant Tenant @relation("OrganizationMigrationIssue_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  resourceId String @db.Uuid
+  kind String
+  details Json
+  resolvedAt DateTime? @db.Timestamptz(3)
+@@unique([tenantId, id])
+@@index([tenantId, resolvedAt])
+}
+
+model JobFamily {
+  jobCategory_family JobCategory[] @relation("JobCategory_family")
+  jobVersion_family JobVersion[] @relation("JobVersion_family")
+  tenant Tenant @relation("JobFamily_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  active Boolean @default(true)
+@@unique([tenantId, id])
+@@unique([tenantId, code])
+}
+
+model JobCategory {
+  family JobFamily @relation("JobCategory_family", fields: [tenantId, familyId], references: [tenantId, id])
+  tenant Tenant @relation("JobCategory_tenant", fields: [tenantId], references: [id])
+  jobVersion_category JobVersion[] @relation("JobVersion_category")
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  familyId String @db.Uuid
+  active Boolean @default(true)
+@@unique([tenantId, id])
+@@unique([tenantId, code])
+}
+
+model CareerSequence {
+  grade_sequence Grade[] @relation("Grade_sequence")
+  jobVersion_sequence JobVersion[] @relation("JobVersion_sequence")
+  tenant Tenant @relation("CareerSequence_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  active Boolean @default(true)
+@@unique([tenantId, id])
+@@unique([tenantId, code])
+}
+
+model Grade {
+  sequence CareerSequence? @relation("Grade_sequence", fields: [tenantId, sequenceId], references: [tenantId, id])
+  tenant Tenant @relation("Grade_tenant", fields: [tenantId], references: [id])
+  salaryBand_grade SalaryBand[] @relation("SalaryBand_grade")
+  positionVersion_grade PositionVersion[] @relation("PositionVersion_grade")
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  rank Int
+  sequenceId String? @db.Uuid
+  active Boolean @default(true)
+@@unique([tenantId, id])
+@@unique([tenantId, code])
+}
+
+model JobDescription {
+  drafts JDDraft[]
+  jDVersion_jd JDVersion[] @relation("JDVersion_jd")
+  tenant Tenant @relation("JobDescription_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+@@unique([tenantId, id])
+@@unique([tenantId, code])
+}
+
+model JDVersion {
+  draftPublications JDDraft[] @relation("DraftPublishedJD")
+  profileVersions JobProfileVersion[]
+  jd JobDescription @relation("JDVersion_jd", fields: [tenantId, jdId], references: [tenantId, id])
+  tenant Tenant @relation("JDVersion_tenant", fields: [tenantId], references: [id])
+  positionJDAssignment_jdVersion PositionJDAssignment[] @relation("PositionJDAssignment_jdVersion")
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  jdId String @db.Uuid
+  versionNo Int
+  content Json
+  publishedAt DateTime @default(now()) @db.Timestamptz(3)
+@@unique([tenantId, id])
+@@unique([tenantId, jdId, versionNo])
+}
+
+model PositionJDAssignment {
+  position Position @relation("PositionJDAssignment_position", fields: [tenantId, positionId], references: [tenantId, id])
+  jdVersion JDVersion @relation("PositionJDAssignment_jdVersion", fields: [tenantId, jdVersionId], references: [tenantId, id])
+  tenant Tenant @relation("PositionJDAssignment_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  positionId String @db.Uuid
+  jdVersionId String @db.Uuid
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  reason String
+@@unique([tenantId, id])
+@@index([tenantId, positionId, validFrom])
+}
+
+model VirtualOrg {
+  virtualOrgMembership_virtualOrg VirtualOrgMembership[] @relation("VirtualOrgMembership_virtualOrg")
+  tenant Tenant @relation("VirtualOrg_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  type VirtualOrgType
+  active Boolean @default(true)
+@@unique([tenantId, id])
+@@unique([tenantId, code])
+}
+
+model VirtualOrgMembership {
+  virtualOrg VirtualOrg @relation("VirtualOrgMembership_virtualOrg", fields: [tenantId, virtualOrgId], references: [tenantId, id])
+  employee Employee @relation("VirtualOrgMembership_employee", fields: [tenantId, employeeId], references: [tenantId, id])
+  tenant Tenant @relation("VirtualOrgMembership_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  virtualOrgId String @db.Uuid
+  employeeId String @db.Uuid
+  memberRole String
+  seriesId String? @db.Uuid
+  plannedFte Decimal? @db.Decimal(4, 3)
+  version Int @default(1)
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  reason String
+@@unique([tenantId, id])
+@@index([tenantId, employeeId, validFrom])
+@@index([tenantId, seriesId, validFrom])
+}
+
+model OrganizationChange {
+  costAllocations EmployeeCostAllocation[]
+  requestedBy User @relation("OrganizationChange_requestedBy", fields: [tenantId, requestedById], references: [tenantId, id])
+  reviewer User? @relation("OrganizationChange_reviewer", fields: [tenantId, reviewerId], references: [tenantId, id])
+  tenant Tenant @relation("OrganizationChange_tenant", fields: [tenantId], references: [id])
+  organizationEvent_change OrganizationEvent[] @relation("OrganizationEvent_change")
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  requestedById String @db.Uuid
+  reviewerId String? @db.Uuid
+  status OrganizationChangeStatus @default(DRAFT)
+  kind OrganizationChangeKind
+  payload Json
+  effectiveAt DateTime @db.Timestamptz(3)
+  reason String
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  decisionNote String?
+@@unique([tenantId, id])
+@@index([tenantId, status, effectiveAt])
+}
+
+model OrganizationEvent {
+  change OrganizationChange? @relation("OrganizationEvent_change", fields: [tenantId, changeId], references: [tenantId, id])
+  tenant Tenant @relation("OrganizationEvent_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  changeId String? @db.Uuid
+  type String
+  resourceId String @db.Uuid
+  effectiveAt DateTime @db.Timestamptz(3)
+  payload Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+@@unique([tenantId, id])
+@@index([tenantId, resourceId, effectiveAt])
+}
+
+model SalaryBand {
+  grade Grade @relation("SalaryBand_grade", fields: [tenantId, gradeId], references: [tenantId, id])
+  tenant Tenant @relation("SalaryBand_tenant", fields: [tenantId], references: [id])
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  gradeId String @db.Uuid
+  currency String @db.VarChar(3)
+  minAmount Decimal @db.Decimal(14, 2)
+  maxAmount Decimal @db.Decimal(14, 2)
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  reason String
+@@unique([tenantId, id])
+@@index([tenantId, gradeId, validFrom])
+}
+
+
+model Competency {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  description String @default("")
+  maxLevel Int @default(5)
+  active Boolean @default(true)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  requirements ProfileRequirement[]
+  assessments CompetencyAssessment[]
+  developmentGoals DevelopmentGoal[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+}
+
+model JobProfile {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  jobId String? @db.Uuid
+  version Int @default(1)
+  state String @default("DRAFT")
+  draft Json
+  requestedById String? @db.Uuid
+  reviewerId String? @db.Uuid
+  reason String @default("")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  job Job? @relation(fields: [tenantId, jobId], references: [tenantId, id])
+  requestedBy User? @relation("ProfileAuthor", fields: [tenantId, requestedById], references: [tenantId, id])
+  reviewer User? @relation("ProfileReviewer", fields: [tenantId, reviewerId], references: [tenantId, id])
+  versions JobProfileVersion[]
+  developmentPlans DevelopmentPlan[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+}
+
+model JobProfileVersion {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  profileId String @db.Uuid
+  versionNo Int
+  title String
+  name String @default("")
+  responsibilities String
+  qualifications String
+  jdVersionId String? @db.Uuid
+  publishedAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  profile JobProfile @relation(fields: [tenantId, profileId], references: [tenantId, id])
+  jdVersion JDVersion? @relation(fields: [tenantId, jdVersionId], references: [tenantId, id])
+  requirements ProfileRequirement[]
+  bindings PositionProfileBinding[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, profileId, versionNo])
+}
+
+model ProfileRequirement {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  profileVersionId String @db.Uuid
+  competencyId String @db.Uuid
+  targetLevel Int
+  weight Int
+  required Boolean @default(true)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  profileVersion JobProfileVersion @relation(fields: [tenantId, profileVersionId], references: [tenantId, id])
+  competency Competency @relation(fields: [tenantId, competencyId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@unique([tenantId, profileVersionId, competencyId])
+}
+
+model PositionProfileBinding {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  positionId String @db.Uuid
+  profileVersionId String @db.Uuid
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  reason String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  position Position @relation(fields: [tenantId, positionId], references: [tenantId, id])
+  profileVersion JobProfileVersion @relation(fields: [tenantId, profileVersionId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, positionId, validFrom])
+}
+
+model CompetencyAssessment {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  competencyId String @db.Uuid
+  level Int
+  evidence String
+  assessorUserId String @db.Uuid
+  assessedAt DateTime @default(now()) @db.Timestamptz(3)
+  validUntil DateTime? @db.Timestamptz(3)
+  recordedAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  competency Competency @relation(fields: [tenantId, competencyId], references: [tenantId, id])
+  assessor User @relation("AssessmentAssessor", fields: [tenantId, assessorUserId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, assessedAt])
+}
+
+model JDDraft {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  jdId String @db.Uuid
+  version Int @default(1)
+  language String @default("zh-CN")
+  content String
+  state String @default("DRAFT")
+  requestedById String? @db.Uuid
+  reviewerId String? @db.Uuid
+  reason String @default("")
+  publishedVersionId String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  jd JobDescription @relation(fields: [tenantId, jdId], references: [tenantId, id])
+  requestedBy User? @relation("DraftAuthor", fields: [tenantId, requestedById], references: [tenantId, id])
+  reviewer User? @relation("DraftReviewer", fields: [tenantId, reviewerId], references: [tenantId, id])
+  publishedVersion JDVersion? @relation("DraftPublishedJD", fields: [tenantId, publishedVersionId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, publishedVersionId])
+}
+
+
+model OrganizationPlan {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  name String
+  reason String
+  status String @default("DRAFT")
+  version Int @default(1)
+  requestedById String @db.Uuid
+  reviewerId String? @db.Uuid
+  decisionNote String?
+  effectiveAt DateTime @db.Timestamptz(3)
+  baseline Json
+  operations Json
+  preview Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  requestedBy User @relation("PlanRequester", fields: [tenantId, requestedById], references: [tenantId, id])
+  reviewer User? @relation("PlanReviewer", fields: [tenantId, reviewerId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, status, createdAt])
+}
+
+
+model RoleFieldPolicy {
+  tenantId String @db.Uuid
+  roleId String @db.Uuid
+  resource String @default("employee")
+  field String
+  readMode String @default("HIDDEN")
+  editable Boolean @default(false)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  role Role @relation(fields: [tenantId, roleId], references: [tenantId, id])
+
+  @@id([tenantId, roleId, resource, field])
+}
+
+
+model OrganizationIdentity {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  kind OrganizationIdentityKind
+  code String @db.VarChar(40)
+  version Int @default(1)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  versions OrganizationIdentityVersion[]
+  legalOrgUnits OrgUnit[] @relation("OrgUnitLegalIdentity")
+  operatingOrgUnits OrgUnit[] @relation("OrgUnitOperatingIdentity")
+  legalOrgVersions OrgUnitVersion[] @relation("OrgUnitVersionLegalIdentity")
+  operatingOrgVersions OrgUnitVersion[] @relation("OrgUnitVersionOperatingIdentity")
+  certificateIssues CertificateIssue[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, kind, code])
+}
+
+model OrganizationIdentityVersion {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  identityId String @db.Uuid
+  versionNo Int
+  name String @db.VarChar(120)
+  active Boolean @default(true)
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  recordedFrom DateTime @default(now()) @db.Timestamptz(3)
+  recordedTo DateTime? @db.Timestamptz(3)
+  reason String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  identity OrganizationIdentity @relation(fields: [tenantId, identityId], references: [tenantId, id])
+  certificateIssues CertificateIssue[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, identityId])
+  @@index([tenantId, identityId, validFrom, recordedFrom])
+}
+
+model CertificateRequest {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  requesterUserId String @db.Uuid
+  reviewedByUserId String? @db.Uuid
+  type CertificateType
+  status CertificateRequestStatus @default(PENDING)
+  sourcePayslipId String? @db.Uuid
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  reviewedAt DateTime? @db.Timestamptz(3)
+  reviewNote String? @db.VarChar(1000)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  requester User @relation("CertificateRequester", fields: [tenantId, requesterUserId], references: [tenantId, id])
+  reviewer User? @relation("CertificateReviewer", fields: [tenantId, reviewedByUserId], references: [tenantId, id])
+  sourcePayslip Payslip? @relation("CertificateRequestPayslip", fields: [tenantId, sourcePayslipId, employeeId], references: [tenantId, id, employeeId])
+  issue CertificateIssue?
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, employeeId])
+  @@index([tenantId, employeeId, createdAt])
+  @@index([tenantId, status, createdAt])
+}
+
+model CertificateIssue {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  requestId String @db.Uuid
+  employeeId String @db.Uuid
+  issuedByUserId String @db.Uuid
+  issuerIdentityId String @db.Uuid
+  issuerIdentityVersionId String @db.Uuid
+  sourcePayslipId String? @db.Uuid
+  type CertificateType
+  templateVersion Int @default(1)
+  issuedAt DateTime @default(now()) @db.Timestamptz(3)
+  snapshot Json
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  request CertificateRequest @relation(fields: [tenantId, requestId, employeeId], references: [tenantId, id, employeeId])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  issuer User @relation("CertificateIssuer", fields: [tenantId, issuedByUserId], references: [tenantId, id])
+  issuerIdentity OrganizationIdentity @relation(fields: [tenantId, issuerIdentityId], references: [tenantId, id])
+  issuerVersion OrganizationIdentityVersion @relation(fields: [tenantId, issuerIdentityVersionId, issuerIdentityId], references: [tenantId, id, identityId])
+  sourcePayslip Payslip? @relation("CertificateIssuePayslip", fields: [tenantId, sourcePayslipId, employeeId], references: [tenantId, id, employeeId])
+  @@unique([tenantId, id])
+  @@unique([tenantId, requestId])
+  @@unique([tenantId, requestId, employeeId])
+  @@index([tenantId, employeeId, issuedAt])
+}
+
+
+model EmployeeCostAllocationProfile {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  revision Int @default(0)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  allocations EmployeeCostAllocation[]
+
+  @@unique([tenantId, employeeId])
+  @@unique([tenantId, id, employeeId])
+  @@unique([tenantId, id])
+}
+
+model EmployeeCostAllocation {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  profileId String @db.Uuid
+  employeeId String @db.Uuid
+  versionNo Int
+  changeId String @db.Uuid
+  validFrom DateTime @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  reason String
+  recordedAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  profile EmployeeCostAllocationProfile @relation(fields: [tenantId, profileId, employeeId], references: [tenantId, id, employeeId])
+  change OrganizationChange @relation(fields: [tenantId, changeId], references: [tenantId, id])
+  lines EmployeeCostAllocationLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, profileId, versionNo])
+  @@index([tenantId, employeeId, validFrom])
+}
+
+model EmployeeCostAllocationLine {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  allocationId String @db.Uuid
+  costCenterId String @db.Uuid
+  basisPoints Int
+  codeSnapshot String
+  nameSnapshot String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  allocation EmployeeCostAllocation @relation(fields: [tenantId, allocationId], references: [tenantId, id], onDelete: Cascade)
+  costCenter CostCenter @relation(fields: [tenantId, costCenterId], references: [tenantId, id])
+
+  @@index([tenantId, costCenterId])
+  @@unique([tenantId, id])
+  @@unique([tenantId, allocationId, costCenterId])
+}

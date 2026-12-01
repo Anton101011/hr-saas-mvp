@@ -1,0 +1,60 @@
+.canvas {
+  min-width: 0;
+  padding: clamp(8px, 2vw, 20px);
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.canvas :global(.ant-tree) { background: transparent; }
+.canvas :global(.ant-tree-node-content-wrapper) { min-width: 0; }
+
+.node {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.name {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  flex: none;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: #eaf1fc;
+  color: #244879;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions { margin-inline-start: auto; }
+
+.entity {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #eff3f8;
+  color: #334763;
+  overflow-wrap: anywhere;
+}
+
+.entityLabel {
+  font-size: 12px;
+  font-weight: 600;
+}

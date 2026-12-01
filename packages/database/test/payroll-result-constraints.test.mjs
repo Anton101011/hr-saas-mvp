@@ -1,0 +1,83 @@
+import test from 'node:test';import assert from 'node:assert/strict';import{createRequire}from'node:module';import{readFile,readdir}from'node:fs/promises';import{randomUUID}from'node:crypto';
+const require=createRequire(import.meta.url),{PGlite}=require('@electric-sql/pglite'),{btree_gist}=require('@electric-sql/pglite/contrib/btree_gist');
+test('payroll result tenant boundaries and published facts',async t=>{const db=new PGlite({extensions:{btree_gist}});try{
+ for(const name of(await readdir(new URL('../prisma/migrations/',import.meta.url))).filter(n=>/^\d/.test(n)).sort())await db.exec(await readFile(new URL(`../prisma/migrations/${name}/migration.sql`,import.meta.url),'utf8'));
+ const tenant=randomUUID(),other=randomUUID(),user=randomUUID(),foreign=randomUUID(),org=randomUUID(),position=randomUUID(),employee=randomUUID(),batch=randomUUID(),slip=randomUUID(),line=randomUUID();
+ await db.query('INSERT INTO "Tenant" (id,slug,name) VALUES ($1,\'payroll-t\',\'Payroll\'),($2,\'payroll-o\',\'Other\')',[tenant,other]);
+ for(const[id,tid]of[[user,tenant],[foreign,other]])await db.query('INSERT INTO "User" (id,"tenantId",email,"displayName","passwordHash") VALUES ($1,$2,\'fixture@test.invalid\',\'User\',\'fixture\')',[id,tid]);
+ await db.query('INSERT INTO "OrgUnit" (id,"tenantId",type,code,name) VALUES ($1,$2,\'COMPANY\',\'CO\',\'Company\')',[org,tenant]);await db.query('INSERT INTO "Position" (id,"tenantId","orgUnitId",code,title) VALUES ($1,$2,$3,\'P\',\'Position\')',[position,tenant,org]);await db.query('INSERT INTO "Employee" (id,"tenantId","employeeNo","fullName","orgUnitId","positionId") VALUES ($1,$2,\'E1\',\'Employee\',$3,$4)',[employee,tenant,org,position]);
+ await db.query('INSERT INTO "PayrollBatch" (id,"tenantId",period,currency,status,"uploadedByUserId") VALUES ($1,$2,\'2026-11\',\'USD\',\'IMPORTED\',$3)',[batch,tenant,user]);
+ await t.test('positive batch generations and same-tenant uploader',async()=>{assert.equal((await db.query('SELECT version FROM "PayrollBatch" WHERE id=$1',[batch])).rows[0].version,1);await assert.rejects(db.query('UPDATE "PayrollBatch" SET version=0 WHERE id=$1',[batch]),e=>e.code==='23514');await assert.rejects(db.query('INSERT INTO "PayrollBatch" (id,"tenantId",period,currency,"uploadedByUserId") VALUES ($1,$2,\'2026-12\',\'USD\',$3)',[randomUUID(),tenant,foreign]),e=>e.code==='23503');});
+ await t.test('tenant-bound payslip batch employee and salary requester',async()=>{await assert.rejects(db.query('INSERT INTO "Payslip" (id,"tenantId","batchId","employeeId","netAmount",currency) VALUES ($1,$2,$3,$4,\'1.00\',\'USD\')',[randomUUID(),other,batch,employee]),e=>e.code==='23503');await assert.rejects(db.query('INSERT INTO "SalaryChange" (id,"tenantId","employeeId","requesterUserId","oldAmount","newAmount",currency,"effectiveOn",reason) VALUES ($1,$2,$3,$4,1,2,\'USD\',\'2026-11-01\',\'Reason\')',[randomUUID(),tenant,employee,foreign]),e=>e.code==='23503');});
+ await db.query('INSERT INTO "Payslip" (id,"tenantId","batchId","employeeId","netAmount",currency,"snapshotTakenAt","employeeNoSnapshot","fullNameSnapshot") VALUES ($1,$2,$3,$4,\'1234.56\',\'USD\',now(),\'E1\',\'Employee\')',[slip,tenant,batch,employee]);await db.query('INSERT INTO "PayslipLine" (id,"tenantId","payslipId","itemName",amount,"sortOrder") VALUES ($1,$2,$3,\'External result\',\'10.25\',0)',[line,tenant,slip]);
+ await t.test('line tenant and explicit snapshot identity are enforced',async()=>{await assert.rejects(db.query('INSERT INTO "PayslipLine" (id,"tenantId","payslipId","itemName",amount) VALUES ($1,$2,$3,\'Foreign\',1)',[randomUUID(),other,slip]),e=>e.code==='23503');await assert.rejects(db.query('UPDATE "Payslip" SET "fullNameSnapshot"=null WHERE id=$1',[slip]),e=>e.code==='23514');await assert.rejects(db.query('UPDATE "PayslipLine" SET "sortOrder"=-1 WHERE id=$1',[line]),e=>e.code==='23514');});
+ await db.query('UPDATE "Payslip" SET status=\'PUBLISHED\',"publishedAt"=now() WHERE id=$1',[slip]);await db.query('UPDATE "PayrollBatch" SET status=\'PUBLISHED\',"publishedAt"=now(),version=version+1 WHERE id=$1',[batch]);
+ await t.test('training courses, sessions, enrollment records and feedback enforce tenant facts',async()=>{
+  const course=randomUUID(),session=randomUUID(),participant=randomUUID(),feedback=randomUUID(),identity=randomUUID();
+  await db.query('INSERT INTO "TrainingCourse" (id,"tenantId","createdByUserId",title,status,"updatedAt") VALUES ($1,$2,$3,\'Safety induction\',\'PUBLISHED\',now())',[course,tenant,user]);
+  await db.query('INSERT INTO "TrainingSession" (id,"tenantId","courseId","createdByUserId","startsAt","endsAt",capacity) VALUES ($1,$2,$3,$4,now()-interval \'2 hours\',now()-interval \'1 hour\',5)',[session,tenant,course,user]);
+  await db.query('INSERT INTO "TrainingParticipation" (id,"tenantId","sessionId","employeeId","enrolledByUserId") VALUES ($1,$2,$3,$4,$5)',[participant,tenant,session,employee,user]);
+  await assert.rejects(db.query('INSERT INTO "TrainingFeedback" (id,"tenantId","participationId","sessionId","employeeId",rating) VALUES ($1,$2,$3,$4,$5,6)',[randomUUID(),tenant,participant,session,employee]),e=>e.code==='23514');
+  await assert.rejects(db.query('UPDATE "TrainingParticipation" SET status=\'ATTENDED\' WHERE id=$1',[participant]),e=>e.code==='23514');
+  await db.query('UPDATE "TrainingParticipation" SET status=\'ATTENDED\',"recordedAt"=now(),"recordedByUserId"=$2,version=version+1 WHERE id=$1',[participant,user]);
+  await db.query('INSERT INTO "TrainingFeedback" (id,"tenantId","participationId","sessionId","employeeId",rating,comments) VALUES ($1,$2,$3,$4,$5,5,\'Useful\')',[feedback,tenant,participant,session,employee]);
+  await assert.rejects(db.query('UPDATE "TrainingFeedback" SET rating=1 WHERE id=$1',[feedback]),e=>e.code==='23514');
+  await assert.rejects(db.query('INSERT INTO "TrainingFeedback" (id,"tenantId","participationId","sessionId","employeeId",rating) VALUES ($1,$2,$3,$4,$5,4)',[randomUUID(),other,participant,session,employee]),e=>e.code==='23503');
+  await assert.rejects(db.query('INSERT INTO "TrainingSession" (id,"tenantId","courseId","createdByUserId","startsAt","endsAt") VALUES ($1,$2,$3,$4,\'2026-01-02\',\'2026-01-01\')',[randomUUID(),tenant,course,user]),e=>e.code==='23514');
+ });
+ await t.test('performance reviews keep explicit state facts, bounded scoring and immutable history',async()=>{
+  const cycle=randomUUID(),review=randomUUID(),goal=randomUUID(),event=randomUUID();
+  await db.query('INSERT INTO "PerformanceCycle" (id,"tenantId","createdByUserId",name,"startsAt","endsAt",status) VALUES ($1,$2,$3,\'Annual 2026\',\'2026-01-01\',\'2026-12-31\',\'OPEN\')',[cycle,tenant,user]);
+  await db.query('INSERT INTO "PerformanceReview" (id,"tenantId","cycleId","employeeId","managerUserId","createdByUserId") VALUES ($1,$2,$3,$4,$5,$5)',[review,tenant,cycle,employee,user]);
+  await db.query('INSERT INTO "PerformanceGoal" (id,"tenantId","reviewId","cycleId","employeeId","createdByUserId",title,target,weight) VALUES ($1,$2,$3,$4,$5,$6,\'Delivery\',\'Ship agreed work\',50)',[goal,tenant,review,cycle,employee,user]);
+  await assert.rejects(db.query('INSERT INTO "PerformanceGoal" (id,"tenantId","reviewId","cycleId","employeeId","createdByUserId",title,target,weight) VALUES ($1,$2,$3,$4,$5,$6,\'Invalid\',\'Target\',101)',[randomUUID(),tenant,review,cycle,employee,user]),e=>e.code==='23514');
+  await assert.rejects(db.query('UPDATE "PerformanceReview" SET status=\'SELF_SUBMITTED\' WHERE id=$1',[review]),e=>e.code==='23514');
+  await db.query('UPDATE "PerformanceReview" SET status=\'SELF_SUBMITTED\',"selfSummary"=\'Self result\',"selfSubmittedAt"=now(),version=version+1 WHERE id=$1',[review]);
+  await db.query('UPDATE "PerformanceReview" SET status=\'MANAGER_SUBMITTED\',"managerSummary"=\'Reviewed\',"managerScore"=4.25,"managerSubmittedAt"=now(),version=version+1 WHERE id=$1',[review]);
+  await assert.rejects(db.query('UPDATE "PerformanceReview" SET "managerScore"=6 WHERE id=$1',[review]),e=>e.code==='23514');
+  await db.query('UPDATE "PerformanceReview" SET status=\'APPEALED\',"appealNote"=\'Please reconsider\',"respondedAt"=now(),version=version+1 WHERE id=$1',[review]);
+  await db.query('UPDATE "PerformanceReview" SET status=\'APPEAL_RESOLVED\',"appealOutcome"=\'REVISED\',"appealResolutionNote"=\'Evidence accepted\',"appealResolvedAt"=now(),"appealResolvedByUserId"=$2,"managerScore"=4.50,version=version+1 WHERE id=$1',[review,user]);
+  await db.query('INSERT INTO "PerformanceReviewEvent" (id,"tenantId","reviewId","actorUserId","eventType",details) VALUES ($1,$2,$3,$4,\'REVIEW_CREATED\',\'{}\')',[event,tenant,review,user]);
+  await assert.rejects(db.query('UPDATE "PerformanceReviewEvent" SET details=\'{"changed":true}\' WHERE id=$1',[event]),e=>e.code==='23514');
+ });
+ await t.test('development plans and nominations keep tenant links and explicit review facts',async()=>{
+  const plan=randomUUID(),goal=randomUUID(),action=randomUUID(),nomination=randomUUID(),event=randomUUID();
+  await db.query('INSERT INTO "DevelopmentPlan" (id,"tenantId","employeeId","createdByUserId",title) VALUES ($1,$2,$3,$4,\'Career growth\')',[plan,tenant,employee,user]);
+  await db.query('INSERT INTO "DevelopmentGoal" (id,"tenantId","planId","employeeId","createdByUserId",title,description) VALUES ($1,$2,$3,$4,$5,\'Improve facilitation\',\'Lead cross-team sessions\')',[goal,tenant,plan,employee,user]);
+  await db.query('INSERT INTO "DevelopmentAction" (id,"tenantId","goalId","employeeId","createdByUserId",type,title,details) VALUES ($1,$2,$3,$4,$5,\'PROJECT\',\'Practice\',\'Lead a delivery review\')',[action,tenant,goal,employee,user]);
+  await assert.rejects(db.query('UPDATE "DevelopmentAction" SET status=\'COMPLETED\' WHERE id=$1',[action]),e=>e.code==='23514');
+  await db.query('UPDATE "DevelopmentAction" SET status=\'COMPLETED\',"completedAt"=now(),version=version+1 WHERE id=$1',[action]);
+  await db.query('INSERT INTO "TalentNomination" (id,"tenantId","employeeId","targetPositionId","nominatedByUserId",rationale) VALUES ($1,$2,$3,$4,$5,\'Documented readiness evidence\')',[nomination,tenant,employee,position,user]);
+  await assert.rejects(db.query('UPDATE "TalentNomination" SET status=\'ACCEPTED\' WHERE id=$1',[nomination]),e=>e.code==='23514');
+  await db.query('UPDATE "TalentNomination" SET status=\'ACCEPTED\',"reviewedAt"=now(),"reviewedByUserId"=$2,version=version+1 WHERE id=$1',[nomination,user]);
+  await db.query('INSERT INTO "TalentNominationEvent" (id,"tenantId","nominationId","actorUserId","eventType",details) VALUES ($1,$2,$3,$4,\'NOMINATED\',\'{}\')',[event,tenant,nomination,user]);
+  await assert.rejects(db.query('DELETE FROM "TalentNominationEvent" WHERE id=$1',[event]),e=>e.code==='23514');
+ });
+ await t.test('warning and confidential report records enforce tenant, state and immutable histories',async()=>{
+  const warning=randomUUID(),warningEvent=randomUUID(),report=randomUUID(),identity=randomUUID(),reportEvent=randomUUID();
+  await db.query('INSERT INTO "WarningRecord" (id,"tenantId","employeeId","issuedByUserId",subject,details) VALUES ($1,$2,$3,$4,\'Conduct\',\'Private facts\')',[warning,tenant,employee,user]);
+  await assert.rejects(db.query('UPDATE "WarningRecord" SET status=\'APPEALED\' WHERE id=$1',[warning]),e=>e.code==='23514');
+  await db.query('UPDATE "WarningRecord" SET status=\'APPEALED\',"acknowledgedAt"=now(),"employeeResponse"=\'Response\',version=version+1 WHERE id=$1',[warning]);
+  await db.query('INSERT INTO "WarningEvent" (id,"tenantId","warningId","actorUserId","eventType",details) VALUES ($1,$2,$3,$4,\'APPEALED\',\'{}\')',[warningEvent,tenant,warning,user]);
+  await assert.rejects(db.query('DELETE FROM "WarningEvent" WHERE id=$1',[warningEvent]),e=>e.code==='23514');
+  await db.query('INSERT INTO "ConfidentialReport" (id,"tenantId","subjectEmployeeId",category,subject,details) VALUES ($1,$2,$3,\'Conduct\',\'Concern\',\'Private report body\')',[report,tenant,employee]);
+  await db.query('INSERT INTO "ConfidentialReportIdentity" ("tenantId","reportId",named) VALUES ($1,$2,false)',[tenant,report]);
+  await assert.rejects(db.query('INSERT INTO "ConfidentialReportIdentity" ("tenantId","reportId","submitterUserId",named) VALUES ($1,$2,$3,false)',[tenant,report,user]),e=>e.code==='23514');
+  await db.query('INSERT INTO "ConfidentialReportEvent" (id,"tenantId","reportId","actorUserId","eventType") VALUES ($1,$2,$3,NULL,\'SUBMITTED\')',[reportEvent,tenant,report]);
+  await assert.rejects(db.query('UPDATE "ConfidentialReportEvent" SET note=\'revealed\' WHERE id=$1',[reportEvent]),e=>e.code==='23514');
+  await assert.rejects(db.query('INSERT INTO "ConfidentialReport" (id,"tenantId","subjectEmployeeId",category,subject,details) VALUES ($1,$2,$3,\'Conduct\',\'Cross-tenant\',\'Private\')',[randomUUID(),other,employee]),e=>e.code==='23503');
+ });
+ await t.test('certificate requests and issued snapshots preserve tenant, source ownership and immutability',async()=>{
+  const identity=randomUUID(),identityVersion=randomUUID(),request=randomUUID(),issue=randomUUID();
+  await db.query('INSERT INTO "OrganizationIdentity" (id,"tenantId",kind,code) VALUES ($1,$2,\'LEGAL_ENTITY\',\'LEGAL-01\')',[identity,tenant]);
+  await db.query('INSERT INTO "OrganizationIdentityVersion" (id,"tenantId","identityId","versionNo",name,"validFrom",reason) VALUES ($1,$2,$3,1,\'Example Ltd\',\'2020-01-01\',\'Initial\')',[identityVersion,tenant,identity]);
+  await db.query('INSERT INTO "CertificateRequest" (id,"tenantId","employeeId","requesterUserId",type,status,"sourcePayslipId") VALUES ($1,$2,$3,$4,\'PAYROLL\',\'ISSUED\',$5)',[request,tenant,employee,user,slip]);
+  await assert.rejects(db.query('INSERT INTO "CertificateRequest" (id,"tenantId","employeeId","requesterUserId",type,"sourcePayslipId") VALUES ($1,$2,$3,$4,\'EMPLOYMENT\',$5)',[randomUUID(),tenant,employee,user,slip]),e=>e.code==='23514');
+  await db.query('INSERT INTO "CertificateIssue" (id,"tenantId","requestId","employeeId","issuedByUserId","issuerIdentityId","issuerIdentityVersionId","sourcePayslipId",type,snapshot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,\'PAYROLL\',\'{"text":"fixed"}\')',[issue,tenant,request,employee,user,identity,identityVersion,slip]);
+  await assert.rejects(db.query('UPDATE "CertificateIssue" SET snapshot=\'{"text":"changed"}\' WHERE id=$1',[issue]),e=>e.code==='23514');
+  await assert.rejects(db.query('DELETE FROM "CertificateIssue" WHERE id=$1',[issue]),e=>e.code==='23514');
+  await assert.rejects(db.query('INSERT INTO "CertificateIssue" (id,"tenantId","requestId","employeeId","issuedByUserId","issuerIdentityId","issuerIdentityVersionId",type,snapshot) VALUES ($1,$2,$3,$4,$5,$6,$7,\'EMPLOYMENT\',\'{"text":"foreign"}\')',[randomUUID(),other,request,employee,user,identity,identityVersion]),e=>e.code==='23503');
+ });
+ await t.test('published header amounts labels and lines cannot be edited or appended',async()=>{for(const[sql,args]of[
+ ['UPDATE "PayrollBatch" SET period=\'2026-10\' WHERE id=$1',[batch]],['UPDATE "Payslip" SET "netAmount"=0 WHERE id=$1',[slip]],['UPDATE "PayslipLine" SET amount=0 WHERE id=$1',[line]],['INSERT INTO "PayslipLine" (id,"tenantId","payslipId","itemName",amount) VALUES ($1,$2,$3,\'Late\',1)',[randomUUID(),tenant,slip]],['INSERT INTO "Payslip" (id,"tenantId","batchId","employeeId","netAmount",currency) VALUES ($1,$2,$3,$4,1,\'USD\')',[randomUUID(),tenant,batch,employee]]])await assert.rejects(db.query(sql,args),e=>e.code==='23514');assert.equal((await db.query('SELECT "netAmount"::text AS amount FROM "Payslip" WHERE id=$1',[slip])).rows[0].amount,'1234.56');});
+ }finally{await db.close();}});

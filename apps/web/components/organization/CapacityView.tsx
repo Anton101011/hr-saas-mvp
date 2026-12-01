@@ -1,0 +1,4 @@
+import type { Capacity } from './types';
+export function CapacityView({ value, label }: { value: Capacity | null; label: string }) {
+  return <div className="budget-card"><h3>{label}</h3>{value ? <><strong>{value.actualCount} <small>实际人数</small></strong><p>核定 HC / FTE：{value.approvedHc ?? '未核定'} / {value.approvedFte ?? '未核定'}</p><p>占用 HC / FTE：{value.occupancyHc} / {value.occupancyFte}</p><p>已预留 {value.reservedHc} HC · 待审批 {value.pendingHc} HC · 可用 {value.availableHc ?? '未知'} HC</p><p className="badge">{value.staffingStatus === 'UNKNOWN' ? '未核定' : value.staffingStatus === 'OVER' ? '超编' : value.staffingStatus === 'UNDER' ? '缺编' : '满编'} · 缺编 {value.vacancyHc ?? '未知'} HC · 超编 {value.overHc ?? '未知'} HC</p><p>人数超额 {value.overPeople ?? '未知'} 人 · 预算超额 {value.budgetOverHc ?? '未知'} HC</p><p className="muted">缺编与超编按占用 HC 计算；人数超额为实际人数与核定 HC 的差额。预算超额含占用、预留和待审批。</p></> : <p className="muted">未核定，不代表零编制。</p>}</div>;
+}

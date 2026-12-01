@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+data/
+node_modules/
+**/node_modules/
+**/dist/
+**/.next/
+**/.expo/
+.turbo/
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Private development runtime and credentials
+.local/

@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {organizationRoutes,sidebarSelection,routeMetadata} from '../components/layout/navigation.ts';
+test('organization submenus have six stable distinct deep links',()=>{
+ assert.deepEqual(organizationRoutes.map(r=>r.path),['/org/overview','/org/departments','/org/positions','/org/settings','/org/standards','/org/planning']);
+ for(const route of organizationRoutes){assert.deepEqual(sidebarSelection(route.path),{selectedKeys:[route.path],openKeys:['organization']});assert.equal(routeMetadata(route.path).title,route.title);}
+});
+test('nonorganization routes do not open organization and unknown paths do not select a menu',()=>{
+ assert.deepEqual(sidebarSelection('/hc'),{selectedKeys:['/hc'],openKeys:[]});
+ assert.deepEqual(sidebarSelection('/unknown'),{selectedKeys:[],openKeys:[]});
+});

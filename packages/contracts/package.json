@@ -1,0 +1,16 @@
+{
+  "name": "@northstar/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "generate": "openapi-typescript ./openapi.yaml -o ./src/generated.d.ts",
+    "build": "pnpm generate && tsc && node scripts/copy-generated.mjs",
+    "lint": "pnpm generate && tsc --noEmit"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "^5.9.0"
+  }
+}
