@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { changeBusinessFields, changeFieldLabel, formatChangeBusinessField } from './employee-change-format';
 import { Alert, Modal, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import type { WorkflowTask } from '@northstar/contracts';
@@ -8,16 +8,23 @@ import { Action, RemoteStatus, ui } from '../src/ui';
 import { useLocale } from '../src/i18n';
 import { approvalLabel } from '@northstar/i18n';
 type TaskDetail = { requesterName: string; business: Record<string, unknown> | null };
-export function ApprovalScreen() {
+export function ApprovalScreen({ initialBusinessId }: { initialBusinessId?: string | null }) {
   const { api, context, refreshContext } = useSession();
   const { locale } = useLocale();
   const label = (zh: string, pt: string) => locale === 'pt-BR' ? pt : zh;
   const businessLabel = (type: string) => approvalLabel(locale, `business.${type}`);
   const remote = useRemote<WorkflowTask[]>(context?.permissionCodes.includes('workflows.tasks.read_self') ? '/workflow-tasks?status=PENDING' : null);
+  const focusHandled = useRef(false);
   const [selected, setSelected] = useState<WorkflowTask | null>(null); const [comment, setComment] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  useEffect(() => {
+    if (!initialBusinessId || focusHandled.current || !remote.data) return;
+    focusHandled.current = true;
+    const task = remote.data.find(item => item.instance.businessType === 'LEARNING_NOMINATION' && item.instance.businessId === initialBusinessId && item.status === 'PENDING');
+    if (task) setSelected(task);
+  }, [initialBusinessId, remote.data]);
   const detail = useRemote<TaskDetail>(selected ? `/workflow-tasks/${selected.id}` : null);
   const employeeChange = !!selected && ['EMPLOYEE_TRANSFER', 'EMPLOYEE_SEPARATION'].includes(selected.instance.businessType);
-  const decisionPermissions: Record<string, string> = { HC_REQUEST: 'hc.approve', LEAVE_REQUEST: 'leave.approve', ATTENDANCE_CORRECTION: 'attendance.approve_correction', SALARY_CHANGE: 'payroll.salary_change', EMPLOYEE_TRANSFER: 'employees.transfer', EMPLOYEE_SEPARATION: 'employees.separate' };
+  const decisionPermissions: Record<string, string> = { HC_REQUEST: 'hc.approve', LEAVE_REQUEST: 'leave.approve', ATTENDANCE_CORRECTION: 'attendance.approve_correction', SALARY_CHANGE: 'payroll.salary_change', EMPLOYEE_TRANSFER: 'employees.transfer', EMPLOYEE_SEPARATION: 'employees.separate', LEARNING_NOMINATION: 'learning.assign' };
   const executable = !!selected && selected.status === 'PENDING' && selected.instance.requesterUserId !== context?.user.id && !!context?.permissionCodes.includes('workflows.tasks.decide') && !!context?.permissionCodes.includes(decisionPermissions[selected.instance.businessType] ?? '');
   const submit = (decision: 'APPROVED' | 'REJECTED') => {
     if (!selected || !api || busy || !detail.data?.business || !executable) return;

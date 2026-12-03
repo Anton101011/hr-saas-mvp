@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EmployeeChangeRequests } from './EmployeeChangeRequests';
 import { changeBusinessFields, changeFieldLabel, formatChangeBusinessField } from './employee-change-format';
 import { useLocale } from './i18n/LocaleProvider';
@@ -12,11 +12,19 @@ export function ApprovalCenter({ api, mutate, busy, can }: { api: WorkspaceApi; 
   const label = (key: string) => approvalLabel(locale, key);
   const [status, setStatus] = useState('PENDING'); const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState(''); const [comment, setComment] = useState('');
+  const [focusBusinessId, setFocusBusinessId] = useState(''); const focusHandled = useRef(false);
   const tasks = useWorkspaceData<WorkflowTask[]>(api, can('workflows.tasks.read_self') ? `/workflow-tasks?status=${status}` : null, revision);
+  useEffect(() => { setFocusBusinessId(new URLSearchParams(window.location.search).get('businessId') ?? ''); }, []);
+  useEffect(() => {
+    if (!focusBusinessId || focusHandled.current || !tasks.data) return;
+    focusHandled.current = true;
+    const task = tasks.data.find(item => item.instance.businessType === 'LEARNING_NOMINATION' && item.instance.businessId === focusBusinessId && item.status === 'PENDING');
+    if (task) setSelected(task.id);
+  }, [focusBusinessId, tasks.data]);
   const detail = useWorkspaceData<ApprovalTaskDetail>(api, selected ? `/workflow-tasks/${selected}` : null);
   const executable = detail.data?.task.status === 'PENDING';
   const employeeChange = !!detail.data && ['EMPLOYEE_TRANSFER', 'EMPLOYEE_SEPARATION'].includes(detail.data.task.instance.businessType);
-  const decisionPermissions: Record<string, string> = { HC_REQUEST: 'hc.approve', LEAVE_REQUEST: 'leave.approve', ATTENDANCE_CORRECTION: 'attendance.approve_correction', SALARY_CHANGE: 'payroll.salary_change', EMPLOYEE_TRANSFER: 'employees.transfer', EMPLOYEE_SEPARATION: 'employees.separate' };
+  const decisionPermissions: Record<string, string> = { HC_REQUEST: 'hc.approve', LEAVE_REQUEST: 'leave.approve', ATTENDANCE_CORRECTION: 'attendance.approve_correction', SALARY_CHANGE: 'payroll.salary_change', EMPLOYEE_TRANSFER: 'employees.transfer', EMPLOYEE_SEPARATION: 'employees.separate', LEARNING_NOMINATION: 'learning.assign' };
   const canDecide = !!detail.data && can('workflows.tasks.decide') && can(decisionPermissions[detail.data.task.instance.businessType] || '');
   const decide = (decision: 'APPROVED' | 'REJECTED') => mutate(async () => { await api(`/workflow-tasks/${selected}/decision`, 'POST', { decision, comment }); setSelected(''); setComment(''); setRevision(value => value + 1); });
   return <>

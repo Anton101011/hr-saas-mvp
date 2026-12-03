@@ -7,6 +7,7 @@ const approverPermissionByBusinessType: Record<string, string> = {
   EMPLOYEE_TRANSFER: 'employees.transfer',
   EMPLOYEE_SEPARATION: 'employees.separate',
   SALARY_CHANGE: 'payroll.salary_change',
+  LEARNING_NOMINATION: 'learning.assign',
 };
 
 export function workflowApproverPermission(businessType: string) {

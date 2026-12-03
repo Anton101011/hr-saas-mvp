@@ -1,0 +1,71 @@
+services:
+  - type: web
+    name: hr-saas-staging-api
+    runtime: node
+    plan: free
+    region: ohio
+    branch: main
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm db:generate && pnpm --filter @northstar/api build
+    startCommand: pnpm --filter @northstar/database exec prisma migrate deploy && node apps/api/dist/main.js
+    initialDeployHook: pnpm db:seed
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.3.0
+      - key: DATABASE_URL
+        fromDatabase:
+          name: hr-saas-staging-db
+          property: connectionString
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: BOOTSTRAP_TENANT_SLUG
+        value: northstar-staging
+      - key: BOOTSTRAP_TENANT_NAME
+        value: Northstar Staging
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_NAME
+        value: Staging Admin
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        value: https://hr-saas-staging-web.onrender.com,https://hr-saas-staging-scorm-player.onrender.com
+      - key: WEB_ORIGIN
+        value: https://hr-saas-staging-web.onrender.com
+      - key: SCORM_PLAYER_ORIGIN
+        value: https://hr-saas-staging-scorm-player.onrender.com
+
+  - type: web
+    name: hr-saas-staging-web
+    runtime: node
+    plan: free
+    region: ohio
+    branch: main
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm db:generate && pnpm --filter @northstar/web build
+    startCommand: pnpm --filter @northstar/web exec next start --hostname 0.0.0.0 --port $PORT
+    envVars:
+      - key: NODE_VERSION
+        value: 24.3.0
+      - key: INTERNAL_API_ORIGIN
+        value: https://hr-saas-staging-api.onrender.com
+
+  - type: web
+    name: hr-saas-staging-scorm-player
+    runtime: node
+    plan: free
+    region: ohio
+    branch: main
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @northstar/scorm-player build
+    startCommand: pnpm --filter @northstar/scorm-player start
+    envVars:
+      - key: NODE_VERSION
+        value: 24.3.0
+      - key: INTERNAL_API_ORIGIN
+        value: https://hr-saas-staging-api.onrender.com
+
+databases:
+  - name: hr-saas-staging-db
+    region: ohio
+    plan: free
+    databaseName: northstar_hr_staging
+    user: northstar

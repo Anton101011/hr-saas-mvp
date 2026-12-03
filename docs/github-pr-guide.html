@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="从零理解 Git、分支、Pull Request、代码审查与合并，附 HR SaaS 和新项目 CLI 实操">
+<title>从 0 到 1 学会 GitHub PR</title>
+<style>
+:root{--ink:#172033;--muted:#59677b;--line:#dce3ed;--blue:#2459d3;--code:#111a29;--green:#14764b;--gold:#986500}
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:var(--ink);font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:50px 20px;background:linear-gradient(130deg,#142442,#2459d3);color:#fff}header>div,main,footer{max-width:980px;margin:auto}h1{font-size:clamp(32px,5vw,48px);line-height:1.18;margin:10px 0}header p{color:#e1eaff;max-width:780px}.tag{font-size:13px;background:#ffffff25;padding:5px 10px;border-radius:20px}
+main{padding:24px 18px 56px}section,.callout{background:white;border:1px solid var(--line);border-radius:14px;padding:24px;margin:17px 0;box-shadow:0 4px 18px #1929440a}h2{font-size:23px;line-height:1.35;margin:0 0 13px}h3{font-size:18px;margin:21px 0 8px}p{margin:9px 0}.muted{color:var(--muted)}.callout{border-left:5px solid #e2a323;background:#fffaf0}.green{border-left-color:#179765;background:#f3fff8}.blue{border-left-color:#4b76d1;background:#f5f8ff}
+li{padding:3px 0}.flow{display:flex;align-items:stretch;gap:8px;overflow:auto;margin:18px 0}.box{flex:1;min-width:120px;border:1px solid #cbd7eb;border-radius:10px;padding:12px;background:#f7f9fd;text-align:center}.arrow{align-self:center;color:var(--blue);font-weight:700}.branch{font:14px/1.7 ui-monospace,monospace;background:#eef2f8;padding:16px;border-radius:10px;overflow:auto;white-space:pre}
+.code{position:relative;background:var(--code);color:#e6edf8;border-radius:10px;padding:16px;overflow:auto;margin:12px 0 18px}.code pre{margin:0;white-space:pre;font:13px/1.7 ui-monospace,monospace}.copy{position:absolute;right:8px;top:8px;border:1px solid #64748b;border-radius:6px;background:#263448;color:#fff;padding:5px 9px;cursor:pointer}
+code{background:#edf1f7;padding:2px 5px;border-radius:4px;font:.9em ui-monospace,monospace}.code code{background:none;padding:0}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid var(--line)}th{background:#f6f8fb}a{color:var(--blue)}.toc a{margin-right:10px}footer{padding:0 20px 32px;color:var(--muted);font-size:13px}
+@media(max-width:650px){section,.callout{padding:17px}table{font-size:14px}th,td{padding:8px}.box{min-width:130px}}
+</style>
+</head>
+<body>
+<header><div><span class="tag">面向零基础 · 配真实项目 · 2026-12-02</span><h1>从 0 到 1 学会 GitHub PR</h1><p>把每个术语讲成人话，把每一步落到终端命令。学完你会知道：为什么要分支、PR 到底是什么、如何创建和审查、如何把改动合并到主分支，以及如何在别的项目重复这一整套流程。</p></div></header>
+<main>
+<section class="toc"><b>本课路线：</b><a href="#idea">先懂概念</a><a href="#journey">完整旅程</a><a href="#current">当前 HR SaaS</a><a href="#new">从零建项目</a><a href="#merge">合并与冲突</a><a href="#auto">自动化</a></section>
+
+<section id="idea">
+<h2>1. 先用一个比喻理解 Git 和 PR</h2>
+<p>想象团队共同维护一本《公司制度手册》。主分支 main 是大家认可的正式版本。你要新增“培训报名规则”，直接改正式版会让别人同时编辑、意外发布半成品。</p>
+<p>所以你先从正式版复制出一个工作分支，在自己的草稿上修改；修改完成后，把差异交给同事审阅；确认正确后，再把改动并入正式版。这份“请审阅并考虑合并我的改动”的请求，就是 Pull Request（简称 PR）。</p>
+<div class="flow"><div class="box"><b>main</b><br>当前正式版本</div><div class="arrow">→</div><div class="box"><b>feature 分支</b><br>隔离地开发</div><div class="arrow">→</div><div class="box"><b>PR</b><br>展示差异、讨论、检查</div><div class="arrow">→</div><div class="box"><b>合并</b><br>改动进入 main</div></div>
+<div class="callout blue"><b>一句话：</b>分支是“在哪条独立工作线上改”；PR 是“请求别人看这批改动”；合并是“把确认过的改动接进目标分支”。PR 本身还不是合并。</div>
+<h3>Git 里的几个概念分别是什么？</h3>
+<table><thead><tr><th>术语</th><th>白话解释</th><th>手册比喻</th></tr></thead><tbody>
+<tr><td>Repository / 仓库</td><td>项目文件和所有版本记录的集合。</td><td>手册正文、修改历史、作者记录都放在一个项目库里。</td></tr>
+<tr><td>工作区</td><td>你电脑上正在编辑的文件。</td><td>你桌上的草稿。</td></tr>
+<tr><td>暂存区（staging）</td><td>你挑出来、准备打包进下一次提交的改动。</td><td>装订前挑好的这一批修订页。</td></tr>
+<tr><td>Commit / 提交</td><td>给一批已暂存改动留下一个有说明的版本记录。</td><td>给修订稿盖时间戳，形成一个可追溯的版本。</td></tr>
+<tr><td>Branch / 分支</td><td>指向某个版本的可移动标签；在分支上提交会产生独立的后续历史。</td><td>从某版开始另开一条修订线。</td></tr>
+<tr><td>Remote / 远程仓库</td><td>GitHub 上的仓库地址；常见别名是 origin。</td><td>团队共享的线上项目库。</td></tr>
+<tr><td>Push / 推送</td><td>把本机提交上传到远程仓库。</td><td>把草稿和修订记录放到共享书架。</td></tr>
+<tr><td>Pull Request</td><td>GitHub 上的审查与合并请求对象；Git 本身没有 PR 这个功能。</td><td>附上差异、说明和讨论的审阅申请。</td></tr>
+<tr><td>Merge / 合并</td><td>让目标分支的历史接纳另一条分支的改动。</td><td>正式批准后，把修订纳入正式版。</td></tr>
+</tbody></table>
+<h3>为什么不直接改 main？</h3>
+<ul><li><b>隔离：</b>半成品不会混进稳定版本，多个任务可以并行。</li><li><b>可审查：</b>PR 把“改了什么、为什么改”集中展示，团队能评论、要求修改。</li><li><b>可检查：</b>自动测试、安全扫描等可在合并前运行。</li><li><b>可追溯：</b>提交、审查、批准和合并记录留在项目历史中。</li></ul>
+</section>
+
+<section>
+<h2>2. 从终端到 PR：完整旅程图</h2>
+<div class="flow"><div class="box">本机工作区<br>编辑文件</div><div class="arrow">→ add</div><div class="box">暂存区<br>挑选改动</div><div class="arrow">→ commit</div><div class="box">本机分支<br>版本记录</div><div class="arrow">→ push</div><div class="box">GitHub 分支<br>云端备份</div><div class="arrow">→ PR</div><div class="box">审查与合并<br>进入 main</div></div>
+<p><b>重要：</b><code>git add</code> 不会上传；<code>git commit</code> 不会上传；<code>git push</code> 不会创建 PR；创建 PR 也不会自动合并。它们是五个不同动作。</p>
+<h3>CLI 是什么？</h3><p>CLI 是 Command-Line Interface，即命令行界面。你在终端输入命令，让 Git 或 GitHub CLI（程序名 <code>gh</code>）执行操作。<code>git</code> 主要管版本、分支和推送；<code>gh</code> 主要管 GitHub 上的仓库、PR、Issue 和登录。</p>
+<table><thead><tr><th>前缀/符号</th><th>含义</th></tr></thead><tbody>
+<tr><td><code>git</code></td><td>本机 Git 版本控制命令。</td></tr><tr><td><code>gh</code></td><td>GitHub 官方命令行客户端。</td></tr>
+<tr><td><code>--</code></td><td>长选项，例如 <code>--base main</code>。</td></tr><tr><td><code>-m</code>、<code>-u</code></td><td>短选项。具体意思由每个命令定义，不能假设所有 -m 都一样。</td></tr>
+<tr><td><code>origin</code></td><td>远程仓库的惯用名字，不是 GitHub 用户名。</td></tr><tr><td><code>main</code></td><td>常见默认主分支名，不是 Git 的硬性规定。</td></tr>
+<tr><td><code>feature/course-enrollment</code></td><td>分支名称；<code>feature/</code> 只是便于识别的命名习惯。</td></tr><tr><td><code>~</code></td><td>终端里表示你的用户主目录，例如 <code>/Users/你的名字</code>。</td></tr>
+</tbody></table>
+</section>
+
+<section id="current">
+<h2>3. 结合你的 HR SaaS：从现在走到 PR</h2>
+<p>你已经有 GitHub 仓库，当前本地分支是 <code>codex/learning-training-module</code>，远程名是 <code>origin</code>。学习模块改动已暂存，最近检查显示约 81 个文件待提交。接下来不是重新 init 仓库，而是审查这批内容、提交、登录、推送和开 PR。</p>
+<h3>第 0 步：站在项目目录里</h3><div class="code"><button class="copy">复制</button><pre><code>cd ~/hr-saas-mvp
+pwd
+git branch --show-current
+git remote -v</code></pre></div>
+<p><code>pwd</code> 显示当前所在目录；分支命令应显示 <code>codex/learning-training-module</code>；remote 应显示 Anton101011 的 HR SaaS GitHub 地址。</p>
+<h3>第 1 步：检查“准备打包”的东西</h3><div class="code"><button class="copy">复制</button><pre><code>git status --short
+git --no-pager diff --cached --name-only
+git --no-pager diff --cached
+git diff --cached --check</code></pre></div>
+<p>第一条看状态，第二条看文件名单，第三条看实际差异，第四条找空白格式问题。重点浏览整个名单：当前改动里除了学习代码和数据库迁移，还有研究报告、计划文件、<code>render.yaml</code>。确认每类都属于这次工作；不属于的单个文件可用 <code>git restore --staged 文件路径</code> 移出暂存区，它不会删掉文件。</p>
+<div class="callout"><b>安全检查：</b>员工姓名、联系方式、工资、身份证件、生产数据库备份、密码和 token 都不能进仓库。当前 <code>.env</code> 已被忽略；<code>apps/scorm-player/node_modules</code> 是依赖符号链接，已单独加入忽略规则。忽略规则不是万能保险，仍要审查暂存清单和文件内容。</div>
+<p>现有暂存内容的空白检查报告了 3 个文件末尾多余空行。这通常不阻止 Git 提交，但说明检查没有完全干净。项目文件改动较多，先确认清单和说明，再决定是否清理这些格式提示。</p>
+<h3>第 2 步：提交到本机历史</h3><div class="code"><button class="copy">复制</button><pre><code>git add .gitignore docs/github-pr-guide.html
+git diff --cached --name-only
+git commit -m "feat(learning): expand training module"</code></pre></div>
+<p>指南和忽略规则刚刚加入了暂存区；其他学习模块文件已经暂存。<code>git commit</code> 创建本地版本快照，<code>-m</code> 表示 message（说明）。提交说明应讲清改了什么。提交后检查 <code>git status --short</code>。</p>
+<h3>第 3 步：登录 GitHub CLI</h3><div class="code"><button class="copy">复制</button><pre><code>gh auth status
+gh auth login --hostname github.com --git-protocol https --web</code></pre></div>
+<p>当前 <code>gh auth status</code> 显示旧 token 无效，需要重新登录。按提示在浏览器打开 <code>https://github.com/login/device</code>，登录有此仓库权限的账号，输入终端提供的一次性代码并授权；回终端再运行 <code>gh auth status</code> 确认。不要把 token 或验证码贴到聊天、代码或截图里。</p>
+<h3>第 4 步：把分支推到 GitHub</h3><div class="code"><button class="copy">复制</button><pre><code>git push -u origin codex/learning-training-module</code></pre></div>
+<p><code>push</code> 上传提交；<code>-u</code> 建立本地分支与远程分支的跟踪关系；<code>origin</code> 是 GitHub 远程地址的名字。以后在同一分支继续提交，通常只要运行 <code>git push</code>。</p>
+<h3>第 5 步：创建 PR</h3><div class="code"><button class="copy">复制</button><pre><code>gh pr create \
+  --base main \
+  --head codex/learning-training-module \
+  --title "feat: expand learning and training module" \
+  --body "完善学习培训模块的课程、课件、学员任务与管理流程。请审查数据库迁移、Web/iOS 改动和部署配置。"</code></pre></div>
+<p><code>--base main</code> 表示“把改动请求合到 main”；<code>--head</code> 表示“改动来自这个分支”；<code>--title</code> 是 PR 标题；<code>--body</code> 是背景和审查重点。也可用 <code>gh pr create --base main --head codex/learning-training-module --fill</code>，让 CLI 从 commit 尝试填写标题/说明，然后在 GitHub 页面核对。</p>
+<p>浏览器方式：打开仓库的 Pull requests → New pull request，Base 选 <code>main</code>，Compare 选 <code>codex/learning-training-module</code>，核对差异，再点 Create pull request。</p>
+<h3>第 6 步：审查、合并、收尾</h3><ol><li>读标题和说明；确认 Base 是 <code>main</code>，Compare 是你的功能分支。</li><li>看 Files changed：是否有意外文件、密钥、员工真实数据；确认改动范围符合 PR 目的。</li><li>看检查状态与评论；修正反馈后继续在同一分支提交并 push，PR 会更新。</li><li>检查通过且有权限后，在 GitHub 点 Squash and merge / Merge pull request，或使用 CLI。合并动作会把 PR 的改动纳入 main。</li><li>合并后本机同步主分支：<code>git switch main</code>，然后 <code>git pull --ff-only origin main</code>。可以在 GitHub 删除已合并分支；本机也可运行 <code>git branch -d codex/learning-training-module</code>。</li></ol>
+<div class="callout green"><b>此处的状态：</b>这份指南没有替你 commit、push 或创建 PR。你可以先用上面的检查命令浏览 81 个文件；GitHub CLI 重新登录后再继续。</div>
+</section>
+
+<section id="new">
+<h2>4. 全新项目：从空目录到第一个 PR</h2>
+<p>想象另一款新产品叫 Expense Tracker。先创建远程仓库，再上传第一版；之后每个功能都从主分支开独立分支，用 PR 送审。初始版本通常直接成为 main 的第一批内容，后续功能才走 PR。</p>
+<h3>A. 已有本地文件，尚无 Git/GitHub 仓库</h3><div class="code"><button class="copy">复制</button><pre><code>cd ~/expense-tracker
+
+# 先创建 .gitignore，排除密钥、依赖目录、构建输出和本地数据
+# 再初始化 Git
+git init -b main
+git status --short
+git add .
+git status --short
+git diff --cached --check
+git commit -m "chore: initial project"
+
+# 在当前目录创建一个私有 GitHub 仓库，并设为 origin，然后上传
+gh repo create expense-tracker --private --source=. --remote=origin --push</code></pre></div>
+<p>初始化后先审查，再 add/commit/push。不要把有真实数据或密钥的目录交给 <code>git add .</code>。<code>gh repo create</code> 会创建 GitHub 仓库；<code>--private</code> 设为私有；<code>--source=.</code> 使用当前目录；<code>--remote=origin</code> 增加远程地址；<code>--push</code> 上传本地提交。若不确定，省略参数运行 <code>gh repo create</code>，按交互提示选择。</p>
+<h3>B. 已经有 GitHub 仓库，电脑还没有项目副本</h3><div class="code"><button class="copy">复制</button><pre><code>gh repo clone 用户名/仓库名
+cd 仓库名
+git status
+git switch -c feature/add-expense-form
+
+# 编辑文件，然后检查与提交
+git status --short
+git add 相关文件
+git diff --cached
+git commit -m "feat: add expense form"
+git push -u origin feature/add-expense-form
+gh pr create --base main --head feature/add-expense-form --fill</code></pre></div>
+<p>团队协作通常优先 <code>clone</code> 已有仓库，而不是再次 <code>git init</code>。<code>git switch -c</code> 的 <code>-c</code> 意为 create：创建并切换到新分支。</p>
+</section>
+
+<section id="merge">
+<h2>5. 分支怎么合并？PR 有哪三种合并按钮？</h2>
+<p>创建 PR 只是提出请求。合并前通常要具备写权限，并满足仓库设置要求，例如审查通过、自动检查成功、分支保护规则通过。PR 页面上谁点击合并，取决于团队规则和权限。</p>
+<table><thead><tr><th>方式</th><th>发生什么</th><th>适合什么时候</th></tr></thead><tbody>
+<tr><td>Merge commit</td><td>保留功能分支上的每个提交，并增加一个明确的合并节点。</td><td>团队需要完整记录开发分支历史。</td></tr>
+<tr><td>Squash and merge</td><td>把 PR 上多个提交压成主分支上的一个提交。</td><td>一个 PR 是一个功能，但开发过程中有很多修正小提交；新手项目常易读。</td></tr>
+<tr><td>Rebase and merge</td><td>把功能分支上的提交逐个接到主分支线上，不创建合并节点。</td><td>团队希望线性历史，并理解 rebase 的提交改写影响。</td></tr>
+</tbody></table>
+<p>仓库所有者可以设置允许哪些方式。初学者可以先用 GitHub 页面提供的默认/团队约定；HR SaaS 这次若一个 PR 包含一次完整学习模块交付，Squash and merge 通常能让 main 历史更简洁，但最终按仓库规则和团队约定选。</p>
+<h3>通过 GitHub CLI 合并已经审查通过的 PR</h3><div class="code"><button class="copy">复制</button><pre><code># 查看当前分支关联的 PR 与状态
+ gh pr status
+ gh pr checks
+ gh pr view --web
+
+# 确认检查、审查、目标分支都正确后，执行 Squash and merge
+ gh pr merge --squash --delete-branch
+
+# 或者：满足仓库必需条件后自动合并（需仓库允许 auto-merge）
+ gh pr merge --squash --auto --delete-branch</code></pre></div><p>第一条查看 PR 状态，第二条看自动检查结果，第三条打开网页审查。<code>gh pr merge --squash</code> 会真正执行合并，属于会改变远程主分支的动作；先确认 PR、检查和审查结果。加 <code>--auto</code> 是请求“等必需条件满足后再合并”，不是自动审查代码。<code>--delete-branch</code> 会在合并后删除该 PR 的分支。</p>
+<h3>若你想在本地练习 merge 命令</h3><div class="code"><button class="copy">复制</button><pre><code># 先确保功能分支的改动已 commit
+git switch main
+git merge --no-ff feature/add-expense-form
+git log --oneline --graph --decorate -10</code></pre></div>
+<p>这会在本机把功能分支并入本地 main；它不等于 GitHub PR，也不会自动 push。团队项目通常通过 GitHub PR 页面合并，让审查和检查记录保留。合并到 main 后再 push main 之前，要确认你确实有权限并符合团队流程。</p>
+<h3>合并冲突是什么，如何处理？</h3><p>两条分支改到了同一段文字，Git 无法确定哪种内容才是最终版本，就会产生冲突。冲突不是数据已丢失，而是需要人作决定。</p><div class="code"><pre><code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD
+main 当前版本的内容
+&#61;&#61;&#61;&#61;&#61;&#61;&#61;
+功能分支的内容
+&gt;&gt;&gt;&gt;&gt;&gt;&gt; feature/add-expense-form</code></pre></div>
+<ol><li>运行 <code>git status</code> 找到冲突文件。</li><li>打开文件，读两边内容，手动编辑成最终正确版本，并删除冲突标记行。</li><li>运行 <code>git add 冲突文件</code> 表示“我已解决”。</li><li>若正在进行 merge，运行 <code>git commit</code> 完成合并；若是在 PR 分支更新中，提交并 push 功能分支，PR 会重新检查。</li></ol>
+<div class="code"><button class="copy">复制</button><pre><code># 需要把最新 main 合进功能分支以解决冲突时
+git fetch origin
+git switch feature/add-expense-form
+git merge origin/main
+# 编辑冲突文件、保存最终内容后
+git add 冲突文件
+git commit
+git push</code></pre></div>
+<p>如果刚才开始的本地合并想放弃、还没完成冲突解决，可运行 <code>git merge --abort</code> 回到合并开始前状态。先不要用 <code>git reset --hard</code>；它可能直接丢弃未保存的工作。</p>
+</section>
+
+<section id="auto">
+<h2>6. 自动创建 PR：能自动什么，不能自动什么？</h2>
+<h3>最简单：一个 CLI 命令</h3><div class="code"><pre><code>git push -u origin feature/branch-name
+gh pr create --base main --head feature/branch-name --fill</code></pre></div><p>这是“人发起、CLI 代填并创建”，适合刚开始使用。提交信息仍要检查。</p>
+<h3>进阶：每次 push 分支后由 GitHub Actions 自动创建 PR</h3><div class="code"><button class="copy">复制</button><pre><code># .github/workflows/auto-pr.yml
+name: Open pull request
+on:
+  push:
+    branches:
+      - 'feature/**'
+      - 'codex/**'
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  create-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create PR if missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_BRANCH: ${{ github.ref_name }}
+        run: |
+          existing=$(gh pr list --base main --head "$HEAD_BRANCH" --json url --jq '.[0].url')
+          if [ -n "$existing" ]; then
+            echo "PR already exists: $existing"
+          else
+            gh pr create --base main --head "$HEAD_BRANCH" \
+              --title "$HEAD_BRANCH" \
+              --body "请补充改动背景、内容和验证结果。"
+          fi</code></pre></div>
+<ul><li><code>on.push</code> 表示监听指定分支的 push 事件。</li><li><code>permissions</code> 只给本流程读取仓库和创建 PR 所需权限。</li><li><code>GH_TOKEN</code> 使用 GitHub 为本次工作流提供的短期 token，不把个人密码/token 写进文件。</li><li>先查是否已有同分支 PR，避免每次 push 都重复创建。</li><li>自动化只打开 PR；人仍应审查内容、CI、权限和合并影响。</li></ul>
+<div class="callout"><b>不要混淆：</b>“自动建 PR”是自动提交审查请求；“自动合并”是另一个权限更高的动作。可以设置 PR 在必需审查和检查完成后自动合并，但必须由仓库规则明确允许。新手阶段先不要自动合并。</div>
+</section>
+
+<section>
+<h2>7. 最常见的问题，先这样判断</h2><table><tbody>
+<tr><th><code>gh auth status</code> 显示 token invalid</th><td>运行 <code>gh auth login --hostname github.com --git-protocol https --web</code>，浏览器完成设备授权，再检查状态。</td></tr>
+<tr><th>push 提示没有 upstream</th><td>首次运行 <code>git push -u origin 当前分支</code>。</td></tr>
+<tr><th>PR 比较方向不对</th><td>PR 通常是 base=目标主分支，compare/head=你的功能分支。</td></tr>
+<tr><th>误把文件放进暂存区</th><td><code>git restore --staged 路径</code> 只取消“准备提交”，不删除工作文件。</td></tr>
+<tr><th>PR 有修改意见</th><td>在原功能分支继续修改、commit、push；原 PR 会更新，不用重开。</td></tr>
+<tr><th>PR 已合并</th><td>切回主分支并同步远程：<code>git switch main</code>，<code>git pull --ff-only origin main</code>。</td></tr>
+<tr><th>看不懂 Git 输出</th><td>先复制从命令到完整报错的文字；不要连着重复执行破坏性命令。</td></tr>
+</tbody></table>
+<h3>把全流程记成六个动词</h3><p><b>选</b>改动（add） → <b>记</b>版本（commit） → <b>传</b>分支（push） → <b>请</b>审查（PR） → <b>并</b>进主线（merge） → <b>更</b>新本机（pull）。</p>
+</section>
+
+<section>
+<h2>官方说明与延伸阅读</h2><ul>
+<li><a href="https://cli.github.com/manual/gh_auth_login">gh auth login：登录 GitHub CLI</a></li>
+<li><a href="https://cli.github.com/manual/gh_pr_create">gh pr create：创建 Pull Request</a></li>
+<li><a href="https://cli.github.com/manual/gh_pr_merge">gh pr merge：合并 Pull Request</a></li>
+<li><a href="https://cli.github.com/manual/gh_repo_create">gh repo create：创建 GitHub 仓库</a></li>
+<li><a href="https://docs.github.com/en/pull-requests/reference/pull-request-merges">GitHub：PR 合并策略</a></li>
+<li><a href="https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request">GitHub：创建 Pull Request</a></li>
+</ul></section>
+</main>
+<footer>本指南按 HR SaaS 当前分支状态编写。GitHub 的权限、默认分支名、分支保护和组织策略可能不同；操作前以仓库页面实际设置为准。</footer>
+<script>
+document.querySelectorAll('.copy').forEach(button=>button.addEventListener('click',async()=>{
+ try{await navigator.clipboard.writeText(button.parentElement.querySelector('code').innerText);button.textContent='已复制'}
+ catch{button.textContent='请手动复制'}
+ setTimeout(()=>button.textContent='复制',1600)
+}));
+</script>
+</body>
+</html>

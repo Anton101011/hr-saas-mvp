@@ -139,7 +139,8 @@ API schema 可在本地查看：<http://127.0.0.1:8000/docs>。
 
 ## 技术边界
 
-- 模块边界和主流 SaaS 产品对标见 [`docs/MVP_MODULE_BENCHMARK.md`](docs/MVP_MODULE_BENCHMARK.md)；其中绩效、学习、福利等完整套件域仅作为后续方向，不属于当前 MVP。
+- 模块边界和主流 SaaS 产品对标见 [`docs/MVP_MODULE_BENCHMARK.md`](docs/MVP_MODULE_BENCHMARK.md)；该基准记录早于学习与培训模块增量，绩效和福利仍属后续方向。
+- 学习与培训的课件、版本课程、路径分配、签到、测评、问卷和存储配置见 [`docs/learning-and-training.md`](docs/learning-and-training.md)。
 - 全量产品蓝图见 [`docs/HR_SaaS_全量产品架构.md`](docs/HR_SaaS_全量产品架构.md)，定义平台底座、业务模块、ER 关系、端侧分工和分阶段路线图；当前可运行版本仍是第 1 阶段 MVP。
 
 - 当前开发切片使用 FastAPI + SQLite + 原生 HTML/CSS/JavaScript，避免脚手架与安装负担；这不是最终生产选型。完整产品设计仍建议模块化单体，并在生产环境采用 PostgreSQL 和正式认证。

@@ -9,10 +9,12 @@ import { eligibleApprovers, mappingAllowsAssignment, organizationScopeAllows, ro
 import { effectiveAt, PositionLedgerService } from '../platform/position-ledger.service';
 import { EmployeeScopeService } from '../platform/employee-scope.service';
 import { writeLocalizedNotifications } from '../notifications/notification-writer';
+import { createLearningReminderPlans } from '../learning/learning-reminders';
 
 const businessPermissions: Record<BusinessType, string> = {
   HC_REQUEST: 'hc.approve', LEAVE_REQUEST: 'leave.approve', ATTENDANCE_CORRECTION: 'attendance.approve_correction',
   EMPLOYEE_TRANSFER: 'employees.transfer', EMPLOYEE_SEPARATION: 'employees.separate', SALARY_CHANGE: 'payroll.salary_change',
+  LEARNING_NOMINATION: 'learning.assign',
 };
 
 @Injectable()
@@ -138,6 +140,11 @@ export class WorkflowService {
         business = request ? { ...request, position: { title: (await this.ledger.snapshot(this.prisma, actor.tenantId, request.position.id, new Date())).title } } : null;
         break;
       }
+      case BusinessType.LEARNING_NOMINATION: {
+        const nomination = await this.prisma.learningNomination.findFirst({ where, select: { dueDate: true, rationale: true, employee: { select: { employeeNo: true, fullName: true } }, courseVersion: { select: { title: true, version: true } } } });
+        business = nomination ? { employeeNo: nomination.employee.employeeNo, employeeName: nomination.employee.fullName, courseTitle: nomination.courseVersion.title, courseVersion: nomination.courseVersion.version, dueDate: nomination.dueDate, rationale: nomination.rationale } : null;
+        break;
+      }
       case BusinessType.LEAVE_REQUEST: {
         const request = await this.prisma.leaveRequest.findFirst({ where, select: { startAt: true, endAt: true, reason: true, leaveTypeNameSnapshot: true, leaveType: { select: { name: true } } } });
         business = request ? { startAt: request.startAt, endAt: request.endAt, reason: request.reason, leaveType: { name: request.leaveTypeNameSnapshot ?? request.leaveType.name } } : null;
@@ -152,14 +159,14 @@ export class WorkflowService {
     return { task, requesterName: task.instance.requester.displayName, business };
   }
 
-  async startInTransaction(tx: Prisma.TransactionClient, actor: ActorContext, businessType: BusinessType, businessId: string) {
+  async startInTransaction(tx: Prisma.TransactionClient, actor: ActorContext, businessType: BusinessType, businessId: string, workflowId?: string) {
     const template = await tx.workflowTemplate.findFirst({
       where: { tenantId: actor.tenantId, businessType, active: true },
       include: { steps: { orderBy: { stepOrder: 'asc' } } },
     });
     if (!template?.steps.length) throw new BadRequestException(`No active workflow template for ${businessType}`);
     const instance = await tx.workflowInstance.create({
-      data: { tenantId: actor.tenantId, businessType, businessId, requesterUserId: actor.userId, templateId: template.id },
+      data: { ...(workflowId ? { id: workflowId } : {}), tenantId: actor.tenantId, businessType, businessId, requesterUserId: actor.userId, templateId: template.id },
     });
     const firstStep = template.steps[0];
     const assignees = await this.resolveAssignees(tx, actor.tenantId, firstStep.approverUserId, firstStep.approverRoleId, actor.userId, businessType, businessId, firstStep.approverOrgLeader);
@@ -264,6 +271,25 @@ export class WorkflowService {
         });
         if (!result.count) throw new ConflictException('HC request is no longer awaiting approval');
       }
+      if (terminalStatus && task.instance.businessType === BusinessType.LEARNING_NOMINATION) {
+        const nomination = await tx.learningNomination.findFirst({ where: { tenantId: actor.tenantId, id: task.instance.businessId, workflowId: task.instanceId, status: 'PENDING' }, include: { employee: { select: { id: true, userId: true } }, courseVersion: { select: { id: true, title: true, summary: true, estimatedMinutes: true } } } });
+        if (!nomination) throw new ConflictException('Learning nomination is no longer awaiting approval');
+        let assignmentId: string | null = null;
+        if (terminalStatus === WorkflowStatus.APPROVED) {
+          const activeAssignment = await tx.learningAssignment.findFirst({ where: { tenantId: actor.tenantId, employeeId: nomination.employeeId, courseVersionId: nomination.courseVersionId, status: { in: ['ASSIGNED', 'IN_PROGRESS'] } }, select: { id: true } });
+          if (!activeAssignment) {
+            const summary = [nomination.courseVersion.summary, nomination.rationale].filter(Boolean).join('\n').slice(0, 2000);
+            const assignment = await tx.learningAssignment.create({ data: { tenantId: actor.tenantId, employeeId: nomination.employeeId, assignedByUserId: actor.userId, courseVersionId: nomination.courseVersionId, title: nomination.courseVersion.title, summary, dueDate: nomination.dueDate, estimatedMinutes: nomination.courseVersion.estimatedMinutes, reminderOffsets: nomination.reminderOffsets, assignedAt: new Date() }, select: { id: true } });
+            assignmentId = assignment.id;
+            await createLearningReminderPlans(tx, [{ tenantId: actor.tenantId, id: assignment.id, dueDate: nomination.dueDate, reminderOffsets: nomination.reminderOffsets }]);
+            if (nomination.employee.userId) await writeLocalizedNotifications(tx, [{ tenantId: actor.tenantId, recipientUserId: nomination.employee.userId, eventType: 'LEARNING_ASSIGNED', businessType: 'LEARNING_ASSIGNMENT', businessId: assignment.id }]);
+          } else assignmentId = activeAssignment.id;
+        }
+        const status = terminalStatus === WorkflowStatus.APPROVED ? 'APPROVED' : 'REJECTED';
+        const updated = await tx.learningNomination.updateMany({ where: { tenantId: actor.tenantId, id: nomination.id, status: 'PENDING' }, data: { status, reviewedByUserId: actor.userId, reviewedAt: new Date(), reviewNote: input.comment?.trim() || null } });
+        if (!updated.count) throw new ConflictException('Learning nomination changed before this decision was recorded');
+        await tx.auditLog.create({ data: { tenantId: actor.tenantId, actorUserId: actor.userId, action: `learning.nomination.${status.toLowerCase()}`, resourceType: 'learning_nomination', resourceId: nomination.id, summary: JSON.stringify({ employeeId: nomination.employeeId, courseVersionId: nomination.courseVersionId, assignmentId }) } });
+      }
       if (terminalStatus) {
         const status = terminalStatus === WorkflowStatus.APPROVED ? 'APPROVED' as const : 'REJECTED' as const;
         if (task.instance.businessType === BusinessType.LEAVE_REQUEST || task.instance.businessType === BusinessType.ATTENDANCE_CORRECTION) await applyAttendanceDecision(tx, actor.tenantId, actor.userId, task.instance.businessType, task.instance.businessId, task.instanceId, status);
@@ -287,7 +313,7 @@ export class WorkflowService {
     });
   }
 
-  async withdrawInTransaction(tx: Prisma.TransactionClient, actor: ActorContext, businessType: 'LEAVE_REQUEST' | 'ATTENDANCE_CORRECTION' | 'SALARY_CHANGE', businessId: string, workflowId: string): Promise<void> {
+  async withdrawInTransaction(tx: Prisma.TransactionClient, actor: ActorContext, businessType: 'LEAVE_REQUEST' | 'ATTENDANCE_CORRECTION' | 'SALARY_CHANGE' | 'LEARNING_NOMINATION', businessId: string, workflowId: string): Promise<void> {
     const claimed = await tx.workflowInstance.updateMany({
       where: { id: workflowId, tenantId: actor.tenantId, requesterUserId: actor.userId, businessType, businessId, status: WorkflowStatus.PENDING },
       data: { status: WorkflowStatus.CANCELLED, completedAt: new Date() },
@@ -414,6 +440,10 @@ export class WorkflowService {
 
   private async businessContext(tx: Prisma.TransactionClient, tenantId: string, type: BusinessType, id: string): Promise<{ orgUnitId: string | null; beneficiaryUserId: string | null }> {
     const where = { tenantId, id };
+    if (type === BusinessType.LEARNING_NOMINATION) {
+      const nomination = await tx.learningNomination.findFirst({ where, select: { employee: { select: { orgUnitId: true, userId: true } } } });
+      return { orgUnitId: nomination?.employee.orgUnitId ?? null, beneficiaryUserId: nomination?.employee.userId ?? null };
+    }
     if (type === BusinessType.HC_REQUEST) {
       const request = await tx.hCRequest.findFirst({ where, select: { orgUnitId: true, requesterUserId: true } });
       return { orgUnitId: request?.orgUnitId ?? null, beneficiaryUserId: request?.requesterUserId ?? null };

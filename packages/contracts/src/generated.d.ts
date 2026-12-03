@@ -1076,6 +1076,23 @@ export interface paths {
         /** @description learning.read with its own employee data scope. */
         get: operations["listLearningAssignments"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/assignment-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Requires learning.assign. Returns organization units, positions, direct managers, and active competencies within the caller's employee scope, plus active virtual organizations with currently effective members in that scope. Audience matching still applies the current employee scope on the server. */
+        get: operations["getLearningAssignmentOptions"];
+        put?: never;
         /** @description learning.assign within its own employee scope. Plan, audit and notification commit together. */
         post: operations["assignLearning"];
         delete?: never;
@@ -1118,6 +1135,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/learning-assignments/mine/{assignmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description learning.read, current active employee only; an assignment belonging to another employee is indistinguishable from a missing assignment. */
+        get: operations["getMyLearningAssignment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/learning-assignments/{assignmentId}": {
         parameters: {
             query?: never;
@@ -1133,6 +1167,56 @@ export interface paths {
         head?: never;
         /** @description Own active employee only. ASSIGNED→IN_PROGRESS→COMPLETED. Stale version409; same current status/version preserves timestamps. */
         patch: operations["updateLearningAssignment"];
+        trace?: never;
+    };
+    "/learning/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description learning.read. Published scheduled sessions are visible to learners; non-scheduled sessions are returned only to tenant course managers or the currently linked active participant. */
+        get: operations["getLearningSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/audience-segments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description learning.assign. Tenant-wide managers can see tenant segments; scoped managers see their own. */
+        get: operations["listLearningAudienceSegments"];
+        put?: never;
+        post: operations["createLearningAudienceSegment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/audience-segments/{segmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateLearningAudienceSegment"];
+        post?: never;
+        delete: operations["deleteLearningAudienceSegment"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/learning-assignments/{assignmentId}/cancel": {
@@ -4328,7 +4412,7 @@ export interface components {
         };
         Offer: components["schemas"]["RecruitingOffer"];
         /** @enum {string} */
-        WorkflowBusinessType: "HC_REQUEST" | "LEAVE_REQUEST" | "EMPLOYEE_TRANSFER" | "EMPLOYEE_SEPARATION" | "ATTENDANCE_CORRECTION" | "SALARY_CHANGE";
+        WorkflowBusinessType: "HC_REQUEST" | "LEAVE_REQUEST" | "EMPLOYEE_TRANSFER" | "EMPLOYEE_SEPARATION" | "ATTENDANCE_CORRECTION" | "SALARY_CHANGE" | "LEARNING_NOMINATION";
         WorkflowTemplateInput: {
             businessType: components["schemas"]["WorkflowBusinessType"];
             name: string;
@@ -4725,6 +4809,128 @@ export interface components {
             total: number;
             linked: boolean;
             timeZone: string;
+        };
+        LearningPlatformSession: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            mode: "SELF_PACED" | "LIVE_ONLINE" | "IN_PERSON" | "HYBRID";
+            /** @enum {string} */
+            status: "SCHEDULED" | "CANCELLED" | "COMPLETED";
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            timeZone: string;
+            location: string | null;
+            /** Format: uri */
+            meetingUrl: string | null;
+            capacity: number | null;
+            course: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            };
+            enrollments?: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                status: "ENROLLED" | "WAITLISTED" | "ATTENDED" | "ABSENT" | "CANCELLED";
+                /** Format: date-time */
+                checkedInAt: string | null;
+            }[];
+            _count: {
+                enrollments: number;
+            };
+        };
+        LearningAudienceRule: {
+            /** @enum {string} */
+            matchMode?: "ALL" | "ANY";
+            employeeIds?: string[];
+            excludedEmployeeIds?: string[];
+            orgUnitIds?: string[];
+            excludedOrgUnitIds?: string[];
+            includeDescendants?: boolean;
+            excludeOrgUnitDescendants?: boolean;
+            positionIds?: string[];
+            excludedPositionIds?: string[];
+            virtualOrgIds?: string[];
+            excludedVirtualOrgIds?: string[];
+            supervisorUserIds?: string[];
+            excludedSupervisorUserIds?: string[];
+            competencyGaps?: {
+                /** Format: uuid */
+                competencyId: string;
+                belowLevel: number;
+            }[];
+            /** @enum {string} */
+            competencyGapMode?: "ANY" | "ALL";
+            /** @enum {string} */
+            positionProfileGapMode?: "ANY" | "ALL";
+            learningHistory?: {
+                /** Format: uuid */
+                courseVersionId: string;
+                /** @enum {string} */
+                status: "NOT_ASSIGNED" | "NOT_COMPLETED" | "IN_PROGRESS" | "COMPLETED";
+            }[];
+            /** @enum {string} */
+            learningHistoryMode?: "ANY" | "ALL";
+            statuses?: ("PRE_ONBOARDING" | "ACTIVE" | "PENDING_EXIT")[];
+            /** Format: date */
+            hiredFrom?: string;
+            /** Format: date */
+            hiredTo?: string;
+        };
+        LearningAudienceSegmentInput: {
+            name: string;
+            rule: components["schemas"]["LearningAudienceRule"];
+        };
+        LearningAudienceSegment: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            rule: components["schemas"]["LearningAudienceRule"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        LearningAssignmentOptionsResult: {
+            orgUnits: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+            }[];
+            positions: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                title: string;
+                orgUnit: {
+                    name: string;
+                };
+            }[];
+            supervisors: {
+                /** Format: uuid */
+                id: string;
+                displayName: string;
+            }[];
+            virtualOrgs: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+                /** @enum {string} */
+                type: "PROJECT" | "COMMITTEE" | "OTHER";
+            }[];
+            competencies: {
+                /** Format: uuid */
+                id: string;
+                code: string;
+                name: string;
+                maxLevel: number;
+            }[];
         };
         LearningEmployee: {
             /** Format: uuid */
@@ -9755,6 +9961,26 @@ export interface operations {
             };
         };
     };
+    getLearningAssignmentOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Assignment rule selection options scoped to eligible employees */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningAssignmentOptionsResult"];
+                };
+            };
+        };
+    };
     assignLearning: {
         parameters: {
             query?: never;
@@ -9825,6 +10051,35 @@ export interface operations {
             };
         };
     };
+    getMyLearningAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current employee's learning assignment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningAssignment"];
+                };
+            };
+            /** @description Assignment not found for the current employee */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     updateLearningAssignment: {
         parameters: {
             query?: never;
@@ -9853,8 +10108,155 @@ export interface operations {
                     "application/json": components["schemas"]["LearningAssignment"];
                 };
             };
+        };
+    };
+    getLearningSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Learning session with only the current learner's enrollment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningPlatformSession"];
+                };
+            };
+            /** @description Session is not available to the current account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Version or status conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listLearningAudienceSegments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reusable tenant audience rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningAudienceSegment"][];
+                };
+            };
+        };
+    };
+    createLearningAudienceSegment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningAudienceSegmentInput"];
+            };
+        };
+        responses: {
+            /** @description Saved audience rule */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningAudienceSegment"];
+                };
+            };
+            /** @description Invalid audience rule */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Name already exists in this tenant */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateLearningAudienceSegment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                segmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningAudienceSegmentInput"];
+            };
+        };
+        responses: {
+            /** @description Updated audience rule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningAudienceSegment"];
+                };
+            };
+            /** @description Segment not found in the current tenant scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Name already exists in this tenant */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteLearningAudienceSegment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                segmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted audience rule */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

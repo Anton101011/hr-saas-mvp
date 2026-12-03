@@ -4,6 +4,7 @@ __pycache__/
 data/
 node_modules/
 **/node_modules/
+/apps/scorm-player/node_modules
 **/dist/
 **/.next/
 **/.expo/
