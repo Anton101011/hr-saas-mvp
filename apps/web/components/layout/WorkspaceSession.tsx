@@ -7,7 +7,7 @@ import { WorkspacePasswordChange } from '../WorkspacePasswordChange';
 import { useLocale } from '../i18n/LocaleProvider';
 import { apiErrorMessage } from '@northstar/i18n';
 import { WorkspaceApiError, type WorkspaceApi, type WorkspaceMutation } from '../workspace-api';
-type Session = {revision:number;context:UserContext;api:WorkspaceApi;can:(permission:string)=>boolean;busy:boolean;message:string;units:OrgUnit[];costs:CostCenter[];budgets:HCBudget[];requests:HCRequest[];mutate:WorkspaceMutation;refresh:()=>Promise<void>;logout:()=>void;changePassword:(currentPassword:string,newPassword:string)=>Promise<void>};
+type Session = {revision:number;context:UserContext;api:WorkspaceApi;file:(path:string)=>Promise<Blob>;can:(permission:string)=>boolean;busy:boolean;message:string;units:OrgUnit[];costs:CostCenter[];budgets:HCBudget[];requests:HCRequest[];mutate:WorkspaceMutation;refresh:()=>Promise<void>;logout:()=>void;changePassword:(currentPassword:string,newPassword:string)=>Promise<void>};
 const SessionContext=createContext<Session|null>(null);
 export function useWorkspaceSession(){const session=useContext(SessionContext);if(!session)throw Error('WorkspaceSessionProvider is required');return session;}
 export function WorkspaceSessionProvider({children}:{children:React.ReactNode}){
@@ -22,11 +22,20 @@ export function WorkspaceSessionProvider({children}:{children:React.ReactNode}){
   const request=useCallback(async <T,>(path:string,method='GET',body?:unknown,access=token):Promise<T>=>{
     const generation=sessionGeneration.current;
     let response: Response;
-    try { response=await fetch(`/api/v1${path}`,{method,headers:{Accept:'application/json',...(access?{Authorization:`Bearer ${access}`}:{ }),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)}); }
+    const multipart=typeof FormData!=='undefined'&&body instanceof FormData;
+    try { response=await fetch(`/api/v1${path}`,{method,headers:{Accept:'application/json',...(access?{Authorization:`Bearer ${access}`}:{ }),...(body&&!multipart?{'Content-Type':'application/json'}:{})},...(body?{body:multipart?body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)}); }
     catch(error) { const code=error instanceof DOMException && error.name==='TimeoutError'?'TIMEOUT':'NETWORK_ERROR'; throw new WorkspaceApiError(apiErrorMessage(locale,code),0,code); }
     const data=await response.json().catch(()=>null);
     if(generation!==sessionGeneration.current)throw new WorkspaceApiError(apiErrorMessage(locale,'SESSION_CHANGED'),0,'SESSION_CHANGED');
     if(!response.ok){if(response.status===401&&access){sessionGeneration.current++;setToken('');setPasswordToken('');setContext(null);setUnits([]);setBudgets([]);setRequests([]);setCosts([]);}const code=typeof data?.code==='string'?data.code:String(response.status);throw new WorkspaceApiError(apiErrorMessage(locale,code),response.status,code,Array.isArray(data?.fieldErrors)?data.fieldErrors:[]);}return data as T;
+  },[token,locale]);
+  const file=useCallback(async(path:string):Promise<Blob>=>{
+    const generation=sessionGeneration.current;
+    let response:Response;
+    try{response=await fetch(`/api/v1${path}`,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000)});}catch{throw new WorkspaceApiError(apiErrorMessage(locale,'NETWORK_ERROR'),0,'NETWORK_ERROR');}
+    if(generation!==sessionGeneration.current)throw new WorkspaceApiError(apiErrorMessage(locale,'SESSION_CHANGED'),0,'SESSION_CHANGED');
+    if(!response.ok){if(response.status===401){sessionGeneration.current++;setToken('');setPasswordToken('');setContext(null);setUnits([]);setBudgets([]);setRequests([]);setCosts([]);}throw new WorkspaceApiError(`文件读取失败（${response.status}）`,response.status,String(response.status));}
+    return response.blob();
   },[token,locale]);
   const load=useCallback(async(current=context)=>{
     if(!current)return;
@@ -48,5 +57,5 @@ export function WorkspaceSessionProvider({children}:{children:React.ReactNode}){
   };
   if (passwordToken) return <WorkspacePasswordChange changePassword={changePassword} cancel={logout}/>;
   if (!context) return <WorkspaceLogin submit={login} busy={busy} message={message}/>;
-  return <SessionContext.Provider value={{revision,context,api:request,can,busy,message,units,costs,budgets,requests,mutate:act,refresh:()=>act(async()=>{},'已刷新数据与权限。'),logout,changePassword}}>{children}</SessionContext.Provider>;
+  return <SessionContext.Provider value={{revision,context,api:request,file,can,busy,message,units,costs,budgets,requests,mutate:act,refresh:()=>act(async()=>{},'已刷新数据与权限。'),logout,changePassword}}>{children}</SessionContext.Provider>;
 }

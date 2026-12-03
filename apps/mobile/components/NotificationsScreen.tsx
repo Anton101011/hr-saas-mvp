@@ -6,7 +6,7 @@ import { useSession } from '../src/session';
 import { Action, RemoteStatus, ui } from '../src/ui';
 import { useLocale } from '../src/i18n';
 
-export function NotificationsScreen() {
+export function NotificationsScreen({ onNavigate }: { onNavigate: (tab: '学习' | '培训' | '审批', target?: { kind: 'assignment' | 'session' | 'approvalBusiness'; id: string } | null) => void }) {
   const { api, context } = useSession();
   const { locale } = useLocale();
   const label = (zh: string, pt: string) => locale === 'pt-BR' ? pt : zh;
@@ -28,6 +28,25 @@ export function NotificationsScreen() {
     catch (reason) { setError(reason instanceof Error ? reason.message : label('标记已读失败，请重试', 'Não foi possível marcar como lida. Tente novamente.')); }
     finally { setBusy(false); }
   };
+  const openRelated = async (item: NotificationPage['items'][number]) => {
+    if (!item.businessType) return;
+    const target = item.businessType === 'LEARNING_ASSIGNMENT' || item.businessType === 'LEARNING_COURSE_VERSION'
+      ? '学习'
+      : item.businessType === 'LEARNING_SESSION'
+        ? '培训'
+        : item.businessType === 'LEARNING_NOMINATION'
+          ? item.eventType === 'APPROVAL_REQUIRED' ? '审批' : '学习'
+          : null;
+    if (!target) return;
+    if (!api || busy || result.loading) return;
+    setBusy(true); setError('');
+    try {
+      if (!item.readAt) await api.request(`/notifications/${item.id}/read`, { method: 'POST' });
+      const targetRef = item.businessId && item.businessType === 'LEARNING_ASSIGNMENT' ? { kind: 'assignment' as const, id: item.businessId } : item.businessId && item.businessType === 'LEARNING_SESSION' ? { kind: 'session' as const, id: item.businessId } : item.businessId && item.businessType === 'LEARNING_NOMINATION' && item.eventType === 'APPROVAL_REQUIRED' ? { kind: 'approvalBusiness' as const, id: item.businessId } : null;
+      onNavigate(target, targetRef);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : label('无法打开关联页面，请重试', 'Não foi possível abrir a página relacionada. Tente novamente.')); }
+    finally { setBusy(false); }
+  };
   const disabled = busy || result.loading;
   const lastPage = result.data ? Math.max(1, Math.ceil(result.data.total / result.data.pageSize)) : page;
   return <ScrollView style={ui.page} contentContainerStyle={ui.content} refreshControl={<RefreshControl refreshing={result.loading} onRefresh={() => { if (!busy) refresh(); }} />}>
@@ -41,6 +60,7 @@ export function NotificationsScreen() {
         {result.data.items.map(item => <View style={ui.card} key={item.id}>
           <Text style={ui.label}>{item.title}</Text><Text style={ui.subtitle}>{item.readAt ? label('已读', 'Lida') : label('未读', 'Não lida')} · {new Date(item.createdAt).toLocaleString(locale)}</Text>
           <Text style={ui.body}>{item.body}</Text>
+          {['LEARNING_ASSIGNMENT', 'LEARNING_SESSION', 'LEARNING_COURSE_VERSION', 'LEARNING_NOMINATION'].includes(item.businessType ?? '') && <Action title={item.businessType === 'LEARNING_SESSION' ? label('打开培训场次', 'Abrir sessões de treinamento') : item.businessType === 'LEARNING_NOMINATION' && item.eventType === 'APPROVAL_REQUIRED' ? label('打开审批', 'Abrir aprovações') : label('打开学习计划', 'Abrir aprendizagem')} secondary disabled={disabled} onPress={() => void openRelated(item)} />}
           {!item.readAt && <Action title={label('标记已读', 'Marcar como lida')} secondary disabled={disabled} onPress={() => markRead(item.id)} />}
         </View>)}
         {!result.data.items.length && <Text style={ui.subtitle}>{unreadOnly ? label('暂无未读通知。', 'Nenhuma notificação não lida.') : label('暂无通知。', 'Nenhuma notificação.')}</Text>}

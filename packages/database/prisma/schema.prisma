@@ -114,6 +114,13 @@ enum BusinessType {
   EMPLOYEE_SEPARATION
   ATTENDANCE_CORRECTION
   SALARY_CHANGE
+  LEARNING_NOMINATION
+}
+enum LearningNominationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
 }
 enum WorkflowStatus {
   PENDING
@@ -208,6 +215,12 @@ enum TrainingCourseStatus {
   PUBLISHED
   ARCHIVED
 }
+enum LearningCourseReviewStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+}
 enum TrainingSessionStatus {
   SCHEDULED
   CANCELLED
@@ -215,6 +228,40 @@ enum TrainingSessionStatus {
 }
 enum TrainingParticipationStatus {
   ENROLLED
+  ATTENDED
+  ABSENT
+  CANCELLED
+}
+enum CoursewareVisibility {
+  PRIVATE
+  ORGANIZATION
+  PUBLIC
+}
+enum LearningDeliveryMode {
+  SELF_PACED
+  LIVE_ONLINE
+  IN_PERSON
+  HYBRID
+}
+
+enum LearningAudienceMode {
+  SNAPSHOT
+  DYNAMIC
+}
+
+enum LearningReminderStatus {
+  PENDING
+  SENT
+  SKIPPED
+}
+enum LearningSessionStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+enum LearningEnrollmentStatus {
+  ENROLLED
+  WAITLISTED
   ATTENDED
   ABSENT
   CANCELLED
@@ -287,6 +334,8 @@ model Tenant {
   profileRequirements ProfileRequirement[]
   positionProfiles PositionProfileBinding[]
   competencyAssessments CompetencyAssessment[]
+  learningCompetencyEvidence LearningCompetencyEvidence[]
+  learningNominations LearningNomination[]
   jdDrafts JDDraft[]
   orgUnitVersion_tenant OrgUnitVersion[] @relation("OrgUnitVersion_tenant")
   orgCapacity_tenant OrgCapacity[] @relation("OrgCapacity_tenant")
@@ -347,6 +396,7 @@ model Tenant {
   corrections         AttendanceCorrection[]
   employeeChanges     EmployeeChange[]
   learningAssignments LearningAssignment[]
+  learningCourseFeedback LearningCourseFeedback[]
   payrollBatches      PayrollBatch[]
   payslips            Payslip[]
   payslipLines        PayslipLine[]
@@ -364,6 +414,32 @@ model Tenant {
   trainingSessions TrainingSession[]
   trainingParticipations TrainingParticipation[]
   trainingFeedback TrainingFeedback[]
+  coursewareCategories CoursewareCategory[]
+  coursewareAssets CoursewareAsset[]
+  coursewareAssetVersions CoursewareAssetVersion[]
+  learningCourses LearningCourse[]
+  learningCourseVersions LearningCourseVersion[]
+  learningScormLaunchGrants LearningScormLaunchGrant[]
+  learningPaths LearningPath[]
+  learningAssignmentRuns LearningAssignmentRun[]
+  learningCampaigns LearningCampaign[]
+  learningAudienceSegments LearningAudienceSegment[]
+  learningAssignmentRecipients LearningAssignmentRecipient[]
+  learningAssignmentReminders LearningAssignmentReminder[]
+  learningCredentials LearningCredential[]
+  learningCourseCompetencies LearningCourseCompetency[]
+  learningSessions LearningSession[]
+  learningEnrollments LearningEnrollment[]
+  learningAttendanceEvents LearningAttendanceEvent[]
+  learningEnrollmentEvents LearningEnrollmentEvent[]
+  learningAssessments LearningAssessment[]
+  learningAssessmentAttempts LearningAssessmentAttempt[]
+  learningSurveys LearningSurvey[]
+  learningSurveyResponses LearningSurveyResponse[]
+  learningTrainerNotes LearningTrainerNote[]
+  learningXapiStatements LearningXapiStatement[]
+  learningQuestionBankItems LearningQuestionBankItem[]
+  learningPathVersions LearningPathVersion[]
   performanceCycles PerformanceCycle[]
   performanceReviews PerformanceReview[]
   performanceGoals PerformanceGoal[]
@@ -387,6 +463,9 @@ model User {
   reviewedProfiles JobProfile[] @relation("ProfileReviewer")
   authoredJDDrafts JDDraft[] @relation("DraftAuthor")
   reviewedJDDrafts JDDraft[] @relation("DraftReviewer")
+  submittedLearningCourseVersions LearningCourseVersion[] @relation("LearningCourseVersionSubmitter")
+  reviewedLearningCourseVersions LearningCourseVersion[] @relation("LearningCourseVersionReviewer")
+  reviewedLearningCompetencyEvidence LearningCompetencyEvidence[] @relation("LearningCompetencyEvidenceReviewer")
   assessedCompetencies CompetencyAssessment[] @relation("AssessmentAssessor")
   organizationChange_requestedBy OrganizationChange[] @relation("OrganizationChange_requestedBy")
   organizationChange_reviewer OrganizationChange[] @relation("OrganizationChange_reviewer")
@@ -414,6 +493,8 @@ model User {
   workflowApproverSteps WorkflowTemplateStep[] @relation("TemplateStepApprover")
   workflowActions    WorkflowAction[]
   learningAssigned   LearningAssignment[] @relation("LearningAssigner")
+  learningNominationsMade LearningNomination[] @relation("LearningNominationRequester")
+  learningNominationsReviewed LearningNomination[] @relation("LearningNominationReviewer")
   payrollUploads     PayrollBatch[] @relation("PayrollUploader")
   notifications     Notification[]
   requestedServices ServiceRequest[] @relation("ServiceRequester")
@@ -430,6 +511,15 @@ model User {
   authoredTrainingSessions TrainingSession[] @relation("TrainingSessionAuthor")
   trainingEnrollments TrainingParticipation[] @relation("TrainingEnroller")
   recordedTrainingParticipations TrainingParticipation[] @relation("TrainingParticipationRecorder")
+  authoredLearningCourses LearningCourse[] @relation("LearningCourseAuthor")
+  authoredLearningAssignmentRuns LearningAssignmentRun[] @relation("LearningAssignmentRunAuthor")
+  authoredLearningCampaigns LearningCampaign[] @relation("LearningCampaignAuthor")
+  authoredLearningAudienceSegments LearningAudienceSegment[] @relation("LearningAudienceSegmentAuthor")
+  authoredLearningSessions LearningSession[] @relation("LearningSessionAuthor")
+  recordedLearningAttendance LearningAttendanceEvent[] @relation("LearningAttendanceActor")
+  recordedLearningEnrollmentEvents LearningEnrollmentEvent[] @relation("LearningEnrollmentEventActor")
+  authoredLearningTrainerNotes LearningTrainerNote[] @relation("LearningTrainerNoteAuthor")
+  authoredCoursewareAssets CoursewareAsset[]
   createdPerformanceCycles PerformanceCycle[] @relation("PerformanceCycleAuthor")
   createdPerformanceReviews PerformanceReview[] @relation("PerformanceReviewAuthor")
   performanceReviewManager PerformanceReview[] @relation("PerformanceReviewManager")
@@ -528,6 +618,7 @@ model Position {
 model Employee {
   costAllocationProfile EmployeeCostAllocationProfile?
   competencyAssessments CompetencyAssessment[]
+  learningCompetencyEvidence LearningCompetencyEvidence[]
   employeeStatusPeriod_employee EmployeeStatusPeriod[] @relation("EmployeeStatusPeriod_employee")
   virtualOrgMembership_employee VirtualOrgMembership[] @relation("VirtualOrgMembership_employee")
   id               String @id @default(uuid()) @db.Uuid
@@ -554,6 +645,18 @@ model Employee {
   punches          AttendancePunch[]
   corrections      AttendanceCorrection[]
   learningAssignments LearningAssignment[]
+  learningCourseFeedback LearningCourseFeedback[]
+  learningCredentials LearningCredential[]
+  learningAssignmentRecipients LearningAssignmentRecipient[]
+  learningEnrollments LearningEnrollment[]
+  learningAttendanceEvents LearningAttendanceEvent[]
+  learningEnrollmentEvents LearningEnrollmentEvent[]
+  learningAssessmentAttempts LearningAssessmentAttempt[]
+  learningSurveyResponses LearningSurveyResponse[]
+  learningTrainerNotes LearningTrainerNote[]
+  learningNominationsForEmployee LearningNomination[] @relation("LearningNominationEmployee")
+  learningXapiStatements LearningXapiStatement[]
+  learningScormLaunchGrants LearningScormLaunchGrant[]
   payslips         Payslip[]
   offers           Offer[]
   salaryChanges    SalaryChange[]
@@ -1241,19 +1344,416 @@ model LearningAssignment {
   tenantId         String @db.Uuid
   employeeId       String @db.Uuid
   assignedByUserId String @db.Uuid
+  courseVersionId String? @db.Uuid
   title            String
   summary          String?
   dueDate          DateTime? @db.Date
   estimatedMinutes Int?
+  reminderOffsets  Int[] @default([7, 3, 1, 0, -1, -3, -7])
   status           LearningStatus @default(ASSIGNED)
+  progress         Json @default("{}")
   completedAt      DateTime?
   assignedAt       DateTime?
   version          Int @default(1)
   tenant           Tenant @relation(fields: [tenantId], references: [id])
   employee         Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
   assignedBy       User @relation("LearningAssigner", fields: [tenantId, assignedByUserId], references: [tenantId, id])
+  courseVersion    LearningCourseVersion? @relation(fields: [tenantId, courseVersionId], references: [tenantId, id])
+  reminders        LearningAssignmentReminder[]
+  credential       LearningCredential?
+  assessmentAttempts LearningAssessmentAttempt[]
+  surveyResponses  LearningSurveyResponse[]
+  courseFeedback   LearningCourseFeedback?
+  scormLaunchGrants LearningScormLaunchGrant[]
+  competencyEvidence LearningCompetencyEvidence[]
 
+  @@unique([tenantId, id])
   @@index([tenantId, employeeId, status])
+  @@index([tenantId, status, dueDate])
+}
+
+model LearningCourseFeedback {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  employeeId      String @db.Uuid
+  courseVersionId String @db.Uuid
+  assignmentId    String @db.Uuid
+  rating          Int
+  comments        String? @db.VarChar(2000)
+  submittedAt     DateTime @default(now()) @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  employee        Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  courseVersion   LearningCourseVersion @relation(fields: [tenantId, courseVersionId], references: [tenantId, id])
+  assignment      LearningAssignment @relation(fields: [tenantId, assignmentId], references: [tenantId, id])
+  @@unique([tenantId, assignmentId])
+  @@index([tenantId, courseVersionId, submittedAt])
+}
+
+model LearningCompetencyEvidence {
+  id               String @id @default(uuid()) @db.Uuid
+  tenantId         String @db.Uuid
+  employeeId       String @db.Uuid
+  assignmentId     String @db.Uuid
+  courseVersionId  String @db.Uuid
+  competencyId     String @db.Uuid
+  targetLevel      Int
+  status           String @default("PENDING") @db.VarChar(20)
+  reviewNote       String? @db.VarChar(2000)
+  reviewedByUserId String? @db.Uuid
+  reviewedAt       DateTime? @db.Timestamptz(3)
+  assessmentId     String? @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  tenant           Tenant @relation(fields: [tenantId], references: [id])
+  employee         Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  assignment       LearningAssignment @relation(fields: [tenantId, assignmentId], references: [tenantId, id])
+  courseVersion    LearningCourseVersion @relation(fields: [tenantId, courseVersionId], references: [tenantId, id])
+  competency       Competency @relation(fields: [tenantId, competencyId], references: [tenantId, id])
+  reviewedBy       User? @relation("LearningCompetencyEvidenceReviewer", fields: [tenantId, reviewedByUserId], references: [tenantId, id])
+  assessment       CompetencyAssessment? @relation(fields: [tenantId, assessmentId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@unique([tenantId, assignmentId, competencyId])
+  @@unique([tenantId, assessmentId])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, employeeId, competencyId, status])
+}
+
+model LearningCredential {
+  id                         String @id @default(uuid()) @db.Uuid
+  tenantId                   String @db.Uuid
+  employeeId                 String @db.Uuid
+  courseVersionId            String @db.Uuid
+  assignmentId               String @db.Uuid
+  issuedAt                   DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt                  DateTime? @db.Timestamptz(3)
+  revokedAt                  DateTime? @db.Timestamptz(3)
+  revokeReason               String? @db.VarChar(1000)
+  renewalAssignmentCreatedAt DateTime? @db.Timestamptz(3)
+  snapshot                   Json
+  tenant                     Tenant @relation(fields: [tenantId], references: [id])
+  employee                   Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  courseVersion              LearningCourseVersion @relation(fields: [tenantId, courseVersionId], references: [tenantId, id])
+  assignment                 LearningAssignment @relation(fields: [tenantId, assignmentId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@unique([tenantId, assignmentId])
+  @@index([tenantId, employeeId, expiresAt])
+  @@index([tenantId, renewalAssignmentCreatedAt, expiresAt, revokedAt])
+}
+
+model LearningAssignmentReminder {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @db.Uuid
+  assignmentId String @db.Uuid
+  offsetDays   Int
+  scheduledOn  DateTime @db.Date
+  status       LearningReminderStatus @default(PENDING)
+  sentAt       DateTime? @db.Timestamptz(3)
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  assignment   LearningAssignment @relation(fields: [tenantId, assignmentId], references: [tenantId, id])
+  @@unique([tenantId, assignmentId, offsetDays])
+  @@index([tenantId, status, scheduledOn])
+}
+
+model CoursewareCategory {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  name      String @db.VarChar(100)
+  code      String @db.VarChar(60)
+  active    Boolean @default(true)
+  sortOrder Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  assets    CoursewareAsset[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, active, sortOrder])
+}
+
+model CoursewareAsset {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  categoryId      String? @db.Uuid
+  createdByUserId String @db.Uuid
+  title           String @db.VarChar(200)
+  description     String? @db.VarChar(2000)
+  fileName        String? @db.VarChar(255)
+  mimeType        String? @db.VarChar(150)
+  sizeBytes       BigInt?
+  storageKey      String? @db.VarChar(500)
+  externalUrl     String? @db.VarChar(2000)
+  mediaKind       String @db.VarChar(30)
+  tags            String[] @default([])
+  visibility      CoursewareVisibility @default(ORGANIZATION)
+  currentVersion  Int @default(1)
+  active          Boolean @default(true)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  category        CoursewareCategory? @relation(fields: [tenantId, categoryId], references: [tenantId, id])
+  createdBy       User @relation(fields: [tenantId, createdByUserId], references: [tenantId, id])
+  versions        CoursewareAssetVersion[]
+  scormLaunchGrants LearningScormLaunchGrant[]
+  @@unique([tenantId, id])
+  @@index([tenantId, categoryId, active, updatedAt])
+  @@index([tenantId, visibility, active])
+}
+
+model CoursewareAssetVersion {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  assetId     String @db.Uuid
+  version     Int
+  fileName    String? @db.VarChar(255)
+  mimeType    String? @db.VarChar(150)
+  sizeBytes   BigInt?
+  storageKey  String? @db.VarChar(500)
+  externalUrl String? @db.VarChar(2000)
+  packageStandard String? @db.VarChar(20)
+  packageLaunchPath String? @db.VarChar(1000)
+  packageFiles Json?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  asset       CoursewareAsset @relation(fields: [tenantId, assetId], references: [tenantId, id])
+  scormLaunchGrants LearningScormLaunchGrant[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, assetId, version])
+}
+
+model LearningScormLaunchGrant {
+  id                String @id @default(uuid()) @db.Uuid
+  tenantId          String @db.Uuid
+  tokenHash         String @unique @db.Char(64)
+  assignmentId      String @db.Uuid
+  employeeId        String @db.Uuid
+  courseVersionId   String @db.Uuid
+  activityId        String @db.VarChar(100)
+  assetId           String @db.Uuid
+  assetVersion      Int
+  assignmentVersion Int
+  commitVersion     Int @default(0)
+  cmiData           Json @default("{}")
+  expiresAt         DateTime @db.Timestamptz(3)
+  hardExpiresAt     DateTime @db.Timestamptz(3)
+  revokedAt         DateTime? @db.Timestamptz(3)
+  finishedAt        DateTime? @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  tenant            Tenant @relation(fields: [tenantId], references: [id])
+  assignment        LearningAssignment @relation(fields: [tenantId, assignmentId], references: [tenantId, id])
+  employee          Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  courseVersion     LearningCourseVersion @relation(fields: [tenantId, courseVersionId], references: [tenantId, id])
+  asset             CoursewareAsset @relation(fields: [tenantId, assetId], references: [tenantId, id])
+  packageVersion    CoursewareAssetVersion @relation(fields: [tenantId, assetId, assetVersion], references: [tenantId, assetId, version])
+  @@unique([tenantId, id])
+  @@index([tenantId, assignmentId, employeeId, expiresAt])
+}
+
+model LearningCourse {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  createdByUserId String @db.Uuid
+  title           String @db.VarChar(200)
+  summary         String? @db.VarChar(2000)
+  category        String? @db.VarChar(100)
+  status          TrainingCourseStatus @default(DRAFT)
+  currentVersion  Int @default(1)
+  publishedAt     DateTime? @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  createdBy       User @relation("LearningCourseAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  versions        LearningCourseVersion[]
+  sessions        LearningSession[]
+  @@unique([tenantId, id])
+  @@index([tenantId, status, updatedAt])
+}
+
+model LearningCourseVersion {
+  id               String @id @default(uuid()) @db.Uuid
+  tenantId         String @db.Uuid
+  courseId         String @db.Uuid
+  version          Int
+  title            String @db.VarChar(200)
+  summary          String? @db.VarChar(2000)
+  estimatedMinutes Int?
+  certificateEnabled Boolean @default(false)
+  certificateValidityDays Int?
+  renewalLeadDays Int?
+  reviewStatus LearningCourseReviewStatus @default(NOT_SUBMITTED)
+  submittedForReviewAt DateTime? @db.Timestamptz(3)
+  submittedByUserId String? @db.Uuid
+  reviewedAt DateTime? @db.Timestamptz(3)
+  reviewedByUserId String? @db.Uuid
+  reviewComment String? @db.VarChar(2000)
+  activities       Json
+  publishedAt      DateTime? @db.Timestamptz(3)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  tenant           Tenant @relation(fields: [tenantId], references: [id])
+  course           LearningCourse @relation(fields: [tenantId, courseId], references: [tenantId, id])
+  submittedBy      User? @relation("LearningCourseVersionSubmitter", fields: [tenantId, submittedByUserId], references: [tenantId, id], onDelete: Restrict)
+  reviewedBy       User? @relation("LearningCourseVersionReviewer", fields: [tenantId, reviewedByUserId], references: [tenantId, id], onDelete: Restrict)
+  assignmentRuns   LearningAssignmentRun[]
+  campaigns        LearningCampaign[]
+  assignments      LearningAssignment[]
+  feedback         LearningCourseFeedback[]
+  credentials      LearningCredential[]
+  competencyOutcomes LearningCourseCompetency[]
+  sessions         LearningSession[]
+  scormLaunchGrants LearningScormLaunchGrant[]
+  competencyEvidence LearningCompetencyEvidence[]
+  nominations LearningNomination[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, courseId, version])
+  @@index([tenantId, courseId, publishedAt])
+  @@index([tenantId, reviewStatus, submittedForReviewAt])
+}
+
+model LearningNomination {
+  id                String @id @default(uuid()) @db.Uuid
+  tenantId          String @db.Uuid
+  employeeId        String @db.Uuid
+  courseVersionId   String @db.Uuid
+  requestedByUserId String @db.Uuid
+  workflowId        String @db.Uuid
+  dueDate           DateTime? @db.Date
+  reminderOffsets   Int[] @default([7, 3, 1, 0, -1, -3, -7])
+  rationale         String @db.VarChar(2000)
+  status            LearningNominationStatus @default(PENDING)
+  reviewedByUserId  String? @db.Uuid
+  reviewNote        String? @db.VarChar(2000)
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  reviewedAt        DateTime? @db.Timestamptz(3)
+  tenant            Tenant @relation(fields: [tenantId], references: [id])
+  employee          Employee @relation("LearningNominationEmployee", fields: [tenantId, employeeId], references: [tenantId, id])
+  courseVersion     LearningCourseVersion @relation(fields: [tenantId, courseVersionId], references: [tenantId, id])
+  requestedBy       User @relation("LearningNominationRequester", fields: [tenantId, requestedByUserId], references: [tenantId, id])
+  reviewedBy        User? @relation("LearningNominationReviewer", fields: [tenantId, reviewedByUserId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@unique([tenantId, workflowId])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, employeeId, createdAt])
+}
+
+model LearningCourseCompetency {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  courseVersionId String @db.Uuid
+  competencyId    String @db.Uuid
+  targetLevel     Int
+  required        Boolean @default(true)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  courseVersion   LearningCourseVersion @relation(fields: [tenantId, courseVersionId], references: [tenantId, id])
+  competency      Competency @relation(fields: [tenantId, competencyId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@unique([tenantId, courseVersionId, competencyId])
+  @@index([tenantId, competencyId, targetLevel])
+}
+
+model LearningPath {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  createdByUserId String @db.Uuid
+  title           String @db.VarChar(200)
+  summary         String? @db.VarChar(2000)
+  status          TrainingCourseStatus @default(DRAFT)
+  currentVersion  Int @default(1)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  versions        LearningPathVersion[]
+  @@unique([tenantId, id])
+  @@index([tenantId, status, updatedAt])
+}
+
+model LearningPathVersion {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  pathId    String @db.Uuid
+  version   Int
+  title     String @db.VarChar(200)
+  summary   String? @db.VarChar(2000)
+  courses   Json
+  publishedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  path      LearningPath @relation(fields: [tenantId, pathId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@unique([tenantId, pathId, version])
+}
+
+model LearningAssignmentRun {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  courseVersionId String @db.Uuid
+  campaignId      String? @db.Uuid
+  scheduledAt     DateTime? @db.Timestamptz(3)
+  createdByUserId String @db.Uuid
+  rule            Json
+  dueDate         DateTime? @db.Date
+  matchedCount    Int @default(0)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  courseVersion   LearningCourseVersion @relation(fields: [tenantId, courseVersionId], references: [tenantId, id])
+  campaign        LearningCampaign? @relation(fields: [tenantId, campaignId], references: [tenantId, id])
+  createdBy       User @relation("LearningAssignmentRunAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  recipients      LearningAssignmentRecipient[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, campaignId, scheduledAt])
+  @@index([tenantId, createdAt])
+}
+
+model LearningCampaign {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  courseVersionId String @db.Uuid
+  createdByUserId String @db.Uuid
+  rule            Json
+  audienceMode    LearningAudienceMode @default(SNAPSHOT)
+  snapshotEmployeeIds Json?
+  startsAt        DateTime @db.Timestamptz(3)
+  repeatEveryDays Int?
+  endsAt          DateTime? @db.Timestamptz(3)
+  dueDays         Int
+  reminderOffsets Int[] @default([7, 3, 1, 0, -1, -3, -7])
+  enabled         Boolean @default(true)
+  nextRunAt       DateTime @db.Timestamptz(3)
+  lastRunAt       DateTime? @db.Timestamptz(3)
+  lastError       String? @db.VarChar(500)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  courseVersion   LearningCourseVersion @relation(fields: [tenantId, courseVersionId], references: [tenantId, id])
+  createdBy       User @relation("LearningCampaignAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  runs            LearningAssignmentRun[]
+  @@unique([tenantId, id])
+  @@index([tenantId, enabled, nextRunAt])
+  @@index([tenantId, createdAt])
+}
+
+model LearningAudienceSegment {
+  id              String @id @default(uuid()) @db.Uuid
+  tenantId        String @db.Uuid
+  name            String @db.VarChar(100)
+  rule            Json
+  createdByUserId String @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  tenant          Tenant @relation(fields: [tenantId], references: [id])
+  createdBy       User @relation("LearningAudienceSegmentAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@index([tenantId, updatedAt])
+}
+
+model LearningAssignmentRecipient {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  runId      String @db.Uuid
+  employeeId String @db.Uuid
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant     Tenant @relation(fields: [tenantId], references: [id])
+  run        LearningAssignmentRun @relation(fields: [tenantId, runId], references: [tenantId, id])
+  employee   Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  @@unique([tenantId, runId, employeeId])
+  @@index([tenantId, employeeId, assignedAt])
 }
 
 model TrainingCourse {
@@ -1334,6 +1834,195 @@ model TrainingFeedback {
   @@unique([tenantId, participationId])
   @@unique([tenantId, participationId, sessionId, employeeId])
   @@index([tenantId, sessionId, submittedAt])
+}
+
+model LearningSession {
+  id               String @id @default(uuid()) @db.Uuid
+  tenantId         String @db.Uuid
+  courseId         String @db.Uuid
+  courseVersionId  String @db.Uuid
+  createdByUserId  String @db.Uuid
+  mode             LearningDeliveryMode
+  status           LearningSessionStatus @default(SCHEDULED)
+  startsAt         DateTime @db.Timestamptz(3)
+  endsAt           DateTime @db.Timestamptz(3)
+  timeZone         String @db.VarChar(80)
+  location         String? @db.VarChar(300)
+  meetingUrl       String? @db.VarChar(2000)
+  capacity         Int?
+  checkInTokenHash String? @db.VarChar(128)
+  checkInExpiresAt DateTime? @db.Timestamptz(3)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  tenant           Tenant @relation(fields: [tenantId], references: [id])
+  course           LearningCourse @relation(fields: [tenantId, courseId], references: [tenantId, id])
+  courseVersion    LearningCourseVersion @relation(fields: [tenantId, courseVersionId], references: [tenantId, id])
+  createdBy        User @relation("LearningSessionAuthor", fields: [tenantId, createdByUserId], references: [tenantId, id])
+  enrollments      LearningEnrollment[]
+  enrollmentEvents LearningEnrollmentEvent[]
+  @@unique([tenantId, id])
+  @@index([tenantId, status, startsAt])
+}
+
+model LearningEnrollment {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  sessionId   String @db.Uuid
+  employeeId  String @db.Uuid
+  status      LearningEnrollmentStatus @default(ENROLLED)
+  checkedInAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  session     LearningSession @relation(fields: [tenantId, sessionId], references: [tenantId, id])
+  employee    Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  attendanceEvents LearningAttendanceEvent[]
+  lifecycleEvents LearningEnrollmentEvent[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, sessionId, employeeId])
+  @@index([tenantId, employeeId, status])
+}
+
+model LearningAttendanceEvent {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @db.Uuid
+  enrollmentId String @db.Uuid
+  employeeId   String @db.Uuid
+  actorUserId  String? @db.Uuid
+  method       String @db.VarChar(20)
+  recordedAt   DateTime @default(now()) @db.Timestamptz(3)
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  enrollment   LearningEnrollment @relation(fields: [tenantId, enrollmentId], references: [tenantId, id])
+  employee     Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  actor        User? @relation("LearningAttendanceActor", fields: [tenantId, actorUserId], references: [tenantId, id])
+  @@index([tenantId, enrollmentId, recordedAt])
+}
+
+model LearningEnrollmentEvent {
+  id               String @id @default(uuid()) @db.Uuid
+  tenantId         String @db.Uuid
+  sessionId        String @db.Uuid
+  enrollmentId     String @db.Uuid
+  employeeId       String @db.Uuid
+  actorUserId      String? @db.Uuid
+  eventType        String @db.VarChar(30)
+  waitlistEventId  String? @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  tenant           Tenant @relation(fields: [tenantId], references: [id])
+  session          LearningSession @relation(fields: [tenantId, sessionId], references: [tenantId, id])
+  enrollment       LearningEnrollment @relation(fields: [tenantId, enrollmentId], references: [tenantId, id])
+  employee         Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  actor            User? @relation("LearningEnrollmentEventActor", fields: [tenantId, actorUserId], references: [tenantId, id])
+  waitlistEvent    LearningEnrollmentEvent? @relation("LearningWaitlistResolution", fields: [tenantId, waitlistEventId], references: [tenantId, id])
+  resolutions      LearningEnrollmentEvent[] @relation("LearningWaitlistResolution")
+  @@unique([tenantId, id])
+  @@index([tenantId, sessionId, eventType, createdAt])
+  @@index([tenantId, enrollmentId, eventType, createdAt])
+  @@index([waitlistEventId, eventType])
+}
+
+model LearningAssessment {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  title       String @db.VarChar(200)
+  version     Int @default(1)
+  passPercent Int @default(70)
+  questions   Json
+  published   Boolean @default(false)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  attempts    LearningAssessmentAttempt[]
+  @@unique([tenantId, id])
+  @@index([tenantId, published, createdAt])
+}
+
+model LearningQuestionBankItem {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  type      String @db.VarChar(40)
+  category  String? @db.VarChar(100)
+  question  Json
+  active    Boolean @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  @@unique([tenantId, id])
+  @@index([tenantId, type, category, active])
+}
+
+model LearningAssessmentAttempt {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @db.Uuid
+  assessmentId String @db.Uuid
+  employeeId   String @db.Uuid
+  assignmentId String? @db.Uuid
+  answers      Json
+  scorePercent Int?
+  passed       Boolean?
+  submittedAt  DateTime @default(now()) @db.Timestamptz(3)
+  reviewedAt   DateTime? @db.Timestamptz(3)
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  assessment  LearningAssessment @relation(fields: [tenantId, assessmentId], references: [tenantId, id])
+  employee    Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  assignment  LearningAssignment? @relation(fields: [tenantId, assignmentId], references: [tenantId, id])
+  @@index([tenantId, assessmentId, submittedAt])
+  @@index([tenantId, employeeId, submittedAt])
+  @@index([tenantId, assignmentId, submittedAt])
+}
+
+model LearningSurvey {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @db.Uuid
+  title     String @db.VarChar(200)
+  questions Json
+  anonymous Boolean @default(false)
+  published Boolean @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  responses LearningSurveyResponse[]
+  @@unique([tenantId, id])
+  @@index([tenantId, published, createdAt])
+}
+
+model LearningSurveyResponse {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @db.Uuid
+  surveyId    String @db.Uuid
+  employeeId  String? @db.Uuid
+  assignmentId String? @db.Uuid
+  answers     Json
+  submittedAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant      Tenant @relation(fields: [tenantId], references: [id])
+  survey      LearningSurvey @relation(fields: [tenantId, surveyId], references: [tenantId, id])
+  employee    Employee? @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  assignment  LearningAssignment? @relation(fields: [tenantId, assignmentId], references: [tenantId, id])
+  @@unique([tenantId, surveyId, assignmentId])
+  @@index([tenantId, surveyId, submittedAt])
+  @@index([tenantId, assignmentId, submittedAt])
+}
+
+model LearningTrainerNote {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @db.Uuid
+  employeeId   String @db.Uuid
+  authorUserId String @db.Uuid
+  sessionId    String? @db.Uuid
+  note         String @db.VarChar(4000)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  employee     Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  author       User @relation("LearningTrainerNoteAuthor", fields: [tenantId, authorUserId], references: [tenantId, id])
+  @@index([tenantId, employeeId, createdAt])
+}
+
+model LearningXapiStatement {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  employeeId String @db.Uuid
+  occurredAt DateTime @db.Timestamptz(3)
+  statement  Json
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  tenant     Tenant @relation(fields: [tenantId], references: [id])
+  employee   Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, occurredAt, id])
 }
 
 model PerformanceCycle {
@@ -2155,6 +2844,8 @@ model Competency {
   requirements ProfileRequirement[]
   assessments CompetencyAssessment[]
   developmentGoals DevelopmentGoal[]
+  learningCourseOutcomes LearningCourseCompetency[]
+  learningEvidence LearningCompetencyEvidence[]
   @@unique([tenantId, id])
   @@unique([tenantId, code])
 }
@@ -2249,6 +2940,7 @@ model CompetencyAssessment {
   employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
   competency Competency @relation(fields: [tenantId, competencyId], references: [tenantId, id])
   assessor User @relation("AssessmentAssessor", fields: [tenantId, assessorUserId], references: [tenantId, id])
+  learningEvidence LearningCompetencyEvidence?
   @@unique([tenantId, id])
   @@index([tenantId, employeeId, assessedAt])
 }

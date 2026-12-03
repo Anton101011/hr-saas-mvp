@@ -18,6 +18,7 @@ const businessLabels: Record<string, string> = {
   EMPLOYEE_TRANSFER: 'notification.business.transfer',
   EMPLOYEE_SEPARATION: 'notification.business.separation',
   SALARY_CHANGE: 'notification.business.salary',
+  LEARNING_NOMINATION: 'notification.business.learning_nomination',
 };
 
 function notificationKeys(eventType: string, businessType: string, variant?: string) {
@@ -31,8 +32,15 @@ function notificationKeys(eventType: string, businessType: string, variant?: str
   if (eventType === 'SERVICE_REQUEST_CLAIMED') return ['notification.service_claimed.title', 'notification.service_claimed.body'];
   if (eventType === 'SERVICE_REQUEST_STATUS_CHANGED') return variant === 'CLOSED' ? ['notification.service_closed.title', 'notification.service_closed.body'] : ['notification.service_updated.title', 'notification.service_updated.body'];
   if (eventType === 'LEARNING_ASSIGNED') return ['notification.learning_assigned.title', 'notification.learning_assigned.body'];
+  if (eventType === 'LEARNING_REMINDER') return ['notification.learning_reminder.title', 'notification.learning_reminder.body'];
   if (eventType === 'LEARNING_COMPLETED') return ['notification.learning_completed.title', 'notification.learning_completed.body'];
   if (eventType === 'LEARNING_CANCELLED') return ['notification.learning_cancelled.title', 'notification.learning_cancelled.body'];
+  if (eventType === 'LEARNING_SESSION_PROMOTED') return ['notification.learning_session_promoted.title', 'notification.learning_session_promoted.body'];
+  if (eventType === 'LEARNING_SESSION_UPDATED') return ['notification.learning_session_updated.title', 'notification.learning_session_updated.body'];
+  if (eventType === 'LEARNING_SESSION_CANCELLED') return ['notification.learning_session_cancelled.title', 'notification.learning_session_cancelled.body'];
+  if (eventType === 'LEARNING_COURSE_APPROVED') return ['notification.learning_course_approved.title', 'notification.learning_course_approved.body'];
+  if (eventType === 'LEARNING_COURSE_CHANGES_REQUESTED') return ['notification.learning_course_changes_requested.title', 'notification.learning_course_changes_requested.body'];
+  if (eventType === 'LEARNING_COURSE_REVIEW_REQUESTED') return ['notification.learning_course_review_requested.title', 'notification.learning_course_review_requested.body'];
   if (eventType === 'PRIVATE_HR_RECORD') return ['notification.private_record.title', 'notification.private_record.body'];
   if (eventType === 'ORGANIZATION_REVIEW_REQUIRED') return ['notification.organization_review.title', 'notification.organization_review.body'];
   if (eventType === 'ORGANIZATION_PLAN_REVIEW_REQUIRED') return ['notification.plan_review.title', 'notification.plan_review.body'];

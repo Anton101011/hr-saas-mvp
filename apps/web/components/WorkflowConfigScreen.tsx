@@ -6,7 +6,7 @@ import { ApprovalNode, canvasErrors, canvasPayload, editorReducer, initialEditor
 import { useLocale } from './i18n/LocaleProvider';
 import { workflowApproverPermission, workflowApproverRoles } from './workflow-business-permissions';
 const emptyDraft: WorkflowDraft = { name: '', baseVersion: 0, nodes: [{ id: 'initial', name: '', kind: 'USER', targetId: '' }] };
-const businessTypes = [{ value: 'HC_REQUEST', key: 'workflow.hc' }, { value: 'LEAVE_REQUEST', key: 'workflow.leave' }, { value: 'ATTENDANCE_CORRECTION', key: 'workflow.correction' }, { value: 'EMPLOYEE_TRANSFER', key: 'workflow.transfer' }, { value: 'EMPLOYEE_SEPARATION', key: 'workflow.separation' }, { value: 'SALARY_CHANGE', key: 'workflow.salary' }] as const;
+const businessTypes = [{ value: 'HC_REQUEST', key: 'workflow.hc' }, { value: 'LEAVE_REQUEST', key: 'workflow.leave' }, { value: 'ATTENDANCE_CORRECTION', key: 'workflow.correction' }, { value: 'EMPLOYEE_TRANSFER', key: 'workflow.transfer' }, { value: 'EMPLOYEE_SEPARATION', key: 'workflow.separation' }, { value: 'SALARY_CHANGE', key: 'workflow.salary' }, { value: 'LEARNING_NOMINATION', key: 'workflow.learning_nomination' }] as const;
 export function WorkflowConfigScreen({ api, mutate, busy, can }: { api: WorkspaceApi; mutate: WorkspaceMutation; busy: boolean; can: (permission: string) => boolean }) {
   const { locale, t } = useLocale();
   const label = (zh: string, pt: string) => locale === 'pt-BR' ? pt : zh;

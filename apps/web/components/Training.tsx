@@ -2,12 +2,13 @@
 import { useState } from 'react';
 import type { WorkspaceApi } from './workspace-api';
 import { formData, useWorkspaceData } from './workspace-api';
+import { LearningSessionsAdmin } from './LearningSessionsAdmin';
 
 type Participant = { id: string; status: string; version: number; employee: { id: string; employeeNo: string; fullName: string } };
 type Session = { id: string; startsAt: string; endsAt: string; location: string | null; capacity: number | null; status: string; version: number; course: { id: string; title: string; description: string | null; status: string }; _count: { participants: number }; myParticipation: { id: string; status: string; version: number; feedback: { id: string } | null } | null };
 type Feedback = { id: string; rating: number; comments: string | null; submittedAt: string; employee: { employeeNo: string; fullName: string } };
 
-export function Training({ api, canRead, canManage, canEnroll, canFeedback, canAttendance }: { api: WorkspaceApi; canRead: boolean; canManage: boolean; canEnroll: boolean; canFeedback: boolean; canAttendance: boolean }) {
+export function Training({ api, canRead, canManage, canEnroll, canFeedback, canAttendance, permissionCodes, tenantPermissionCodes }: { api: WorkspaceApi; canRead: boolean; canManage: boolean; canEnroll: boolean; canFeedback: boolean; canAttendance: boolean; permissionCodes: string[]; tenantPermissionCodes: string[] }) {
   const [revision, setRevision] = useState(0), [selected, setSelected] = useState(''), [feedbackSession, setFeedbackSession] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
   const sessions = useWorkspaceData<Session[]>(api, canRead ? '/training/sessions' : null, revision);
   const participants = useWorkspaceData<Participant[]>(api, selected && canAttendance ? `/training/sessions/${selected}/participants` : null, revision);
@@ -28,7 +29,7 @@ export function Training({ api, canRead, canManage, canEnroll, canFeedback, canA
       form.reset();
     }, '课程已发布，培训场次已创建。');
   };
-  return <section className="panel" aria-label="培训工作区">
+  return <><LearningSessionsAdmin api={api} permissionCodes={permissionCodes} tenantPermissionCodes={tenantPermissionCodes} /><section className="panel" aria-label="培训工作区">
     <div className="panel-heading"><h2>培训课程与场次</h2><button disabled={busy} onClick={() => setRevision(value => value + 1)}>刷新</button></div>
     <p className="muted">管理课程和场次，员工自行报名；HR 在场次结束后记录参与情况，出席员工可提交反馈。不包含考试或自动能力评分。</p>
     {error && <p role="alert" className="notice">{error}</p>}{message && <p role="status">{message}</p>}
@@ -49,7 +50,7 @@ export function Training({ api, canRead, canManage, canEnroll, canFeedback, canA
       </article>)}{sessions.data?.length === 0 && <p>暂无培训场次。</p>}
     </section>}
     {!canRead && !canManage && <p>当前账号没有培训访问权限。</p>}
-  </section>;
+  </section></>;
 }
 
 function FeedbackForm({ busy, api, sessionId, act }: { busy: boolean; api: WorkspaceApi; sessionId: string; act: (work: () => Promise<unknown>, success?: string) => Promise<void> }) {
