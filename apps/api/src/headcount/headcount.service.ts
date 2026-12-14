@@ -24,13 +24,17 @@ export class HeadcountService {
     const ids = await this.scopes.ids(this.prisma, actor, 'hc.read');
     const budgets = await this.prisma.hCBudget.findMany({
       where: { tenantId, orgUnitId: { in: ids }, ...(fiscalYear ? { fiscalYear } : {}) },
-      include: { orgUnit: true, position: true },
       orderBy: [{ fiscalYear: 'desc' }, { orgUnitId: 'asc' }, { positionId: 'asc' }],
     });
-    return Promise.all(budgets.map(async (budget) => {
-      const available = budget.fiscalYear >= new Date().getUTCFullYear();
-      const occupiedCount = available ? await this.getBudgetUsage(this.prisma, budget) : null;
-      const position = await this.ledger.snapshot(this.prisma, tenantId, budget.positionId, new Date());
+    const now = new Date(), isOpen = (budget: { fiscalYear: number }): boolean => budget.fiscalYear >= now.getUTCFullYear();
+    const [positions, usage] = await Promise.all([
+      this.ledger.snapshotMany(this.prisma, tenantId, budgets.map(budget => budget.positionId), now),
+      this.ledger.budgetUsageMany(this.prisma, tenantId, budgets.filter(isOpen), now),
+    ]);
+    return Promise.all(budgets.map(async budget => {
+      const available = isOpen(budget);
+      const occupiedCount = available ? usage.get(budget.id) ?? 0 : null;
+      const position = positions.get(budget.positionId) ?? await this.ledger.snapshot(this.prisma, tenantId, budget.positionId, now);
       return { ...budget, orgUnit: position.orgUnit, position, occupiedCount, remainingCount: occupiedCount === null ? null : Math.max(0, Math.min(budget.plannedCount, position.active ? position.approvedHc : 0) - occupiedCount), usageBasis: available ? 'CURRENT_AND_SCHEDULED_IN_YEAR' : 'HISTORICAL_USAGE_UNAVAILABLE' };
     }));
   }
@@ -67,7 +71,8 @@ export class HeadcountService {
       this.prisma.hCRequest.count({ where }),
     ]);
     const at = new Date();
-    const rows = await Promise.all(items.map(async request => { const position = await this.ledger.snapshot(this.prisma, actor.tenantId, request.positionId, at); return { ...request, position, orgUnit: position.orgUnit }; }));
+    const positions = await this.ledger.snapshotMany(this.prisma, actor.tenantId, items.map(request => request.positionId), at);
+    const rows = await Promise.all(items.map(async request => { const position = positions.get(request.positionId) ?? await this.ledger.snapshot(this.prisma, actor.tenantId, request.positionId, at); return { ...request, position, orgUnit: position.orgUnit }; }));
     return { items: rows, page, total };
   }
 

@@ -1,6 +1,6 @@
 # Northstar HR SaaS MVP
 
-项目正按已确认的架构迁移：Next.js Web 管理端 + NestJS REST API + PostgreSQL/Prisma + Expo iOS 员工端。旧 FastAPI/SQLite/原生 Web/SwiftUI 原型暂时保留作功能对照，不代表新架构迁移已完成。
+项目正按已确认的架构迁移：Next.js Web 管理端 + NestJS REST API + PostgreSQL/Prisma + Expo iOS 员工端。旧 FastAPI/SQLite/原生 Web/SwiftUI 原型已于 2026-12-14 移除。
 
 ## 统一登录（2026-10-28）
 
@@ -43,7 +43,7 @@ pnpm dev
 - Prisma 数据模型：[`packages/database/prisma/schema.prisma`](packages/database/prisma/schema.prisma)
 - `pnpm dev` 会启动 Web、API 和 Expo 开发服务器；iOS 模拟器运行需要 macOS + Xcode。
 
-当前迁移阶段：工作区、OpenAPI 契约、Prisma 数据模型、登录与权限底座、工作流底座，以及工作台和组织/员工基础 API 已建立；HC、招聘、完整人事流程、考勤、薪酬和双端业务界面仍在迁移。旧版原型继续保留作功能对照。
+当前迁移阶段：工作区、OpenAPI 契约、Prisma 数据模型、登录与权限底座、工作流底座，以及工作台和组织/员工基础 API 已建立；HC、招聘、完整人事流程、考勤、薪酬和双端业务界面仍在迁移。旧版原型已移除。
 
 首次初始化会根据 `.env` 创建租户、Workspace Admin 角色和管理员账号，并把权限目录分配给该管理员。登录时使用 `BOOTSTRAP_TENANT_SLUG`、`BOOTSTRAP_ADMIN_EMAIL` 和 `BOOTSTRAP_ADMIN_PASSWORD`；部署前请替换示例密钥和密码。
 
@@ -62,7 +62,7 @@ pnpm dev
 
 初始 PostgreSQL 迁移在 `packages/database/prisma/migrations`，包含主岗/映射区间排斥约束，需要 `btree_gist` 扩展。本轮已在隔离的 PostgreSQL WASM 环境执行迁移并验证 9 项约束，尚未部署到实际 PostgreSQL 服务。已经用 `db push` 建表的数据库需先核对并建立 baseline，不能直接把初始迁移作为增量执行。
 
-当前主岗新增必须与员工档案的组织/职位一致；即时调岗通过 `/api/v1/employees/{id}/transfers` 原子办理，未来排程调岗、审批驱动异动和代理解析仍需后续协调流程。完整双时间组织图、审批发布、权限规则配置台和图形导出仍处于设计阶段。当前企业级增量位于新架构工作区，不会出现在 8000 端口的旧版 Web 原型中。
+当前主岗新增必须与员工档案的组织/职位一致；即时调岗通过 `/api/v1/employees/{id}/transfers` 原子办理，未来排程调岗、审批驱动异动和代理解析仍需后续协调流程。完整双时间组织图、审批发布、权限规则配置台和图形导出仍处于设计阶段。
 
 职位体系新增有效期 Job/Position 版本、人数/FTE 编制、默认/个人汇报关系、待入职预占与实际到岗转换，以及已接受 Offer 取消。iOS 支持任岗时点查询、FTE 和汇报线。表结构、接口与边界见 [`docs/职位体系数据模型与落地说明.md`](docs/职位体系数据模型与落地说明.md)。
 
@@ -77,65 +77,6 @@ node --experimental-strip-types --test apps/api/test/position-ledger-policy.test
 node --test apps/api/test/position-ledger-service.test.mjs
 pnpm --filter @northstar/database test:constraints
 ```
-
-## 旧版原型启动
-
-## 本地启动
-
-需要 Python 3.11+。
-
-```bash
-cd /Users/dongxuma/hr-saas-mvp
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python3 -m uvicorn app.main:app --app-dir server --reload --port 8000
-```
-
-浏览器访问 <http://127.0.0.1:8000>。数据库首次启动时创建在 `data/hr_saas.sqlite3`，包含可重复使用的演示组织和员工。
-
-## 演示流程
-
-1. 默认身份为 HR：在「HC 与预算」创建申请并提交。
-2. 顶部「演示身份」切换到申请里选择的审批人，在 HC 列表中处理申请。
-3. 切回 HR，在「招聘与 Offer」为已批准 HC 记录 Offer。
-4. 将 Offer 标记为接受，系统会创建待入职员工、本地演示员工账号并预占一个 HC 名额；账号会出现在顶部身份切换器中。
-5. 在「员工」页面确认到岗，员工变为在职，HC 预占转换为在职人数。
-6. 切换到员工 Jordan Lee，进行上/下班打卡、查看考勤月历、提交请假或补卡申请、更新个人学习计划状态，并查看收件箱与工资单。iOS 默认使用该演示员工身份。
-7. HR 下载 Excel 模板，填入演示工号 `1001` 或 `1002`、工资周期和工资项目，预览导入并发布；切换到关联员工查看本人工资单。
-8. HR 可在员工名册办理即时转岗或离职，并查看变更前后快照；离职需填写主动/非主动/其他类型和单独的原因；未来生效暂不支持。
-9. 切换到 Workspace Admin，可在「用户与权限」管理所有业务模块的角色权限、创建自定义角色并分配用户；HR 可维护黑名单，命中候选人联系方式时不能创建或接受 Offer。
-10. 员工可在 iOS 首页打开 HR 服务中心，提交人事/工资/考勤/福利请求并持续回复；HR 在 Web 服务队列回复并更新处理状态，双方通过站内消息获知动态。
-11. 主管在 iOS 审批中心处理补卡申请；审批结果通过站内消息通知员工，原始打卡记录保持不变。
-
-演示身份是本地原型身份选择器，不是正式认证。API 通过 `X-Demo-User-ID` 识别演示角色，不得暴露到公网或用于真实员工数据。
-
-## 已有 API
-
-- `GET /api/health`
-- `GET /api/bootstrap`、`GET /api/summary`
-- `GET|POST /api/org-units`（按公司 → BU/事业部 → 多级部门维护组织树；层级不限，唯一编码，角色可配置组织子树数据范围）
-- `GET|POST /api/hc-requests`
-- `POST /api/hc-requests/{id}/submit|approve|reject|withdraw|close`
-- `GET|POST /api/offers`、`PATCH /api/offers/{id}`
-- `GET /api/employees`、`POST /api/employees/{id}/confirm-arrival|transfer|separation`、`GET /api/employees/{id}/changes`
-- `GET /api/directory`（通讯录仅返回姓名、部门、岗位和工作地点）
-- `GET|POST /api/attendance/punches`
-- `GET|POST /api/leave-requests`、`POST /api/leave-requests/{id}/approve|reject|withdraw`
-- `GET /api/payroll-template`、`POST /api/payroll-batches/preview|import`、`POST /api/payroll-batches/{id}/publish`
-- `GET /api/my/payslips`、`GET /api/my/payslips/{id}`
-- `GET|POST /api/salary-changes`、`POST /api/salary-changes/{id}/approve|reject`
-- `GET /api/messages`、`POST /api/messages/{id}/read`
-- `GET|POST /api/service-requests`、`GET /api/service-requests/{id}`、`POST /api/service-requests/{id}/messages`、`PATCH /api/service-requests/{id}`
-- `GET /api/audit-logs`
-- `GET /api/roles`、`POST /api/roles`、`PATCH /api/roles/{role}`、`PATCH /api/users/{id}/role`
-- `GET|POST /api/blacklist`、`POST /api/blacklist/{id}/revoke`
-
-API schema 可在本地查看：<http://127.0.0.1:8000/docs>。
-
-## 旧版 iOS 源码
-
-查看 [`ios/README.md`](ios/README.md)。可用 Xcode 打开 `ios/NorthstarHR.xcodeproj`。源码默认 API 地址为 `127.0.0.1`；在实体设备或 iOS 模拟器中需改为运行后端的 Mac 局域网地址。
 
 ## 技术边界
 

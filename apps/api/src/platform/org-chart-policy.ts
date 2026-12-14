@@ -1,6 +1,7 @@
 import { OrganizationHcEvent, organizationPendingHc } from './organization-pending-hc';
 export type OrgChartCapacityMode = 'ORG_APPROVED_SUBTREE' | 'POSITION_ROLLUP';
 type ChartOrg = {id:string;parentId:string|null;name:string;code:string;orgType:string;costCenterId?:string|null;costCenterCode?:string|null;costCenterName?:string|null};
+export type PositionStaff={positionId:string;onPost:string[];occupiedHc:number};
 export type OrgChartData = {
   orgs:ChartOrg[];
   positions:{positionId:string;orgUnitId:string;code:string;title:string;gradeId:string|null;grade:{code:string;name:string;rank:number}|null}[];
@@ -8,8 +9,8 @@ export type OrgChartData = {
   events?:OrganizationHcEvent[];
   positionCapacities:{positionId:string;approvedHc:number}[];
   orgCapacities:{orgUnitId:string;scope:string;approvedHc:number}[];
-  assignments:{employeeId:string;positionId:string;kind:string;hcUnits:number}[];
-  statuses:{employeeId:string;status:string}[];
+  /** Counted holders per position: ids of people on post and HC occupied by active, suspended and pending-exit staff. */
+  staffing:PositionStaff[];
 };
 export type OrgChartOptions = {rootId?:string;capacityMode:OrgChartCapacityMode;maxDepartmentDepth?:number;asOf:Date};
 const containers=new Set(['GROUP','COMPANY','BUSINESS_UNIT','BUSINESS_DIVISION']);
@@ -45,27 +46,30 @@ export function projectOrgChart(data:OrgChartData,options:OrgChartOptions) {
   const roots=options.rootId?[orgMap.get(options.rootId)!]:data.orgs.filter(o=>!o.parentId||!orgMap.has(o.parentId));
   if(roots.some(o=>!o)) throw new Error('Organization root not found');
   const scope=new Set<string>(); for(const root of roots) for(const id of descendants(root.id)) scope.add(id);
-  const states=new Map(data.statuses.map(s=>[s.employeeId,s.status]));
   const positions=new Map(data.positions.map(p=>[p.positionId,p]));
   const capacities=new Map(data.positionCapacities.map(c=>[c.positionId,c.approvedHc]));
   const approvedOrg=new Map(data.orgCapacities.filter(c=>c.scope==='SUBTREE').map(c=>[c.orgUnitId,c.approvedHc]));
   const {pending}=organizationPendingHc(data.events??[],options.asOf);
+  const noStaff={onPost:[] as string[],occupiedHc:0}, staffByPosition=new Map(data.staffing.map(s=>[s.positionId,s]));
+  const reservedByPosition=new Map<string,number>(), positionsByOrg=new Map<string,OrgChartData['positions']>();
+  for(const r of data.reservations??[]) reservedByPosition.set(r.positionId,(reservedByPosition.get(r.positionId)??0)+r.reservedHc);
+  for(const p of positions.values()) {const rows=positionsByOrg.get(p.orgUnitId);if(rows) rows.push(p);else positionsByOrg.set(p.orgUnitId,[p]);}
+  const positionsIn=(ids:Set<string>):OrgChartData['positions']=>[...ids].flatMap(id=>positionsByOrg.get(id)??[]);
   const metrics=(ids:Set<string>,orgRoots:ChartOrg[])=>{
-    const selected=[...positions.values()].filter(p=>ids.has(p.orgUnitId));
-    const selectedIds=new Set(selected.map(p=>p.positionId));
-    const staff=data.assignments.filter(a=>selectedIds.has(a.positionId));
-    const onPostCount=new Set(staff.filter(a=>a.kind==='PRIMARY'&&['ACTIVE','PENDING_EXIT'].includes(states.get(a.employeeId)??'')).map(a=>a.employeeId)).size;
-    const occupiedHc=staff.filter(a=>['ACTIVE','SUSPENDED','PENDING_EXIT'].includes(states.get(a.employeeId)??'')).reduce((sum,a)=>sum+a.hcUnits,0);
+    const selected=positionsIn(ids);
+    const staff=selected.map(p=>staffByPosition.get(p.positionId)??noStaff);
+    const onPostCount=new Set(staff.flatMap(s=>s.onPost)).size;
+    const occupiedHc=staff.reduce((sum,s)=>sum+s.occupiedHc,0);
     const values=options.capacityMode==='POSITION_ROLLUP'?selected.map(p=>capacities.get(p.positionId)):orgRoots.map(o=>approvedOrg.get(o.id));
     const approvedHc=values.some(v=>v===undefined)?null:values.reduce<number>((sum,v)=>sum+v!,0);
-    const reservedHc=(data.reservations??[]).filter(r=>selectedIds.has(r.positionId)).reduce((sum,r)=>sum+r.reservedHc,0);
+    const reservedHc=selected.reduce((sum,p)=>sum+(reservedByPosition.get(p.positionId)??0),0);
     const pendingHc=selected.reduce((sum,p)=>sum+(pending.get(p.positionId)??0),0);
     return {approvedHc,onPostCount,occupiedHc,reservedHc,pendingHc,
       overHc:approvedHc===null?null:Math.max(occupiedHc-approvedHc,0),
       budgetOverHc:approvedHc===null?null:Math.max(occupiedHc+reservedHc+pendingHc-approvedHc,0)};
   };
   const grades=(ids:Set<string>)=>{
-    const selected=[...positions.values()].filter(p=>ids.has(p.orgUnitId));
+    const selected=positionsIn(ids);
     const groups=new Map<string,{gradeId:string;code:string;name:string;rank:number;positionCount:number}>();
     for(const p of selected) if(p.gradeId&&p.grade) {
       const group=groups.get(p.gradeId);
@@ -96,11 +100,9 @@ export function projectOrgChart(data:OrgChartData,options:OrgChartOptions) {
       hasChildren:!!children.get(org.id)?.length,contextOnly:context.has(org.id)};
   });
   const positionRows=[...positions.values()].filter(p=>scope.has(p.orgUnitId)).map(p=>{
-    const staff=data.assignments.filter(a=>a.positionId===p.positionId);
-    const onPostCount=new Set(staff.filter(a=>a.kind==='PRIMARY'&&['ACTIVE','PENDING_EXIT'].includes(states.get(a.employeeId)??'')).map(a=>a.employeeId)).size;
-    const occupiedHc=staff.filter(a=>['ACTIVE','SUSPENDED','PENDING_EXIT'].includes(states.get(a.employeeId)??'')).reduce((sum,a)=>sum+a.hcUnits,0);
+    const staff=staffByPosition.get(p.positionId)??noStaff, onPostCount=staff.onPost.length, occupiedHc=staff.occupiedHc;
     const approvedHc=capacities.get(p.positionId)??null;
-    const reservedHc=(data.reservations??[]).filter(r=>r.positionId===p.positionId).reduce((sum,r)=>sum+r.reservedHc,0);
+    const reservedHc=reservedByPosition.get(p.positionId)??0;
     const pendingHc=pending.get(p.positionId)??0;
     return {id:p.positionId,orgUnitId:p.orgUnitId,code:p.code,title:p.title,gradeId:p.gradeId??null,gradeCode:p.grade?.code??null,gradeName:p.grade?.name??null,gradeRank:p.grade?.rank??null,
       approvedHc,onPostCount,occupiedHc,reservedHc,pendingHc,overHc:approvedHc===null?null:Math.max(occupiedHc-approvedHc,0),budgetOverHc:approvedHc===null?null:Math.max(occupiedHc+reservedHc+pendingHc-approvedHc,0)};

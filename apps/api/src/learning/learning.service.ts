@@ -1,3 +1,4 @@
+import { pagination, publicEmployee } from '../platform/list-query';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@northstar/database';
 import { isUUID } from 'class-validator';
@@ -5,7 +6,7 @@ import { ActorContext } from '../auth/auth.types';
 import { EmployeeScopeService } from '../platform/employee-scope.service';
 import { PrismaService } from '../prisma.service';
 import { writeLocalizedNotifications } from '../notifications/notification-writer';
-import { AssignLearningInput, CancelLearningInput, LearningCourseFeedbackInput, LearningEmployeeQuery, LearningListQuery, LearningPageQuery, UpdateLearningInput, UpdateLearningProgressInput } from './learning.dto';
+import { AssignLearningInput, CancelLearningInput, LearningCourseFeedbackInput, LearningEmployeeQuery, LearningListQuery, UpdateLearningInput, UpdateLearningProgressInput } from './learning.dto';
 import { createLearningReminderPlans, normalizeLearningReminderOffsets } from './learning-reminders';
 import { recordXapiStatement, learningActivityIri } from './xapi-statements';
 
@@ -13,14 +14,7 @@ type Tx = Prisma.TransactionClient;
 const employeeSelect = { id: true, employeeNo: true, fullName: true } as const;
 const assignmentSelect = { id: true, title: true, summary: true, dueDate: true, estimatedMinutes: true, status: true, progress: true, completedAt: true, assignedAt: true, version: true, courseVersion: { select: { id: true, courseId: true, version: true, title: true, activities: true, certificateEnabled: true, certificateValidityDays: true, renewalLeadDays: true } }, courseFeedback: { select: { id: true } }, employee: { select: employeeSelect } } as const;
 type AssignmentRow = Prisma.LearningAssignmentGetPayload<{ select: typeof assignmentSelect }>;
-const publicEmployee = (row: { id: string; employeeNo: string; fullName: string }) => ({ id: row.id, employeeNo: row.employeeNo, fullName: row.fullName });
 const publicAssignment = (row: AssignmentRow, includeFeedbackStatus = false) => ({ id: row.id, title: row.title, summary: row.summary, dueDate: row.dueDate?.toISOString().slice(0, 10) ?? null, estimatedMinutes: row.estimatedMinutes, status: row.status, progress: row.progress, courseVersion: row.courseVersion, ...(includeFeedbackStatus ? { feedbackSubmitted: !!row.courseFeedback } : {}), completedAt: row.completedAt?.toISOString() ?? null, assignedAt: row.assignedAt?.toISOString() ?? null, version: row.version, employee: publicEmployee(row.employee) });
-function pagination(query: LearningPageQuery) {
-  const integer = (value: unknown, fallback: number) => value === undefined ? fallback : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
-  const page = integer(query.page, 1), pageSize = integer(query.pageSize, 20), skip = (page - 1) * pageSize;
-  if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100 || !Number.isSafeInteger(skip) || skip > 2147483647) throw new BadRequestException('Invalid pagination');
-  return { page, pageSize, skip };
-}
 function dueDate(value: string | null | undefined): Date | null {
   if (value == null) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('dueDate must be YYYY-MM-DD');

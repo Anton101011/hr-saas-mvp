@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import type { Prisma } from '@northstar/database';
 import { ActorContext } from '../auth/auth.types';
 import { allowedOrganizationIds } from './organization-policy';
 import { OrgChartData, OrgChartOptions, projectOrgChart } from './org-chart-policy';
@@ -27,7 +28,7 @@ export function projectScopedOrgChart(actor: ActorContext, data: OrgChartData, o
   const selected = options.rootId ? new Set([...descendants(data.orgs, options.rootId)].filter(id => allowed.has(id))) : allowed;
   const positions = data.positions.filter(p => selected.has(p.orgUnitId));
   const positionIds = new Set(positions.map(p => p.positionId));
-  const filtered = {...data, positions, assignments:data.assignments.filter(a=>positionIds.has(a.positionId)),
+  const filtered = {...data, positions, staffing:data.staffing.filter(s=>positionIds.has(s.positionId)),
     orgCapacities:data.orgCapacities.filter(c=>selected.has(c.orgUnitId)&&[...descendants(data.orgs,c.orgUnitId)].every(id=>selected.has(id)))};
   const scopeRoots = data.orgs.filter(o=>selected.has(o.id)&&(!o.parentId||!selected.has(o.parentId)));
   const projections = scopeRoots.map(root=>projectOrgChart(filtered,{...options,rootId:root.id}));
@@ -67,16 +68,16 @@ export function tenantOrganizationAction(actor: ActorContext, action: string) {
 }
 type WriteTargets = { at: Date; knownAt?: Date; until?: Date | null; orgUnitIds?: string[]; positionIds?: string[]; employeeIds?: string[]; descendants?: boolean; includeLeadership?: boolean; includePositionReferences?: boolean; creatingChild?: boolean; extraUnits?: {orgUnitId:string;parentOrgUnitId:string|null;validFrom:Date;validTo:Date|null}[]; move?: {orgUnitId:string;parentOrgUnitId:string|null} };
 /** One action-bearing role must cover both sides throughout the affected interval. */
-export async function assertOrganizationWriteScope(tx: import('@northstar/database').Prisma.TransactionClient, actor: ActorContext, action: string, targets: WriteTargets) {
+export async function assertOrganizationWriteScope(tx: Prisma.TransactionClient, actor: ActorContext, action: string, targets: WriteTargets) {
   requireOrganizationPermission(actor, action);
   if (tenantOrganizationAction(actor, action)) return;
   const [orgs, positions, assignments, leadership, reporting, overrides] = await Promise.all([
     tx.orgUnitVersion.findMany({where:{tenantId:actor.tenantId,...(targets.knownAt?{recordedFrom:{lte:targets.knownAt},OR:[{recordedTo:null},{recordedTo:{gt:targets.knownAt}}]}:{recordedTo:null})}}),
     tx.positionVersion.findMany({where:{tenantId:actor.tenantId}}),
-    targets.employeeIds?.length ? tx.employmentAssignment.findMany({where:{tenantId:actor.tenantId,employeeId:{in:targets.employeeIds},cancelledAt:null}}) : Promise.resolve([]),
-    (targets.includeLeadership||targets.includePositionReferences) ? tx.orgLeadershipBinding.findMany({where:{tenantId:actor.tenantId,cancelledAt:null}}) : Promise.resolve([]),
-    targets.includePositionReferences ? tx.positionReportingRelation.findMany({where:{tenantId:actor.tenantId,cancelledAt:null}}) : Promise.resolve([]),
-    targets.includePositionReferences ? tx.assignmentReportingOverride.findMany({where:{tenantId:actor.tenantId,cancelledAt:null},include:{sourceAssignment:{select:{positionId:true}}}}) : Promise.resolve([]),
+    targets.employeeIds?.length ? tx.employmentAssignment.findMany({where:{tenantId:actor.tenantId,employeeId:{in:targets.employeeIds},cancelledAt:null}}) : [] as Prisma.EmploymentAssignmentGetPayload<object>[],
+    (targets.includeLeadership||targets.includePositionReferences) ? tx.orgLeadershipBinding.findMany({where:{tenantId:actor.tenantId,cancelledAt:null}}) : [] as Prisma.OrgLeadershipBindingGetPayload<object>[],
+    targets.includePositionReferences ? tx.positionReportingRelation.findMany({where:{tenantId:actor.tenantId,cancelledAt:null}}) : [] as Prisma.PositionReportingRelationGetPayload<object>[],
+    targets.includePositionReferences ? tx.assignmentReportingOverride.findMany({where:{tenantId:actor.tenantId,cancelledAt:null},include:{sourceAssignment:{select:{positionId:true}}}}) : [],
   ]);
   const timeline=[...orgs,...(targets.extraUnits??[])];
   const boundaries=new Set([targets.at.getTime()]);

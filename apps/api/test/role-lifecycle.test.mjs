@@ -28,9 +28,9 @@ test('system role cannot be disabled and stale version cannot enable',async()=>{
 });
 test('JWT drops disabled direct roles on every request while old mocks remain active',async()=>{
  const request={headers:{authorization:'Bearer signed'}};
- const role=active=>({id:'r',code:'r',active,dataScope:'TENANT',orgScopes:[],permissions:[{permissionCode:'employees.read'}]});
- const user={sessionVersion:1,mustChangePassword:false,id:'u',tenantId:'t',displayName:'Ann',employee:null,roleAssignments:[{role:role(false)},{role:{...role(undefined),code:'legacy'}}]};
- const guard=new JwtAuthGuard({getAllAndOverride:()=>false},{verifyAsync:async()=>({sub:'u',tenantId:'t'})},{user:{findFirst:async()=>user}});
+ const role=active=>({id:'r',code:'r',active,dataScope:'TENANT',orgUnitIds:[],permissionCodes:['employees.read']});
+ const user={sessionVersion:1,mustChangePassword:false,id:'u',tenantId:'t',displayName:'Ann',employee:null};
+ const guard=new JwtAuthGuard({getAllAndOverride:()=>false},{verifyAsync:async()=>({sub:'u',tenantId:'t'})},{user:{findFirst:async()=>user},$queryRaw:async()=>[{id:'u',displayName:'Ann',employeeId:null,orgUnitId:null,employeeStatus:null,roles:[role(false),{...role(undefined),code:'legacy'}],assignments:[]}]});
  await guard.canActivate({getHandler(){},getClass(){},switchToHttp:()=>({getRequest:()=>request})});assert.deepEqual(request.actor.roles.map(r=>r.code),['legacy']);
 });
 test('impact exposes every user without silently limiting large populations',async()=>{
@@ -67,9 +67,9 @@ test('impact lookup is tenant-scoped and rejects a missing or foreign role',asyn
 });
 test('JWT excludes inactive position roles while keeping active position sources',async()=>{
  const request={headers:{authorization:'Bearer signed'}};const now=new Date('2020-01-01');
- const mapping=active=>({assignmentKinds:['PRIMARY'],validFrom:now,validTo:null,cancelledAt:null,role:{active,code:active?'enabled':'disabled',dataScope:'ORG_SUBTREE',permissions:[{permissionCode:'employees.read'}]}});
- const user={sessionVersion:1,mustChangePassword:false,id:'u',tenantId:'t',displayName:'Ann',employee:{id:'e',orgUnitId:'o',status:'ACTIVE'},roleAssignments:[]};
- const prisma={user:{findFirst:async()=>user},employmentAssignment:{findMany:async()=>[{id:'a',kind:'PRIMARY',validFrom:now,validTo:null,position:{versions:[{orgUnitId:'o'}],roleMappings:[mapping(false),mapping(true)]}}]},orgUnitVersion:{findMany:async()=>[{orgUnitId:'o'}]}};
+ const mapping=active=>({assignmentKinds:['PRIMARY'],validFrom:now,validTo:null,cancelledAt:null,role:{active,code:active?'enabled':'disabled',dataScope:'ORG_SUBTREE',orgUnitIds:[],permissionCodes:['employees.read']}});
+ const user={sessionVersion:1,mustChangePassword:false,id:'u',tenantId:'t',displayName:'Ann',employee:{id:'e',orgUnitId:'o',status:'ACTIVE'}};
+ const prisma={user:{findFirst:async()=>user},$queryRaw:async()=>[{id:'u',displayName:'Ann',employeeId:'e',orgUnitId:'o',employeeStatus:'ACTIVE',roles:[],assignments:[{id:'a',kind:'PRIMARY',positionId:'p',orgUnitId:'o',validFrom:now,validTo:null,mappings:[mapping(false),mapping(true)]}]}]};
  const guard=new JwtAuthGuard({getAllAndOverride:()=>false},{verifyAsync:async()=>({sub:'u',tenantId:'t'})},prisma);
  await guard.canActivate({getHandler(){},getClass(){},switchToHttp:()=>({getRequest:()=>request})});assert.deepEqual(request.actor.roles.map(r=>r.code),['enabled']);assert.equal(request.actor.roles[0].source,'POSITION');
 });

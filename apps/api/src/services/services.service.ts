@@ -1,3 +1,4 @@
+import { pagination } from '../platform/list-query';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@northstar/database';
@@ -16,12 +17,6 @@ type MessageRow = Prisma.ServiceRequestMessageGetPayload<{ select: typeof messag
 const publicUser = (user: { id: string; displayName: string }) => ({ id: user.id, displayName: user.displayName });
 const publicRequest = (row: RequestRow) => ({ id: row.id, requestNo: row.requestNo, category: row.category, subject: row.subject, status: row.status, version: row.version, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(), requester: publicUser(row.requester), assignee: row.assignee ? publicUser(row.assignee) : null });
 const publicMessage = (row: MessageRow) => ({ id: row.id, body: row.body, createdAt: row.createdAt.toISOString(), sender: publicUser(row.sender) });
-function pagination(query: ServicesPageQuery) {
-  const integer = (value: unknown, fallback: number) => value === undefined ? fallback : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
-  const page = integer(query.page, 1), pageSize = integer(query.pageSize, 20), skip = (page - 1) * pageSize;
-  if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100 || !Number.isSafeInteger(skip) || skip > 2147483647) throw new BadRequestException('Invalid pagination');
-  return { page, pageSize, skip };
-}
 
 @Injectable()
 export class ServicesService {

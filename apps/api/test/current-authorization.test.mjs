@@ -11,7 +11,7 @@ const user = { sessionVersion: 1, mustChangePassword: false, id: '00000000-0000-
 const actor = { userId: '00000000-0000-4000-8000-000000000008', tenantId: '00000000-0000-4000-8000-000000000002', roles: [{ dataScope: 'TENANT', permissionCodes: ['rbac.users.read'] }] };
 test('JWT grants load field policy and source version without exposing account secrets', async () => {
   const request = { headers: { authorization: 'Bearer token' } };
-  await new JwtAuthGuard({ getAllAndOverride: () => false }, { verifyAsync: async () => ({ sub: '00000000-0000-4000-8000-000000000001', tenantId: '00000000-0000-4000-8000-000000000002' }) }, { user: { findFirst: async () => user } }).canActivate({ getHandler() {}, getClass() {}, switchToHttp: () => ({ getRequest: () => request }) });
+  await new JwtAuthGuard({ getAllAndOverride: () => false }, { verifyAsync: async () => ({ sub: '00000000-0000-4000-8000-000000000001', tenantId: '00000000-0000-4000-8000-000000000002' }) }, { user: { findFirst: async () => user }, $queryRaw: async () => [{ id: user.id, displayName: user.displayName, employeeId: null, orgUnitId: null, employeeStatus: null, roles: [{ ...role, orgUnitIds: [], permissionCodes: ['employees.read'] }], assignments: [] }] }).canActivate({ getHandler() {}, getClass() {}, switchToHttp: () => ({ getRequest: () => request }) });
   assert.deepEqual(request.actor.roles[0].fieldPolicies, role.fieldPolicies);
   assert.equal(request.actor.roles[0].roleVersion, 3);
   assert.equal(JSON.stringify(request.actor).includes('secret'), false);

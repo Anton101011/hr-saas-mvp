@@ -1,3 +1,4 @@
+import { pagination, publicEmployee } from '../platform/list-query';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '@northstar/database';
@@ -20,7 +21,6 @@ const correctionSelect = { id: true, employeeId: true, workDate: true, punchType
 type PunchRow = Prisma.AttendancePunchGetPayload<{ select: typeof punchSelect }>;
 type LeaveRow = Prisma.LeaveRequestGetPayload<{ select: typeof leaveSelect }>;
 type CorrectionRow = Prisma.AttendanceCorrectionGetPayload<{ select: typeof correctionSelect }>;
-const publicEmployee = (row: { id: string; employeeNo: string; fullName: string }) => ({ id: row.id, employeeNo: row.employeeNo, fullName: row.fullName });
 const publicPunch = (row: PunchRow) => ({ id: row.id, type: row.type, occurredAt: row.occurredAt.toISOString(), recordedAt: row.recordedAt?.toISOString() ?? null, workDate: row.workDate?.toISOString().slice(0, 10) ?? null, businessTimeZone: row.businessTimeZone, source: row.source, employee: publicEmployee(row.employee) });
 const publicLeave = (row: LeaveRow) => ({ id: row.id, leaveTypeId: row.leaveTypeId, leaveTypeName: row.leaveTypeNameSnapshot ?? row.leaveType.name, leaveTypeNameSnapshot: row.leaveTypeNameSnapshot, leaveUnit: row.leaveUnit, leaveUnits: row.leaveUnits?.toString() ?? null, startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString(), reason: row.reason, status: row.status, workflowId: row.workflowId, createdAt: row.createdAt.toISOString(), employee: publicEmployee(row.employee) });
 const publicCorrection = (row: CorrectionRow) => ({ id: row.id, workDate: row.workDate.toISOString().slice(0, 10), punchType: row.punchType, requestedAt: row.requestedAt.toISOString(), businessTimeZone: row.businessTimeZone, reason: row.reason, status: row.status, workflowId: row.workflowId, createdAt: row.createdAt.toISOString(), employee: publicEmployee(row.employee) });
@@ -28,12 +28,6 @@ function booleanQuery(value: unknown, name: string): boolean {
   if (value === undefined || value === 'false') return false;
   if (value === 'true') return true;
   throw new BadRequestException(`${name} must be true or false`);
-}
-function pagination(query: AttendanceListQuery) {
-  const parse = (value: unknown, fallback: number) => value === undefined ? fallback : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
-  const page = parse(query.page, 1), pageSize = parse(query.pageSize, 20), skip = (page - 1) * pageSize;
-  if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100 || !Number.isSafeInteger(skip) || skip > 2147483647) throw new BadRequestException('Invalid pagination');
-  return { page, pageSize, skip };
 }
 
 @Injectable()
@@ -240,7 +234,7 @@ export class AttendanceService {
     const settings = await this.readSettings(tx, actor.tenantId);
     const employeeId = mine ? actor.employeeId : query.employeeId;
     const scope = await this.scopes.where(actor, permission);
-    return { ...paging, timeZone: settings.timeZone, linked: !!actor.employeeId, empty: mine && !actor.employeeId, employee: { AND: [scope, ...(employeeId ? [{ id: employeeId }] : [])] } };
+    return { ...paging, timeZone: settings.timeZone, linked: !!actor.employeeId, empty: mine && !actor.employeeId, employee: employeeId || Object.keys(scope).some(key => key !== 'tenantId') ? { AND: [scope, ...(employeeId ? [{ id: employeeId }] : [])] } : undefined };
   }
   async punches(actor: ActorContext, query: PunchListQuery = {}) {
     return this.prisma.$transaction(async tx => {

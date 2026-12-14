@@ -1,3 +1,4 @@
+import { pagination } from '../platform/list-query';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@northstar/database';
 import { ActorContext } from '../auth/auth.types';
@@ -7,12 +8,6 @@ import { PrismaService } from '../prisma.service';
 import { CandidateInput, OfferInput, RecruitingCandidateQuery, RecruitingCandidateUpdate, RecruitingOfferQuery, RecruitingOfferStatusInput, RecruitingPageQuery } from './headcount.dto';
 import { HeadcountService } from './headcount.service';
 import { recruitingCandidate, recruitingCandidateSelect, recruitingOffer, recruitingOfferSelect } from './recruiting-projection';
-function pagination(query: RecruitingPageQuery) {
-  const number = (value: string | undefined, fallback: number) => value === undefined ? fallback : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
-  const page = number(query.page, 1), pageSize = number(query.pageSize, 20), skip = (page - 1) * pageSize;
-  if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100 || !Number.isSafeInteger(skip) || skip > 2147483647) throw new BadRequestException('Invalid pagination');
-  return { page, pageSize, skip };
-}
 @Injectable()
 export class RecruitingService {
   constructor(private readonly prisma: PrismaService, private readonly headcount: HeadcountService) {}

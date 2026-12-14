@@ -16,3 +16,6 @@ node_modules/
 
 # Private development runtime and credentials
 .local/
+
+# Generated from openapi.yaml by `pnpm --filter @northstar/contracts build`
+/packages/contracts/src/generated.d.ts

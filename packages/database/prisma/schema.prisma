@@ -1092,6 +1092,7 @@ model WorkflowTask {
   actions         WorkflowAction[]
 
   @@index([tenantId, assigneeUserId, status])
+  @@index([instanceId])
 }
 
 model WorkflowAction {
@@ -1316,6 +1317,7 @@ model AttendancePunch {
   @@unique([tenantId, employeeId, idempotencyKey])
   @@unique([tenantId, employeeId, workDate, type])
   @@index([tenantId, employeeId, occurredAt])
+  @@index([tenantId, occurredAt, id])
 }
 
 model AttendanceCorrection {
@@ -2387,6 +2389,8 @@ model PayslipLine {
   createdAt DateTime?
   tenant    Tenant @relation(fields: [tenantId], references: [id])
   payslip   Payslip @relation(fields: [tenantId, payslipId], references: [tenantId, id])
+
+  @@index([tenantId, payslipId])
 }
 
 model Notification {

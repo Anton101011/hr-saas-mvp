@@ -10,7 +10,7 @@ const actor=(scope,roots=['a'])=>({tenantId:'tenant',orgUnitId:null,roles:[{data
 function fixture(){
  const orgs=[['company',null],['a','company'],['child','a'],['b','company'],['other',null]].map(([id,parent])=>({orgUnitId:id,parentOrgUnitId:parent,type:'DEPARTMENT',name:id,costCenterId:'sensitive-'+id,costCenter:{code:'SECRET-CC',name:'Confidential budget'},orgUnit:{code:id}}));
  const positions=['a','child','b','other'].map(id=>({positionId:'p-'+id,orgUnitId:id,title:id,gradeId:null,grade:null,position:{code:id}}));
- const tx={orgUnitVersion:{aggregate:async()=>({_min:{validFrom:null}}),findMany:async()=>orgs},positionVersion:{findMany:async()=>positions},positionCapacity:{findMany:async()=>positions.map(p=>({positionId:p.positionId,approvedHc:1}))},orgCapacity:{findMany:async()=>orgs.map(o=>({orgUnitId:o.orgUnitId,scope:'SUBTREE',approvedHc:10}))},employmentAssignment:{findMany:async()=>positions.map(p=>({positionId:p.positionId,employeeId:'same-person',kind:'PRIMARY',hcUnits:1}))},employeeStatusPeriod:{findMany:async()=>[{employeeId:'same-person',status:'ACTIVE'}]},positionReservation:{findMany:async()=>[]},organizationEvent:{findMany:async()=>[]}};
+ const tx={orgUnitVersion:{aggregate:async()=>({_min:{validFrom:null}}),findMany:async()=>orgs},positionVersion:{findMany:async()=>positions},positionCapacity:{findMany:async()=>positions.map(p=>({positionId:p.positionId,approvedHc:1}))},orgCapacity:{findMany:async()=>orgs.map(o=>({orgUnitId:o.orgUnitId,scope:'SUBTREE',approvedHc:10}))},$queryRaw:async()=>positions.map(p=>({positionId:p.positionId,onPost:['same-person'],occupiedHc:1})),positionReservation:{findMany:async()=>[]},organizationEvent:{findMany:async()=>[]}};
  return new OrgChartService({$transaction:async f=>f(tx)});
 }
 test('ORG_SUBTREE read excludes siblings and redacts all ancestor metrics and grades',async()=>{
@@ -57,7 +57,7 @@ test('scoped leader reads validate the same asOf graph and withhold foreign posi
  await assert.rejects(service.leaders(actor('ORG_SUBTREE'),'b',at),e=>e.getStatus()===403);
 });
 const {projectScopedOrgChart}=require(path.join(build,'platform/organization-access.service.js'));
-const smallData=(parent='a')=>({orgs:[{id:'a',parentId:null,name:'A',code:'A',orgType:'COMPANY'},{id:'b',parentId:null,name:'B',code:'B',orgType:'COMPANY'},{id:'child',parentId:parent,name:'C',code:'C',orgType:'TEAM'}],positions:[{positionId:'p',orgUnitId:'child',code:'P',title:'P',gradeId:null,grade:null}],positionCapacities:[{positionId:'p',approvedHc:1}],orgCapacities:[],assignments:[],statuses:[]});
+const smallData=(parent='a')=>({orgs:[{id:'a',parentId:null,name:'A',code:'A',orgType:'COMPANY'},{id:'b',parentId:null,name:'B',code:'B',orgType:'COMPANY'},{id:'child',parentId:parent,name:'C',code:'C',orgType:'TEAM'}],positions:[{positionId:'p',orgUnitId:'child',code:'P',title:'P',gradeId:null,grade:null}],positionCapacities:[{positionId:'p',approvedHc:1}],orgCapacities:[],staffing:[]});
 const opts={asOf:new Date('2026-04-01Z'),capacityMode:'POSITION_ROLLUP'};
 test('static scope roots resolve against the supplied historical graph, including moved descendants',()=>{
  assert.equal(projectScopedOrgChart(actor('ORG_SUBTREE'),smallData('a'),opts).positions.length,1);
@@ -82,7 +82,7 @@ function bootstrapFixture(){
  const tx={orgUnitVersion:{findMany:async()=>versions},positionVersion:{findMany:async()=>positions},position:{findMany:async()=>positions},costCenter:{findMany:async()=>[{id:'c-a'},{id:'c-b'},{id:'unused'}]},job:{findMany:async()=>[{id:'j-a',versions:[{title:'A',active:true,id:'va'}]},{id:'j-b',versions:[{title:'B',active:true,id:'vb'}]}]}};
  const prisma={$transaction:async fn=>fn(tx),...tx};
  const snapshots={read:async()=>({units,positions:positions.map(p=>({...p,reporting:[]})),migrationIssues:[],pendingRequestHc:0})};
- const people=new PeopleService(prisma,{}, {},{snapshot:async(tx,tenant,id)=>positions.find(p=>p.id===id)},{},snapshots,{});
+ const people=new PeopleService(prisma,{}, {},{snapshotMany:async(tx,tenant,ids)=>new Map(positions.filter(p=>ids.includes(p.id)).map(p=>[p.id,p]))},{},snapshots,{});
  return {people,costs:new OrganizationWorkspaceService(prisma),jobs:new EmploymentService(prisma,{},{}),units};
 }
 test('session bootstrap organization, position, cost-center and job lists cannot expose sibling references',async()=>{

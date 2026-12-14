@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import type { OrgUnit } from '@northstar/contracts';
 import { leaderKinds, type SnapshotUnit } from './organization/types';
-import { mountOrganizationChart } from '../../../web/organization-chart.js';
+import { mountOrganizationChart } from '../lib/organization-chart.js';
 export function OrganizationChart({ units }: { units: (OrgUnit | SnapshotUnit)[] }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

@@ -23,22 +23,6 @@ export function assertOrganizationTimeline(versions: OrgVersion[]) {
     }
   }
 }
-export function historicalOrganizationRows(
-  positions: (Period & {positionId:string;orgUnitId:string})[],
-  assignments: (Period & {employeeId:string;positionId:string;kind:string})[],
-  statuses: (Period & {employeeId:string;status:string})[], at: Date,
-) {
-  const positionMap = new Map(positions.filter(p => atTime(p, at)).map(p => [p.positionId, p]));
-  const statusMap = new Map(statuses.filter(s => atTime(s, at)).map(s => [s.employeeId, s.status]));
-  const rows = new Map<string, {id:string;orgUnitId:string;status:string}>();
-  for (const assignment of assignments) {
-    const status = statusMap.get(assignment.employeeId), position = positionMap.get(assignment.positionId);
-    if (assignment.kind === 'PRIMARY' && atTime(assignment, at) && status && countedEmployeeStatuses.has(status) && position) {
-      rows.set(assignment.employeeId, { id: assignment.employeeId, orgUnitId: position.orgUnitId, status });
-    }
-  }
-  return [...rows.values()];
-}
 export function staffingMetrics(approvedHc:number|null, approvedFte:number|null, actualCount:number, occupancyHc:number, occupancyFte:number, reservedHc:number, pendingHc:number) {
   return { approvedHc, approvedFte, actualCount, occupancyHc, occupancyFte, reservedHc, pendingHc,
     availableHc: approvedHc === null ? null : Math.max(0, approvedHc - occupancyHc - reservedHc - pendingHc),

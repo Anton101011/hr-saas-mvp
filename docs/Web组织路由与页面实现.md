@@ -25,50 +25,16 @@
 - apps/web/components/org-routes/DepartmentDrawer.tsx：表单校验与上级组织树、成本中心、负责人岗位。
 - apps/web/components/org-routes/DepartmentImport.tsx：本地 Excel 解析、错误预览、模板与导出。
 - apps/web/components/org-routes/department-model.ts：日期、级联、导入检查及负责人差异计算。
-- apps/web/components/org-routes/mock-api.ts：独立只读 Mock 适配器及完整 Mock 数据。
 
 Ant Design v5 使用 React19 兼容包，遵循官方说明：https://5x-ant-design.antgroup.com/docs/react/v5-for-19 。Excel 文件在本地解析，正式配置始终提交本系统 API。
 
-## 总览与 Mock
+## 总览
 
 四指标口径：有效组织单元数量、有效主岗的 ACTIVE 在职人数、组织/岗位实际关联的不同成本中心数量、当前有效代理负责人绑定数量。部门明细的直属/含下级人数继续包含 ACTIVE、SUSPENDED、PENDING_EXIT，不含已离职。
 
-正式路由读取 /organization/snapshot 与 /cost-centers；Mock 不自动回退、不导入数据库。演示或组件测试可以注入同一接口形状的适配器：
+页面读取 /organization/snapshot 与 /cost-centers。
 
-```tsx
-import { OverviewPage } from '../components/org-routes/OverviewPage';
-import { createOrganizationMockApi } from '../components/org-routes/mock-api';
-const mockApi = createOrganizationMockApi();
-export default function Example() {
-  return <OverviewPage api={mockApi} can={() => true} />;
-}
-```
-
-Mock 的主要结构如下，完整字段与多层级数据见 mock-api.ts：
-
-```ts
-type Snapshot = {
-  asOf: string;
-  historyStartsAt: string | null;
-  units: Array<{
-    id: string; parentId: string | null; code: string; name: string;
-    type: string; active: boolean; level: number;
-    costCenterId: string | null;
-    costCenter: { id: string; code: string; name: string; active: boolean } | null;
-    activeCount: number; suspendedCount: number; pendingExitCount: number;
-    directCount: number; subtreeCount: number;
-    leadership: Array<{
-      id: string; kind: 'PRIMARY' | 'ACTING' | 'DEPUTY';
-      positionId: string; positionTitle: string; validTo: string | null;
-      holders: Array<{ id: string; employeeNo: string; fullName: string }>;
-      vacant: boolean;
-    }>;
-  }>;
-  positions: Array<{ id: string; orgUnitId: string; costCenterId: string | null }>;
-};
-```
-
-示例指标为 4 / 18 / 2 / 1。树搜索只在前端进行，匹配组织名称、成本中心名称或编码，保留命中节点的祖先路径。默认不创建图实例；展开后提供横纵切换、30%～200%缩放、平移、全屏及 Escape 退出。导出使用完整展开树，不把当前视口裁切当作整张架构；SVG 保留中文，PNG 由本地 SVG 栅格化，不调用外部图片服务。
+树搜索只在前端进行，匹配组织名称、成本中心名称或编码，保留命中节点的祖先路径。默认不创建图实例；展开后提供横纵切换、30%～200%缩放、平移、全屏及 Escape 退出。导出使用完整展开树，不把当前视口裁切当作整张架构；SVG 保留中文，PNG 由本地 SVG 栅格化，不调用外部图片服务。
 
 ## 部门交互和持久化
 
@@ -94,4 +60,4 @@ Excel 最多 2MB/200 行，支持中文表头：组织编码、组织名称、�
 
 ## 本轮结果
 
-124 项服务端测试、25 项前端测试、8 项数据库测试及完整浏览器回归通过。Web 生产构建、iOS 类型与打包回归、真实本地账号四路由联通均通过。终端已输出 ORGANIZATION_MODULE_DONE。当前3000端口运行新版，Mock 不写入正式配置。
+124 项服务端测试、25 项前端测试、8 项数据库测试及完整浏览器回归通过。Web 生产构建、iOS 类型与打包回归、真实本地账号四路由联通均通过。终端已输出 ORGANIZATION_MODULE_DONE。当前3000端口运行新版。

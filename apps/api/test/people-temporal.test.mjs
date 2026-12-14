@@ -16,9 +16,9 @@ const version=(active=true)=>({orgUnitId:'org',name:'Effective name',active,vali
 const position={id:'p',title:'Effective title',orgUnitId:'org',active:true,maxOccupants:1,orgUnit:{id:'org',name:'Effective name',active:true}};
 const employee={id:'e',employeeNo:'1',fullName:'E',positionId:'stale',orgUnitId:'old',status:'ACTIVE',orgUnit:{name:'Stale name'},position:{id:'stale',title:'Stale title'},email:'private',phone:'private'};
 function reads(){
- const tx={employee:{findMany:async()=>[employee],count:async()=>1,findFirst:async()=>employee},employmentAssignment:{findFirst:async()=>({positionId:'p'})}};
+ const tx={employee:{findMany:async()=>[employee],count:async()=>1,findFirst:async()=>employee},employmentAssignment:{findFirst:async()=>({positionId:'p'}),findMany:async()=>[{employeeId:'e',positionId:'p'}]}};
  const prisma={$transaction:async fn=>typeof fn==='function'?fn(tx):Promise.all(fn),employee:tx.employee};
- const seen=[];const ledger={snapshot:async(client,tenant,id,at)=>{seen.push({client,id,at});return position;}};
+ const seen=[];const ledger={snapshot:async(client,tenant,id,at)=>{seen.push({client,id,at});return position;},snapshotMany:async(client,tenant,ids,at)=>new Map(ids.map(id=>{seen.push({client,id,at});return [id,position];}))};
  return {service:new PeopleService(prisma,scope,{},ledger,{},{}),tx,seen};
 }
 test('directory uses effective primary assignment and organization metadata inside one transaction',async()=>{
@@ -56,7 +56,7 @@ test('manual employee context is validated at the planned assignment start with 
  assert.deepEqual(calls,['snapshot','capacity','employee']);assert.equal(result.orgUnit.name,'Effective name');
 });
 test('future prehire identity remains readable without inventing a current position or organization',async()=>{
- const {service,tx,seen}=reads();tx.employmentAssignment.findFirst=async()=>null;
+ const {service,tx,seen}=reads();tx.employmentAssignment.findFirst=async()=>null;tx.employmentAssignment.findMany=async()=>[];
  const list=await service.listEmployees(actor,{page:1,pageSize:20});const detail=await service.getEmployee(actor,'e');
  for(const row of [list.items[0],detail]){assert.equal(row.id,'e');assert.equal(row.position,null);assert.equal(row.orgUnit,null);assert.equal(row.positionHistoryAvailable,false);}
  assert.equal(seen.length,0);
