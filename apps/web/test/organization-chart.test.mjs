@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chartLayout } from '../../../web/organization-chart.js';
+import { chartLayout } from '../lib/organization-chart.js';
 const nodes=[{id:'root',parentId:null},{id:'child',parentId:'root'},{id:'leaf',parentId:'child'}];
 test('collapsed descendants are hidden instead of appearing as additional roots',()=>{
  assert.deepEqual(chartLayout(nodes,false,new Set(['root'])).nodes.map(n=>n.id),['root']);

@@ -1,11 +1,10 @@
 import { organizationReadScope, requireOrganizationPermission, tenantOrganizationRead } from '../platform/organization-access.service';
 import { effectiveAt } from '../platform/effective-period';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@northstar/database';
 import { ActorContext } from '../auth/auth.types';
 import { PrismaService } from '../prisma.service';
 import { CostCenterInput, CostCenterUpdate, OrgLeaderInput, OrgMetadataInput } from './organization-workspace.dto';
-import { parseSnapshotTime } from '../platform/position-ledger.service';
 @Injectable()
 export class OrganizationWorkspaceService {
   constructor(private readonly prisma: PrismaService) {}

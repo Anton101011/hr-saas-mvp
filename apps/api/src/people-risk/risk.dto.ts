@@ -1,4 +1,4 @@
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength } from 'class-validator';
 export class CreateWarningInput { @IsUUID('4') employeeId!: string; @IsString() @MinLength(1) @MaxLength(200) subject!: string; @IsString() @MinLength(1) @MaxLength(4000) details!: string; }
 export class RespondWarningInput { @IsInt() @Min(1) expectedVersion!: number; @IsIn(['ACKNOWLEDGE','APPEAL']) action!: 'ACKNOWLEDGE'|'APPEAL'; @IsOptional() @IsString() @MaxLength(2000) response?: string; }
 export class ReviewWarningInput { @IsInt() @Min(1) expectedVersion!: number; @IsIn(['REVIEWED','WITHDRAWN']) status!: 'REVIEWED'|'WITHDRAWN'; @IsString() @MinLength(2) @MaxLength(2000) note!: string; }

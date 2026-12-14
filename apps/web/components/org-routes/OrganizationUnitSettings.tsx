@@ -4,7 +4,7 @@ import { Select } from 'antd';
 import type { CostCenter } from '@northstar/contracts';
 import type { WorkspaceApi } from '../workspace-api';
 import { formData } from '../workspace-api';
-import type { Snapshot, SnapshotUnit } from '../organization/types';
+import type { Snapshot } from '../organization/types';
 import type { Write } from '../organization/OrganizationChanges';
 import { OrganizationCorrection } from '../organization/OrganizationCorrection';
 import { CapacityView } from '../organization/CapacityView';

@@ -5,7 +5,10 @@ import { createRequire } from 'node:module';
 const build = process.env.HR_API_BUILD || path.resolve(import.meta.dirname, '../dist');
 const require = createRequire(path.join(build, 'test-entry.js'));
 require('reflect-metadata');
-const { projectOrgChart } = require(path.join(build, 'platform/org-chart-policy.js'));
+const policy = require(path.join(build, 'platform/org-chart-policy.js'));
+// Same rows the service aggregates in SQL.
+const staffingOf=d=>{const status=new Map(d.statuses.map(s=>[s.employeeId,s.status]));return d.positions.map(p=>{const held=d.assignments.filter(a=>a.positionId===p.positionId&&['ACTIVE','SUSPENDED','PENDING_EXIT'].includes(status.get(a.employeeId)));return{positionId:p.positionId,onPost:[...new Set(held.filter(a=>a.kind==='PRIMARY'&&status.get(a.employeeId)!=='SUSPENDED').map(a=>a.employeeId))],occupiedHc:held.reduce((n,a)=>n+a.hcUnits,0)};});};
+const projectOrgChart=(d,options)=>policy.projectOrgChart({...d,staffing:staffingOf(d)},options);
 const { OrgChartService } = require(path.join(build, 'people/org-chart.service.js'));
 const org = (id, parentId, orgType) => ({ id, parentId, orgType, name:id, code:id });
 const data = () => ({ orgs:[org('c',null,'COMPANY'),org('d1','c','DEPARTMENT'),org('team','d1','TEAM'),org('d2','team','DEPARTMENT'),org('deep','d2','TEAM'),org('bu','deep','BUSINESS_UNIT'),org('other',null,'COMPANY')], positions:[{positionId:'p',orgUnitId:'d2',code:'P',title:'Engineer',gradeId:'g',grade:{code:'G1',name:'Grade 1',rank:1}},{positionId:'q',orgUnitId:'other',code:'Q',title:'Other',gradeId:null,grade:null}], positionCapacities:[{positionId:'p',approvedHc:3}], orgCapacities:[{orgUnitId:'c',scope:'DIRECT',approvedHc:99},{orgUnitId:'d2',scope:'SUBTREE',approvedHc:4}], assignments:[{employeeId:'e',positionId:'p',kind:'PRIMARY',hcUnits:1},{employeeId:'e',positionId:'q',kind:'PRIMARY',hcUnits:1},{employeeId:'s',positionId:'p',kind:'PRIMARY',hcUnits:1},{employeeId:'e',positionId:'p',kind:'SECONDARY',hcUnits:0}], statuses:[{employeeId:'e',status:'ACTIVE'},{employeeId:'s',status:'SUSPENDED'}] });
@@ -32,10 +35,10 @@ test('missing ancestors stay unknown and cycles fail', () => {
 const actor={tenantId:'tenant',roles:[{dataScope:'TENANT',permissionCodes:['organization.read']}]};
 const at='2026-04-01T00:00:00.000Z';
 function fixture() {
- const calls=[]; const fn=(model,result)=>async args=>{calls.push([model,args]);return result;};
- const d=data(); const tx={orgUnit:{findFirst:fn('orgUnit',null)},orgUnitVersion:{aggregate:fn('baseline',{_min:{validFrom:new Date('2026-01-01Z')}}),findMany:fn('orgs',d.orgs.map(o=>({orgUnitId:o.id,parentOrgUnitId:o.parentId,type:o.orgType,name:o.name,costCenterId:'center',costCenter:{code:'RD-001',name:'研发成本'},orgUnit:{code:o.code}})))},positionVersion:{findMany:fn('positions',d.positions.map(p=>({...p,position:{code:p.code}})))},positionCapacity:{findMany:fn('positionCapacities',d.positionCapacities)},orgCapacity:{findMany:fn('orgCapacities',d.orgCapacities)},employmentAssignment:{findMany:fn('assignments',d.assignments)},employeeStatusPeriod:{findMany:fn('statuses',d.statuses)},positionReservation:{findMany:fn('reservations',[])},organizationEvent:{findMany:fn('events',[])}};
+ const calls=[],raw=[]; const fn=(model,result)=>async args=>{calls.push([model,args]);return result;};
+ const d=data(); const tx={orgUnit:{findFirst:fn('orgUnit',null)},orgUnitVersion:{aggregate:fn('baseline',{_min:{validFrom:new Date('2026-01-01Z')}}),findMany:fn('orgs',d.orgs.map(o=>({orgUnitId:o.id,parentOrgUnitId:o.parentId,type:o.orgType,name:o.name,costCenterId:'center',costCenter:{code:'RD-001',name:'研发成本'},orgUnit:{code:o.code}})))},positionVersion:{findMany:fn('positions',d.positions.map(p=>({...p,position:{code:p.code}})))},positionCapacity:{findMany:fn('positionCapacities',d.positionCapacities)},orgCapacity:{findMany:fn('orgCapacities',d.orgCapacities)},$queryRaw:async(strings,...values)=>{raw.push({sql:strings.join('?'),values});return staffingOf(d);},positionReservation:{findMany:fn('reservations',[])},organizationEvent:{findMany:fn('events',[])}};
  const prisma={$transaction:async (f,opts)=>{assert.equal(opts.isolationLevel,'RepeatableRead');return f(tx);}};
- return {calls,tx,service:new OrgChartService(prisma)};
+ return {calls,raw,tx,service:new OrgChartService(prisma)};
 }
 test('service enforces same-action tenant permission before all data access',async()=>{
  const {service,calls}=fixture();
@@ -76,9 +79,9 @@ test('controller declares organization.read and forwards all query options',()=>
  assert.deepEqual(controller.chart(actor,'id',at,'POSITION_ROLLUP','3'),{a:actor,q:{rootId:'id',asOf:at,capacityMode:'POSITION_ROLLUP',maxDepartmentDepth:'3'}});
 });
 test('temporal query predicates exclude future, expired and cancelled data; cycles map to conflict',async()=>{
- const {service,calls,tx}=fixture();await service.chart(actor,{asOf:at});
+ const {service,calls,raw,tx}=fixture();await service.chart(actor,{asOf:at});
  for(const [model,args] of calls.filter(([m])=>!['baseline','events','reservations'].includes(m))) assert.deepEqual(args.where.OR,[{validTo:null},{validTo:{gt:new Date(at)}}]);
- assert.equal(calls.find(([m])=>m==='orgs')[1].where.recordedTo,null);assert.equal(calls.find(([m])=>m==='orgs')[1].where.active,true);assert.equal(calls.find(([m])=>m==='positions')[1].where.active,true);assert.equal(calls.find(([m])=>m==='assignments')[1].where.cancelledAt,null);assert.equal(calls.find(([m])=>m==='orgCapacities')[1].where.scope,'SUBTREE');
+ assert.equal(calls.find(([m])=>m==='orgs')[1].where.recordedTo,null);assert.equal(calls.find(([m])=>m==='orgs')[1].where.active,true);assert.equal(calls.find(([m])=>m==='positions')[1].where.active,true);assert.match(raw[0].sql,/a\."cancelledAt" IS NULL/);assert.deepEqual(raw[0].values.map(value=>value instanceof Date?value.toISOString():value),[at,at,'tenant',at,at]);assert.equal(calls.find(([m])=>m==='orgCapacities')[1].where.scope,'SUBTREE');
  tx.orgUnitVersion.findMany=async()=>[{orgUnitId:'a',parentOrgUnitId:'b',name:'a',type:'TEAM',orgUnit:{code:'a'}},{orgUnitId:'b',parentOrgUnitId:'a',name:'b',type:'TEAM',orgUnit:{code:'b'}}];
  await assert.rejects(service.chart(actor,{asOf:at}),e=>e.getStatus()===409);
 });

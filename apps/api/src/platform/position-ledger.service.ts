@@ -14,10 +14,39 @@ export function parseSnapshotTime(value?: string): Date {
   return new Date(value);
 }
 
+type PositionRow = Prisma.PositionGetPayload<object>;
+export type PositionSnapshot = PositionRow & {
+  gradeId: string | null; costCenterId: string | null;
+  orgUnit: Prisma.OrgUnitGetPayload<object>;
+  job: { id: string; code: string; title: string; description: string; active: boolean } | null;
+  versionId: string; jobVersionId: string | null; validFrom: Date; validTo: Date | null; allowMultipleHolders: boolean;
+  capacityId: string; approvedHc: number; approvedFte: number;
+};
+type HeadcountLoad = Pick<PositionLoad, 'validFrom' | 'validTo' | 'hc'> & { positionId: string };
+type SnapshotParts = {
+  position: PositionRow;
+  version: Prisma.PositionVersionGetPayload<{ include: { orgUnit: true } }>;
+  capacity: Prisma.PositionCapacityGetPayload<object>;
+  orgVersion: Prisma.OrgUnitVersionGetPayload<object>;
+  job: Prisma.JobVersionGetPayload<object> | null;
+  jobCode: string | null;
+};
+function composeSnapshot({ position, version, capacity, orgVersion, job, jobCode }: SnapshotParts): PositionSnapshot {
+  return {
+    ...position, title: version.title, active: version.active, orgUnitId: version.orgUnitId, jobId: version.jobId,
+    gradeId: version.gradeId, costCenterId: version.costCenterId ?? orgVersion.costCenterId,
+    orgUnit: { ...version.orgUnit, name: orgVersion.name, type: orgVersion.type, active: orgVersion.active, parentId: orgVersion.parentOrgUnitId, costCenterId: orgVersion.costCenterId },
+    job: job ? { id: job.jobId, code: jobCode!, title: job.title, description: job.description, active: job.active } : null,
+    versionId: version.id, jobVersionId: job?.id ?? null, validFrom: version.validFrom, validTo: version.validTo,
+    allowMultipleHolders: version.allowMultipleHolders,
+    maxOccupants: capacity.approvedHc, capacityId: capacity.id, approvedHc: capacity.approvedHc, approvedFte: Number(capacity.approvedFte),
+  };
+}
+
 @Injectable()
 export class PositionLedgerService {
   constructor(private readonly organizations: OrganizationCapacityService) {}
-  async snapshot(tx: Prisma.TransactionClient, tenantId: string, positionId: string, at: Date) {
+  async snapshot(tx: Prisma.TransactionClient, tenantId: string, positionId: string, at: Date): Promise<PositionSnapshot> {
     const position = await tx.position.findFirst({ where: { tenantId, id: positionId } });
     if (!position) throw new NotFoundException('Position not found');
     const [version, capacity] = await Promise.all([
@@ -28,14 +57,37 @@ export class PositionLedgerService {
     const orgVersion = await tx.orgUnitVersion.findFirst({ where: { tenantId, orgUnitId: version.orgUnitId, recordedTo: null, ...effectiveAt(at) } });
     if (!orgVersion) throw new NotFoundException('Organization history does not cover this time');
     const job = version.jobId ? await tx.jobVersion.findFirst({ where: { tenantId, jobId: version.jobId, ...effectiveAt(at) } }) : null;
-    return {
-      ...position, title: version.title, active: version.active, orgUnitId: version.orgUnitId, jobId: version.jobId,
-      gradeId: version.gradeId, costCenterId: version.costCenterId ?? orgVersion.costCenterId,
-      orgUnit: { ...version.orgUnit, name: orgVersion.name, type: orgVersion.type, active: orgVersion.active, parentId: orgVersion.parentOrgUnitId, costCenterId: orgVersion.costCenterId }, job: job ? { id: job.jobId, code: (await tx.job.findUniqueOrThrow({ where: { id: job.jobId } })).code, title: job.title, description: job.description, active: job.active } : null,
-      versionId: version.id, jobVersionId: job?.id ?? null, validFrom: version.validFrom, validTo: version.validTo,
-      allowMultipleHolders: version.allowMultipleHolders,
-      maxOccupants: capacity.approvedHc, capacityId: capacity.id, approvedHc: capacity.approvedHc, approvedFte: Number(capacity.approvedFte),
-    };
+    const jobCode = job ? (await tx.job.findUniqueOrThrow({ where: { id: job.jobId } })).code : null;
+    return composeSnapshot({ position, version, capacity, orgVersion, job, jobCode });
+  }
+
+  /** Batched snapshot(): a fixed number of queries for any number of positions. Positions without complete coverage are omitted. */
+  async snapshotMany(tx: Prisma.TransactionClient, tenantId: string, positionIds: string[], at: Date): Promise<Map<string, PositionSnapshot>> {
+    const ids = [...new Set(positionIds)];
+    if (!ids.length) return new Map();
+    const [positions, versions, capacities] = await Promise.all([
+      tx.position.findMany({ where: { tenantId, id: { in: ids } } }),
+      tx.positionVersion.findMany({ where: { tenantId, positionId: { in: ids }, ...effectiveAt(at) }, include: { orgUnit: true } }),
+      tx.positionCapacity.findMany({ where: { tenantId, positionId: { in: ids }, ...effectiveAt(at) } }),
+    ]);
+    const jobIds = [...new Set(versions.flatMap(version => version.jobId ? [version.jobId] : []))];
+    const [orgVersions, jobVersions] = await Promise.all([
+      tx.orgUnitVersion.findMany({ where: { tenantId, orgUnitId: { in: [...new Set(versions.map(version => version.orgUnitId))] }, recordedTo: null, ...effectiveAt(at) } }),
+      tx.jobVersion.findMany({ where: { tenantId, jobId: { in: jobIds }, ...effectiveAt(at) }, include: { job: { select: { code: true } } } }),
+    ]);
+    const versionByPosition = new Map(versions.map(version => [version.positionId, version]));
+    const capacityByPosition = new Map(capacities.map(capacity => [capacity.positionId, capacity]));
+    const orgById = new Map(orgVersions.map(org => [org.orgUnitId, org]));
+    const jobById = new Map(jobVersions.map(job => [job.jobId, job]));
+    const snapshots = new Map<string, PositionSnapshot>();
+    for (const position of positions) {
+      const version = versionByPosition.get(position.id), capacity = capacityByPosition.get(position.id);
+      const orgVersion = version && orgById.get(version.orgUnitId);
+      if (!version || !capacity || !orgVersion) continue;
+      const job = version.jobId ? jobById.get(version.jobId) ?? null : null;
+      snapshots.set(position.id, composeSnapshot({ position, version, capacity, orgVersion, job, jobCode: job?.job.code ?? null }));
+    }
+    return snapshots;
   }
 
   async loads(tx: Prisma.TransactionClient, tenantId: string, positionId: string, from: Date, to: Date | null, options: { excludeReservationIds?: string[]; excludeAssignmentIds?: string[]; excludeLegacyEmployeeId?: string } = {}): Promise<PositionLoad[]> {
@@ -103,6 +155,48 @@ export class PositionLedgerService {
     ]);
     const reserved = requests.reduce((sum, request) => sum + Math.max(0, request.requestedCount - request.offers.length - (request.id === options.consumedRequestId ? 1 : 0)), 0);
     return peakHeadcount(demand ? [...loads, demand] : loads, from, to) + reserved;
+  }
+
+  /** Batched budgetUsage() for the open part of each budget year, keyed by budget id. */
+  async budgetUsageMany(tx: Prisma.TransactionClient, tenantId: string, budgets: { id: string; positionId: string; fiscalYear: number }[], now: Date): Promise<Map<string, number>> {
+    const usage = new Map<string, number>();
+    if (!budgets.length) return usage;
+    const requests = await tx.hCRequest.findMany({ where: { tenantId, budgetId: { in: budgets.map(budget => budget.id) }, status: { in: ['PENDING', 'APPROVED'] } }, select: { budgetId: true, requestedCount: true, offers: { where: { status: 'ACCEPTED' }, select: { id: true } } } });
+    for (const request of requests) usage.set(request.budgetId, (usage.get(request.budgetId) ?? 0) + Math.max(0, request.requestedCount - request.offers.length));
+    for (const year of new Set(budgets.map(budget => budget.fiscalYear))) {
+      const from = new Date(Math.max(now.getTime(), Date.UTC(year, 0, 1))), to = new Date(Date.UTC(year + 1, 0, 1));
+      const loads = await this.headcountLoads(tx, tenantId, from, to);
+      for (const budget of budgets) if (budget.fiscalYear === year) usage.set(budget.id, (usage.get(budget.id) ?? 0) + peakHeadcount(loads.get(budget.positionId) ?? [], from, to));
+    }
+    return usage;
+  }
+
+  /** The HC part of loads() for every position, aggregated by PostgreSQL. Starts are clamped to the window, so holders collapse into a few rows. */
+  private async headcountLoads(tx: Prisma.TransactionClient, tenantId: string, from: Date, to: Date): Promise<Map<string, HeadcountLoad[]>> {
+    const rows = await tx.$queryRaw<HeadcountLoad[]>`
+      SELECT a."positionId", GREATEST(a."validFrom", ${from}::timestamptz) AS "validFrom", a."validTo", SUM(a."hcUnits")::int AS hc
+      FROM "EmploymentAssignment" a JOIN "Employee" e ON e."tenantId" = a."tenantId" AND e.id = a."employeeId"
+      WHERE a."tenantId" = ${tenantId}::uuid AND a."cancelledAt" IS NULL AND e.status IN ('ACTIVE', 'SUSPENDED', 'PENDING_EXIT')
+        AND a."validFrom" < ${to}::timestamptz AND (a."validTo" IS NULL OR a."validTo" > ${from}::timestamptz)
+      GROUP BY 1, 2, 3
+      UNION ALL
+      SELECT "positionId", GREATEST("validFrom", ${from}::timestamptz), LEAST("validTo", "endedAt"), SUM("reservedHc")::int
+      FROM "PositionReservation"
+      WHERE "tenantId" = ${tenantId}::uuid AND "validFrom" < ${to}::timestamptz AND ("validTo" IS NULL OR "validTo" > ${from}::timestamptz)
+      GROUP BY 1, 2, 3
+      UNION ALL
+      SELECT e."positionId", ${from}::timestamptz, ${to}::timestamptz, COUNT(*)::int
+      FROM "Employee" e
+      WHERE e."tenantId" = ${tenantId}::uuid AND e.status IN ('ACTIVE', 'SUSPENDED', 'PENDING_EXIT') AND NOT EXISTS (
+        SELECT 1 FROM "EmploymentAssignment" a WHERE a."tenantId" = e."tenantId" AND a."employeeId" = e.id AND a."positionId" = e."positionId" AND a."cancelledAt" IS NULL
+          AND a."validFrom" < ${to}::timestamptz AND (a."validTo" IS NULL OR a."validTo" > ${from}::timestamptz))
+      GROUP BY 1`;
+    const byPosition = new Map<string, HeadcountLoad[]>();
+    for (const row of rows) {
+      const loads = byPosition.get(row.positionId);
+      if (loads) loads.push(row); else byPosition.set(row.positionId, [row]);
+    }
+    return byPosition;
   }
 
   // Each unfilled submitted HC reserves one FTE until an accepted offer

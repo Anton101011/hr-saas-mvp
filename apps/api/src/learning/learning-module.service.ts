@@ -202,6 +202,10 @@ function secureExternalUrl(value: string) {
 const isUuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const validDateOnly = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
+type AssignmentSegment = { dimension: 'orgUnit' | 'position'; name: string; employees: number; assigned: number; started: number; completed: number; overdueEmployees: number; overdueAssignments: number; dueSoonEmployees: number; dueSoonAssignments: number };
+type SegmentComparison = { name: string; employeeCount: number; assigned: number; started: number; completed: number; startRatePercent: number | null; completionRatePercent: number | null };
+type AssignmentTrend = { month: string; total: number; assigned: number; started: number; completed: number };
+
 @Injectable()
 export class LearningModuleService {
   constructor(private readonly prisma: PrismaService, private readonly scopes: EmployeeScopeService, private readonly storage: LearningStorageService, private readonly learning: LearningService, private readonly workflows: WorkflowService) {}
@@ -1783,6 +1787,39 @@ export class LearningModuleService {
     const scope = await this.scopes.where(actor, 'learning.trainer_notes.read');
     return this.prisma.learningTrainerNote.findMany({ where: { tenantId: actor.tenantId, employeeId, employee: scope }, orderBy: { createdAt: 'desc' }, take: 100 });
   }
+  /** Learning assignment totals per organization and per position in one pass; ordered by the earliest follow-up. */
+  private assignmentSegments(tenantId: string, today: Date, dueWindowEnd: Date): Promise<AssignmentSegment[]> {
+    const open = Prisma.sql`status IN ('ASSIGNED', 'IN_PROGRESS')`;
+    const start = Prisma.sql`${today.toISOString().slice(0, 10)}::date`, end = Prisma.sql`${dueWindowEnd.toISOString().slice(0, 10)}::date`;
+    return this.prisma.$queryRaw<AssignmentSegment[]>`
+      WITH learner AS (
+        SELECT "employeeId", COUNT(*) FILTER (WHERE status <> 'CANCELLED') AS assigned, COUNT(*) FILTER (WHERE status IN ('IN_PROGRESS', 'COMPLETED')) AS started,
+          COUNT(*) FILTER (WHERE status = 'COMPLETED') AS completed, COUNT(*) FILTER (WHERE ${open} AND "dueDate" < ${start}) AS overdue,
+          COUNT(*) FILTER (WHERE ${open} AND "dueDate" >= ${start} AND "dueDate" < ${end}) AS due_soon, MIN("assignedAt") FILTER (WHERE ${open} AND "dueDate" < ${end}) AS first_follow_up
+        FROM "LearningAssignment" WHERE "tenantId" = ${tenantId}::uuid GROUP BY "employeeId"
+      ), segment AS (
+        SELECT e."orgUnitId", e."positionId", COUNT(*)::int AS employees, SUM(l.assigned)::int AS assigned, SUM(l.started)::int AS started, SUM(l.completed)::int AS completed,
+          (COUNT(*) FILTER (WHERE l.overdue > 0))::int AS "overdueEmployees", SUM(l.overdue)::int AS "overdueAssignments",
+          (COUNT(*) FILTER (WHERE l.due_soon > 0))::int AS "dueSoonEmployees", SUM(l.due_soon)::int AS "dueSoonAssignments", MIN(l.first_follow_up) AS first_follow_up
+        FROM learner l JOIN "Employee" e ON e."tenantId" = ${tenantId}::uuid AND e.id = l."employeeId"
+        GROUP BY GROUPING SETS ((e."orgUnitId"), (e."positionId"))
+      )
+      SELECT CASE WHEN o.id IS NULL THEN 'position' ELSE 'orgUnit' END AS dimension, COALESCE(o.name, p.title) AS name, s.employees, s.assigned, s.started, s.completed,
+        s."overdueEmployees", s."overdueAssignments", s."dueSoonEmployees", s."dueSoonAssignments"
+      FROM segment s LEFT JOIN "OrgUnit" o ON o.id = s."orgUnitId" LEFT JOIN "Position" p ON p.id = s."positionId"
+      ORDER BY s.first_follow_up, COALESCE(o.id, p.id)`;
+  }
+  private assignmentTrend(tenantId: string, from: Date, to: Date): Promise<AssignmentTrend[]> {
+    return this.prisma.$queryRaw<AssignmentTrend[]>`
+      SELECT to_char(month, 'YYYY-MM') AS month, total, assigned, started, completed FROM (
+        SELECT date_trunc('month', "assignedAt") AS month, COUNT(*)::int AS total,
+          (COUNT(*) FILTER (WHERE status <> 'CANCELLED'))::int AS assigned,
+          (COUNT(*) FILTER (WHERE status IN ('IN_PROGRESS', 'COMPLETED')))::int AS started,
+          (COUNT(*) FILTER (WHERE status = 'COMPLETED'))::int AS completed
+        FROM "LearningAssignment"
+        WHERE "tenantId" = ${tenantId}::uuid AND "assignedAt" >= ${from.toISOString()}::timestamp AND "assignedAt" <= ${to.toISOString()}::timestamp
+        GROUP BY 1) monthly`;
+  }
   async analytics(actor: ActorContext, query: LearningAnalyticsQuery = {}) {
     this.requireTenant(actor, 'learning.analytics.read');
     if (query.from && !validDateOnly(query.from) || query.to && !validDateOnly(query.to) || query.from && query.to && query.from > query.to) throw new BadRequestException('Analytics date range must use valid ordered YYYY-MM-DD dates');
@@ -1796,59 +1833,28 @@ export class LearningModuleService {
     const today = new Date(`${localDate(now, tenant.businessTimeZone)}T00:00:00.000Z`);
     const dueWindowEnd = new Date(today.getTime() + 7 * 86_400_000);
     const trendStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
-    const [assignments, sessions, attempts, surveys, segmentAssignments, trendAssignments, overdueAssignments, dueSoonAssignments] = await Promise.all([
+    const [assignments, sessions, attempts, surveys, segments, trendRows, overdueAssignments, dueSoonAssignments] = await Promise.all([
       this.prisma.learningAssignment.groupBy({ by: ['status'], where: { tenantId: actor.tenantId }, _count: { _all: true } }),
       this.prisma.learningSession.groupBy({ by: ['status'], where: { tenantId: actor.tenantId }, _count: { _all: true } }),
       this.prisma.learningAssessmentAttempt.aggregate({ where: { tenantId: actor.tenantId, scorePercent: { not: null } }, _avg: { scorePercent: true }, _count: { _all: true } }),
       this.prisma.learningSurvey.findMany({ where: { tenantId: actor.tenantId }, select: { id: true, title: true, anonymous: true, _count: { select: { responses: true } } }, take: 100 }),
-      this.prisma.learningAssignment.findMany({ where: { tenantId: actor.tenantId }, select: { employeeId: true, status: true, dueDate: true, employee: { select: { orgUnit: { select: { id: true, name: true } }, position: { select: { id: true, title: true } } } } }, orderBy: [{ assignedAt: 'asc' }, { id: 'asc' }], take: 50_001 }),
-      this.prisma.learningAssignment.findMany({ where: { tenantId: actor.tenantId, assignedAt: { gte: trendStart, lte: now } }, select: { assignedAt: true, status: true }, orderBy: [{ assignedAt: 'asc' }, { id: 'asc' }], take: 50_001 }),
+      this.assignmentSegments(actor.tenantId, today, dueWindowEnd),
+      this.assignmentTrend(actor.tenantId, trendStart, now),
       this.prisma.learningAssignment.count({ where: { tenantId: actor.tenantId, status: { in: ['ASSIGNED', 'IN_PROGRESS'] }, dueDate: { lt: today } } }),
       this.prisma.learningAssignment.count({ where: { tenantId: actor.tenantId, status: { in: ['ASSIGNED', 'IN_PROGRESS'] }, dueDate: { gte: today, lt: dueWindowEnd } } }),
     ]);
-    const segmentDataLimited = segmentAssignments.length > 50_000;
-    const compareSegments = (dimension: 'orgUnit' | 'position') => {
-      const grouped = new Map<string, { name: string; employees: Set<string>; assigned: number; started: number; completed: number }>();
-      if (!segmentDataLimited) for (const assignment of segmentAssignments) {
-        const group = assignment.employee[dimension];
-        if (!group) continue;
-        const item = grouped.get(group.id) ?? { name: group[dimension === 'orgUnit' ? 'name' : 'title'], employees: new Set<string>(), assigned: 0, started: 0, completed: 0 };
-        item.employees.add(assignment.employeeId);
-        if (assignment.status !== 'CANCELLED') item.assigned++;
-        if (assignment.status === 'IN_PROGRESS' || assignment.status === 'COMPLETED') item.started++;
-        if (assignment.status === 'COMPLETED') item.completed++;
-        grouped.set(group.id, item);
-      }
-      const rows = [...grouped.values()];
-      return { items: rows.filter(item => item.employees.size >= 5).map(item => ({ name: item.name, employeeCount: item.employees.size, assigned: item.assigned, started: item.started, completed: item.completed, startRatePercent: item.assigned ? Math.round(item.started / item.assigned * 100) : null, completionRatePercent: item.assigned ? Math.round(item.completed / item.assigned * 100) : null })).sort((a, b) => b.assigned - a.assigned || a.name.localeCompare(b.name)), suppressedGroupCount: rows.filter(item => item.employees.size < 5).length };
+    const segmentDataLimited = assignments.reduce((sum, row) => sum + row._count._all, 0) > 50_000;
+    const orgSegments = segments.filter(segment => segment.dimension === 'orgUnit'), positionSegments = segments.filter(segment => segment.dimension === 'position');
+    const compareSegments = (segments: AssignmentSegment[]): { items: SegmentComparison[]; suppressedGroupCount: number } => {
+      const rows = segmentDataLimited ? [] : segments;
+      return { items: rows.filter(item => item.employees >= 5).map(item => ({ name: item.name, employeeCount: item.employees, assigned: item.assigned, started: item.started, completed: item.completed, startRatePercent: item.assigned ? Math.round(item.started / item.assigned * 100) : null, completionRatePercent: item.assigned ? Math.round(item.completed / item.assigned * 100) : null })).sort((a, b) => b.assigned - a.assigned || a.name.localeCompare(b.name)), suppressedGroupCount: rows.filter(item => item.employees < 5).length };
     };
-    const orgUnitComparison = compareSegments('orgUnit');
-    const positionComparison = compareSegments('position');
-    const orgFollowUpGroups = new Map<string, { name: string; overdueEmployees: Set<string>; overdueAssignments: number; dueSoonEmployees: Set<string>; dueSoonAssignments: number }>();
-    if (!segmentDataLimited) for (const assignment of segmentAssignments) {
-      if (!assignment.employee.orgUnit || !['ASSIGNED', 'IN_PROGRESS'].includes(assignment.status) || !assignment.dueDate) continue;
-      const dueDate = assignment.dueDate.getTime();
-      const isOverdue = dueDate < today.getTime();
-      const isDueSoon = dueDate >= today.getTime() && dueDate < dueWindowEnd.getTime();
-      if (!isOverdue && !isDueSoon) continue;
-      const group = orgFollowUpGroups.get(assignment.employee.orgUnit.id) ?? { name: assignment.employee.orgUnit.name, overdueEmployees: new Set<string>(), overdueAssignments: 0, dueSoonEmployees: new Set<string>(), dueSoonAssignments: 0 };
-      if (isOverdue) { group.overdueEmployees.add(assignment.employeeId); group.overdueAssignments++; }
-      if (isDueSoon) { group.dueSoonEmployees.add(assignment.employeeId); group.dueSoonAssignments++; }
-      orgFollowUpGroups.set(assignment.employee.orgUnit.id, group);
-    }
-    const orgFollowUpRows = [...orgFollowUpGroups.values()];
-    const orgFollowUp = { limited: segmentDataLimited, items: orgFollowUpRows.filter(group => group.overdueEmployees.size >= 5 || group.dueSoonEmployees.size >= 5).map(group => ({ name: group.name, overdueEmployeeCount: group.overdueEmployees.size >= 5 ? group.overdueEmployees.size : null, overdueAssignmentCount: group.overdueEmployees.size >= 5 ? group.overdueAssignments : null, dueSoonEmployeeCount: group.dueSoonEmployees.size >= 5 ? group.dueSoonEmployees.size : null, dueSoonAssignmentCount: group.dueSoonEmployees.size >= 5 ? group.dueSoonAssignments : null })), suppressedGroups: orgFollowUpRows.filter(group => group.overdueEmployees.size > 0 && group.overdueEmployees.size < 5 || group.dueSoonEmployees.size > 0 && group.dueSoonEmployees.size < 5).length };
-    const trendDataLimited = trendAssignments.length > 50_000;
-    const trendByMonth = new Map<string, { assigned: number; started: number; completed: number }>();
-    if (!trendDataLimited) for (const assignment of trendAssignments) {
-      if (!assignment.assignedAt || assignment.status === 'CANCELLED') continue;
-      const month = assignment.assignedAt.toISOString().slice(0, 7);
-      const point = trendByMonth.get(month) ?? { assigned: 0, started: 0, completed: 0 };
-      point.assigned++;
-      if (assignment.status === 'IN_PROGRESS' || assignment.status === 'COMPLETED') point.started++;
-      if (assignment.status === 'COMPLETED') point.completed++;
-      trendByMonth.set(month, point);
-    }
+    const orgUnitComparison = compareSegments(orgSegments);
+    const positionComparison = compareSegments(positionSegments);
+    const orgFollowUpRows = segmentDataLimited ? [] : orgSegments.filter(group => group.overdueAssignments > 0 || group.dueSoonAssignments > 0);
+    const orgFollowUp = { limited: segmentDataLimited, items: orgFollowUpRows.filter(group => group.overdueEmployees >= 5 || group.dueSoonEmployees >= 5).map(group => ({ name: group.name, overdueEmployeeCount: group.overdueEmployees >= 5 ? group.overdueEmployees : null, overdueAssignmentCount: group.overdueEmployees >= 5 ? group.overdueAssignments : null, dueSoonEmployeeCount: group.dueSoonEmployees >= 5 ? group.dueSoonEmployees : null, dueSoonAssignmentCount: group.dueSoonEmployees >= 5 ? group.dueSoonAssignments : null })), suppressedGroups: orgFollowUpRows.filter(group => group.overdueEmployees > 0 && group.overdueEmployees < 5 || group.dueSoonEmployees > 0 && group.dueSoonEmployees < 5).length };
+    const trendDataLimited = trendRows.reduce((sum, row) => sum + row.total, 0) > 50_000;
+    const trendByMonth = new Map(trendDataLimited ? [] : trendRows.map(({ month, assigned, started, completed }) => [month, { assigned, started, completed }] as const));
     const monthlyTrend = Array.from({ length: 12 }, (_, index) => {
       const date = new Date(Date.UTC(trendStart.getUTCFullYear(), trendStart.getUTCMonth() + index, 1));
       const month = date.toISOString().slice(0, 7);
@@ -2039,13 +2045,15 @@ export class LearningModuleService {
     if (from && !validDateOnly(from) || to && !validDateOnly(to) || from && to && from > to) throw new BadRequestException('Export date range must use valid ordered YYYY-MM-DD dates');
     const tenant = await this.prisma.tenant.findFirstOrThrow({ where: { id: actor.tenantId }, select: { businessTimeZone: true } });
     const assignedAtRange = dateRangeInTimeZone(from, to, tenant.businessTimeZone);
-    const assignments = await this.prisma.learningAssignment.findMany({
-      where: { tenantId: actor.tenantId, ...(assignedAtRange ? { assignedAt: assignedAtRange } : {}) },
+    const where: Prisma.LearningAssignmentWhereInput = { tenantId: actor.tenantId, ...(assignedAtRange ? { assignedAt: assignedAtRange } : {}) };
+    const rowCount = await this.prisma.learningAssignment.count({ where, take: 10_001 });
+    const assignments = rowCount > 10_000 ? [] : await this.prisma.learningAssignment.findMany({
+      where,
       include: { employee: { select: { employeeNo: true, fullName: true } }, courseVersion: { select: { id: true, courseId: true, title: true, version: true } } },
-      orderBy: [{ assignedAt: 'asc' }, { id: 'asc' }], take: 10_001,
+      orderBy: [{ assignedAt: 'asc' }, { id: 'asc' }], take: 10_000,
     });
-    await this.prisma.auditLog.create({ data: { tenantId: actor.tenantId, actorUserId: actor.userId, action: 'learning.records.export', resourceType: 'learning_export', resourceId: actor.userId, summary: JSON.stringify({ from: from ?? null, to: to ?? null, rowCount: assignments.length, truncatedAtLimit: assignments.length > 10_000 }) } });
-    if (assignments.length > 10_000) throw new BadRequestException('Export exceeds 10,000 rows; narrow the date range');
+    await this.prisma.auditLog.create({ data: { tenantId: actor.tenantId, actorUserId: actor.userId, action: 'learning.records.export', resourceType: 'learning_export', resourceId: actor.userId, summary: JSON.stringify({ from: from ?? null, to: to ?? null, rowCount, truncatedAtLimit: rowCount > 10_000 }) } });
+    if (rowCount > 10_000) throw new BadRequestException('Export exceeds 10,000 rows; narrow the date range');
     const columns = ['record_id', 'employee_no', 'employee_name', 'course_id', 'course_version_id', 'course_title', 'course_version', 'status', 'assigned_at', 'due_date', 'completed_at', 'progress_json'];
     const rows = assignments.map(item => [item.id, item.employee.employeeNo, item.employee.fullName, item.courseVersion?.courseId ?? '', item.courseVersion?.id ?? '', item.courseVersion?.title ?? item.title, item.courseVersion?.version ?? '', item.status, item.assignedAt?.toISOString() ?? '', item.dueDate?.toISOString().slice(0, 10) ?? '', item.completedAt?.toISOString() ?? '', JSON.stringify(item.progress)]);
     return `\uFEFF${[columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`;

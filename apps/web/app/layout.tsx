@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './styles.css';
 import './admin-layout.css';
 import { AppProviders } from '../components/layout/AppProviders';
-import '../../../web/organization-chart.css';
+import '../lib/organization-chart.css';
 
 export const metadata: Metadata = {
   title: 'Northstar HR',

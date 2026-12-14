@@ -1,3 +1,4 @@
+import { pagination } from '../platform/list-query';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@northstar/database';
 import { ActorContext } from '../auth/auth.types';
@@ -15,12 +16,6 @@ type Slip = Prisma.PayslipGetPayload<{ select: typeof slipSelect }>;
 type ValidationError = { row: number; field: string; code: string; message: string };
 const publicBatch = (row: Batch) => ({ id: row.id, period: row.period, currency: row.currency, status: row.status, version: row.version, publishedAt: row.publishedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() });
 const publicSlip = (row: Slip) => ({ id: row.id, employeeId: row.employeeId, period: row.batch.period, currency: row.currency, netAmount: row.netAmount.toFixed(2), status: row.status, publishedAt: row.publishedAt?.toISOString() ?? null, createdAt: row.createdAt?.toISOString() ?? null, snapshotTakenAt: row.snapshotTakenAt?.toISOString() ?? null, employeeNoSnapshot: row.employeeNoSnapshot, fullNameSnapshot: row.fullNameSnapshot, organizationNameSnapshot: row.organizationNameSnapshot, positionTitleSnapshot: row.positionTitleSnapshot, lines: row.lines.map(line => ({ id: line.id, itemName: line.itemName, amount: line.amount.toFixed(2), sortOrder: line.sortOrder, createdAt: line.createdAt?.toISOString() ?? null })) });
-function pagination(query: PayrollPageQuery) {
-  const integer = (value: unknown, fallback: number) => value === undefined ? fallback : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
-  const page = integer(query.page, 1), pageSize = integer(query.pageSize, 20), skip = (page - 1) * pageSize;
-  if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 100 || !Number.isSafeInteger(skip) || skip > 2147483647) throw new BadRequestException('Invalid pagination');
-  return { page, pageSize, skip };
-}
 const validAmount = (value: unknown) => typeof value === 'string' && /^-?\d{1,12}(?:\.\d{1,2})?$/.test(value);
 
 @Injectable()

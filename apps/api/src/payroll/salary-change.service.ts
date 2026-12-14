@@ -1,3 +1,4 @@
+import { pagination } from '../platform/list-query';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { EmployeeStatus, Prisma } from '@northstar/database';
 import { ActorContext } from '../auth/auth.types';
@@ -31,12 +32,6 @@ function publicRequest(row: SalaryRequest): PublicSalaryChange {
   };
 }
 
-function pagination(query: SalaryChangeQuery) {
-  const integer = (value: unknown, fallback: number) => value === undefined ? fallback : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
-  const page = integer(query.page, 1), pageSize = integer(query.pageSize, 20), skip = (page - 1) * pageSize;
-  if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 100 || !Number.isSafeInteger(skip) || skip > 2147483647) throw new BadRequestException('Invalid pagination');
-  return { page, pageSize, skip };
-}
 
 function amount(value: unknown) {
   if (typeof value !== 'string' || !/^\d{1,12}(?:\.\d{1,2})?$/.test(value) || value.trim() !== value) {

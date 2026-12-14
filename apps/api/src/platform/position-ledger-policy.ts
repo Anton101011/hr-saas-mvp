@@ -58,7 +58,7 @@ export function resolveReporting(defaults: ReportingTarget[], overrides: (Report
   return [...result.values()];
 }
 
-export function peakHeadcount(loads: PositionLoad[], from: Date, to: Date | null): number {
+export function peakHeadcount(loads: Pick<PositionLoad, 'validFrom' | 'validTo' | 'hc'>[], from: Date, to: Date | null): number {
   const events: [number, number][] = [];
   for (const load of loads) {
     const start = Math.max(from.getTime(), load.validFrom.getTime());

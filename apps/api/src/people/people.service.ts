@@ -4,7 +4,6 @@ import { assertOrganizationTypeTimeline } from '../platform/organization-type-po
 import { OrganizationTemporalService } from './organization-temporal.service';
 import { OrganizationSnapshotService } from '../platform/organization-snapshot.service';
 import { assertOrganizationTimeline } from '../platform/organization-temporal-policy';
-import { organizationSummary } from '../platform/organization-policy';
 import { assertOrganizationWriteScope, organizationReadScope, projectScopedOrganizationSnapshot, requireOrganizationPermission, tenantOrganizationAction, tenantOrganizationRead } from '../platform/organization-access.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { EmployeeStatus, Prisma } from '@northstar/database';
@@ -13,7 +12,7 @@ import { AuditService } from '../platform/audit.service';
 import { EmployeeScopeService } from '../platform/employee-scope.service';
 import { PrismaService } from '../prisma.service';
 import { CreateEmployeeDto, CreateOrgUnitDto, CreatePositionDto, UpdatePositionDto } from './people.dto';
-import { effectiveAt, fteUnits, PositionLedgerService } from '../platform/position-ledger.service';
+import { effectiveAt, fteUnits, PositionLedgerService, PositionSnapshot } from '../platform/position-ledger.service';
 import { PositionDefinitionService } from './position-definition.service';
 import { employeeWorkProfile } from '../platform/employee-work-profile';
 import { employeeFieldAccess, employeeFieldValue, employeePrivateFields } from '../platform/employee-field-policy';
@@ -48,6 +47,13 @@ export class PeopleService {
     if (!primary) return null;
     try { return await this.ledger.snapshot(tx, tenantId, primary.positionId, at); }
     catch (error) { if (error instanceof NotFoundException) return null; throw error; }
+  }
+
+  /** Batched employeePosition(): effective primary position per employee id; employees without covered history are omitted. */
+  private async employeePositions(tx: Prisma.TransactionClient, tenantId: string, employeeIds: string[], at: Date): Promise<Map<string, PositionSnapshot>> {
+    const primaries = await tx.employmentAssignment.findMany({ where: { tenantId, employeeId: { in: employeeIds }, kind: 'PRIMARY', cancelledAt: null, ...effectiveAt(at) }, select: { employeeId: true, positionId: true } });
+    const positions = await this.ledger.snapshotMany(tx, tenantId, primaries.map(primary => primary.positionId), at);
+    return new Map(primaries.flatMap(({ employeeId, positionId }) => { const position = positions.get(positionId); return position ? [[employeeId, position] as const] : []; }));
   }
 
   async listOrgUnits(actor: ActorContext, parentId?: string, at = new Date()) {
@@ -101,7 +107,9 @@ export class PeopleService {
         visiblePositions=new Set(versions.filter(p=>allowed.has(p.orgUnitId)).map(p=>p.positionId));
       }
       const positions = await tx.position.findMany({ where: { tenantId:actor.tenantId, ...(visiblePositions?{id:{in:[...visiblePositions]}}:{}), versions: { some: effectiveAt(at) } }, orderBy: { code: 'asc' } });
-      const snapshots = await Promise.all(positions.filter(p=>!visiblePositions||visiblePositions.has(p.id)).map(position => this.ledger.snapshot(tx, actor.tenantId, position.id, at)));
+      const visible = positions.filter(p => !visiblePositions || visiblePositions.has(p.id));
+      const batch = await this.ledger.snapshotMany(tx, actor.tenantId, visible.map(p => p.id), at);
+      const snapshots = await Promise.all(visible.map(async p => batch.get(p.id) ?? await this.ledger.snapshot(tx, actor.tenantId, p.id, at)));
       return snapshots.filter(position => !orgUnitId || position.orgUnitId === orgUnitId);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
@@ -166,10 +174,11 @@ export class PeopleService {
         tx.employee.findMany({ where, select: { id: true, employeeNo: true, fullName: true, orgUnitId: true, positionId: true, status: true, hireDate: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
         tx.employee.count({ where }),
       ]);
-      const rows = await Promise.all(items.map(async employee => {
-        const position = await this.employeePosition(tx, actor.tenantId, employee, at);
+      const positions = await this.employeePositions(tx, actor.tenantId, items.map(employee => employee.id), at);
+      const rows = items.map(employee => {
+        const position = positions.get(employee.id) ?? null;
         return { ...employee, positionId: position?.id ?? null, orgUnitId: position?.orgUnitId ?? null, orgUnit: position?.orgUnit ?? null, position, positionHistoryAvailable: !!position };
-      }));
+      });
       return { items: rows, page: query.page, pageSize: query.pageSize, total };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
@@ -306,10 +315,11 @@ export class PeopleService {
         tx.employee.findMany({ where, select: { id: true, fullName: true, positionId: true }, orderBy: { fullName: 'asc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
         tx.employee.count({ where }),
       ]);
-      const cards = await Promise.all(items.map(async item => {
-        const position = await this.employeePosition(tx, actor.tenantId, item, at);
+      const positions = await this.employeePositions(tx, actor.tenantId, items.map(item => item.id), at);
+      const cards = items.map(item => {
+        const position = positions.get(item.id) ?? null;
         return { id: item.id, fullName: item.fullName, orgUnitId: position?.orgUnitId ?? null, organizationName: position?.orgUnit.name ?? null, positionTitle: position?.title ?? null, positionHistoryAvailable: !!position };
-      }));
+      });
       return { items: cards, total, page: query.page, pageSize: query.pageSize };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }

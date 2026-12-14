@@ -212,7 +212,7 @@ export class OrganizationTemporalService {
     if(['ORG_IDENTITY','COST_ALLOCATION'].includes(kind)) throw new ForbiddenException('Identity and cost governance require a tenant-wide grant for this action');
     if(kind==='ORG'&&['legalEntityId','operatingUnitId'].some(key=>p[key]!==undefined)) {
       const current=await tx.orgUnitVersion.findFirst({where:{tenantId:actor.tenantId,orgUnitId:id,recordedTo:null,...(p.correctVersionId?{id:String(p.correctVersionId)}:{})},orderBy:{validFrom:'desc'}});
-      if(['legalEntityId','operatingUnitId'].some(key=>p[key]!==undefined&&p[key]!== (current?.[key]??null))) throw new ForbiddenException('Identity reassignment requires a tenant-wide grant for this action');
+      if((['legalEntityId','operatingUnitId'] as const).some(key=>p[key]!==undefined&&p[key]!== (current?.[key]??null))) throw new ForbiddenException('Identity reassignment requires a tenant-wide grant for this action');
     }
     // Historical corrections and global cost-center reassignment require tenant governance.
     if(p.correctVersionId||p.costCenterId!==undefined) throw new ForbiddenException('Historical corrections and cost-center changes require tenant-wide permission');

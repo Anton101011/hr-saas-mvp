@@ -86,7 +86,7 @@ export class TalentService {
   }
   async updatePlan(actor: ActorContext, id: string, input: UpdateDevelopmentPlanInput) {
     return this.prisma.$transaction(async tx => {
-      const plan = await this.planForActor(tx, actor, id);
+      await this.planForActor(tx, actor, id);
       const current = await tx.developmentPlan.findFirst({ where: { tenantId: actor.tenantId, id }, select: { version: true, status: true } });
       if (!current || current.version !== input.expectedVersion || current.status !== 'ACTIVE') throw new ConflictException('Development plan changed or is no longer active');
       const changed = await tx.developmentPlan.updateMany({ where: { tenantId: actor.tenantId, id, version: input.expectedVersion, status: 'ACTIVE' }, data: { status: input.status, version: { increment: 1 } } });

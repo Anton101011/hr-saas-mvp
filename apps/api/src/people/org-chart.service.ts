@@ -4,7 +4,7 @@ import { isISO8601, isUUID } from 'class-validator';
 import { ActorContext } from '../auth/auth.types';
 import { PrismaService } from '../prisma.service';
 import { effectiveAt } from '../platform/effective-period';
-import { OrgChartCapacityMode } from '../platform/org-chart-policy';
+import { OrgChartCapacityMode, PositionStaff } from '../platform/org-chart-policy';
 import { projectScopedOrgChart, requireOrganizationPermission } from '../platform/organization-access.service';
 
 export type OrgChartQuery={rootId?:string;asOf?:string;capacityMode?:string;maxDepartmentDepth?:string|number};
@@ -26,21 +26,30 @@ export class OrgChartService {
       const historyStartsAt=baseline._min.validFrom?.toISOString()??null;
       const envelope={asOf:at.toISOString(),historyStartsAt,capacityMode:capacityMode as OrgChartCapacityMode,scopeRootId:query.rootId??null};
       if(baseline._min.validFrom&&at<baseline._min.validFrom) return {...envelope,nodes:[],positions:[],warnings:['组织历史基线之前的数据不可用'],summary:{approvedHc:null,onPostCount:null,occupiedHc:null,reservedHc:null,pendingHc:null,overHc:null,budgetOverHc:null}};
-      const [orgs,positions,positionCapacities,orgCapacities,assignments,statuses,reservations,events]=await Promise.all([
+      const [orgs,positions,positionCapacities,orgCapacities,staffing,reservations,events]=await Promise.all([
         tx.orgUnitVersion.findMany({where:{tenantId,active:true,recordedTo:null,...effectiveAt(at)},select:{orgUnitId:true,parentOrgUnitId:true,name:true,type:true,costCenterId:true,costCenter:{select:{code:true,name:true}},orgUnit:{select:{code:true}}}}),
         // Grade membership is effective-dated; Grade labels/rank come from the current tenant dictionary.
         tx.positionVersion.findMany({where:{tenantId,active:true,...effectiveAt(at)},select:{positionId:true,orgUnitId:true,title:true,gradeId:true,grade:{select:{code:true,name:true,rank:true}},position:{select:{code:true}}}}),
         tx.positionCapacity.findMany({where:{tenantId,...effectiveAt(at)},select:{positionId:true,approvedHc:true}}),
         tx.orgCapacity.findMany({where:{tenantId,scope:'SUBTREE',...effectiveAt(at)},select:{orgUnitId:true,scope:true,approvedHc:true}}),
-        tx.employmentAssignment.findMany({where:{tenantId,cancelledAt:null,...effectiveAt(at)},select:{employeeId:true,positionId:true,kind:true,hcUnits:true}}),
-        tx.employeeStatusPeriod.findMany({where:{tenantId,...effectiveAt(at)},select:{employeeId:true,status:true}}),
+        this.staffing(tx,tenantId,at),
         tx.positionReservation.findMany({where:{tenantId,AND:[effectiveAt(at),{OR:[{endedAt:null},{endedAt:{gt:at}}]}]},select:{positionId:true,reservedHc:true}}),
         tx.organizationEvent.findMany({where:{tenantId,type:{in:['HC_REQUEST_STATE','OFFER_STATE']},effectiveAt:{lte:at}},orderBy:[{effectiveAt:'asc'},{createdAt:'asc'}],select:{type:true,resourceId:true,payload:true}}),
       ]);
       if(query.rootId&&!orgs.some(o=>o.orgUnitId===query.rootId)) throw new NotFoundException('Organization root is not effective at this date');
       try {
-        return {...envelope,...projectScopedOrgChart(actor,{orgs:orgs.map(o=>({id:o.orgUnitId,parentId:o.parentOrgUnitId,name:o.name,code:o.orgUnit.code,orgType:o.type,costCenterId:o.costCenterId,costCenterCode:o.costCenter?.code??null,costCenterName:o.costCenter?.name??null})),positions:positions.map(p=>({...p,code:p.position.code})),positionCapacities,orgCapacities,assignments,statuses,reservations,events},{rootId:query.rootId,capacityMode:capacityMode as OrgChartCapacityMode,maxDepartmentDepth,asOf:at})};
+        return {...envelope,...projectScopedOrgChart(actor,{orgs:orgs.map(o=>({id:o.orgUnitId,parentId:o.parentOrgUnitId,name:o.name,code:o.orgUnit.code,orgType:o.type,costCenterId:o.costCenterId,costCenterCode:o.costCenter?.code??null,costCenterName:o.costCenter?.name??null})),positions:positions.map(p=>({...p,code:p.position.code})),positionCapacities,orgCapacities,staffing,reservations,events},{rootId:query.rootId,capacityMode:capacityMode as OrgChartCapacityMode,maxDepartmentDepth,asOf:at})};
       }catch(error){if(error instanceof ForbiddenException) throw error;throw new ConflictException((error as Error).message);}
     },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+  }
+  private staffing(tx:Prisma.TransactionClient,tenantId:string,at:Date):Promise<PositionStaff[]> {
+    return tx.$queryRaw<PositionStaff[]>`
+      SELECT a."positionId", SUM(a."hcUnits")::int AS "occupiedHc",
+        COALESCE(array_agg(DISTINCT a."employeeId"::text) FILTER (WHERE a.kind = 'PRIMARY' AND s.status IN ('ACTIVE', 'PENDING_EXIT')), '{}') AS "onPost"
+      FROM "EmploymentAssignment" a JOIN "EmployeeStatusPeriod" s ON s."tenantId" = a."tenantId" AND s."employeeId" = a."employeeId"
+        AND s."validFrom" <= ${at}::timestamptz AND (s."validTo" IS NULL OR s."validTo" > ${at}::timestamptz)
+      WHERE a."tenantId" = ${tenantId}::uuid AND a."cancelledAt" IS NULL AND a."validFrom" <= ${at}::timestamptz AND (a."validTo" IS NULL OR a."validTo" > ${at}::timestamptz)
+        AND s.status IN ('ACTIVE', 'SUSPENDED', 'PENDING_EXIT')
+      GROUP BY a."positionId"`;
   }
 }

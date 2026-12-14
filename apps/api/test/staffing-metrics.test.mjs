@@ -16,6 +16,13 @@ function fixture({ capacity = { approvedHc: 1, approvedFte: 1 }, pending = false
  const assignments = [{ ...period, employeeId: 'a', positionId: 'p', kind: 'PRIMARY', hcUnits: 1, workloadFte: 0.5 }, { ...period, employeeId: 'b', positionId: 'p', kind: 'SECONDARY', hcUnits: 0, workloadFte: 0.5 }, { ...period, employeeId: 'incoming', positionId: 'p', kind: 'PRIMARY', hcUnits: 1, workloadFte: 1 }];
  const tables = { orgUnitVersion: orgs, positionVersion: versions, positionCapacity: [{ ...period, positionId: 'p', ...capacity }, { ...period, positionId: 'zero', approvedHc: 0, approvedFte: 0 }], employmentAssignment: assignments, employeeStatusPeriod: [{ ...period, employeeId: 'a', status: 'SUSPENDED' }, { ...period, employeeId: 'b', status: 'ACTIVE' }, { ...period, employeeId: 'incoming', status: 'PRE_ONBOARDING' }], positionReservation: pending ? [{ positionId: 'p', reservedHc: 1, reservedFte: 1 }] : [], orgLeadershipBinding: [], costCenter: [], organizationEvent: pending ? [{ type: 'HC_REQUEST_STATE', resourceId: 'r', payload: { status: 'PENDING', positionId: 'p', requestedCount: 1, neededBy: '2026-12-01' } }] : [], positionJDAssignment: [], positionReportingRelation: [], organizationMigrationIssue: [], orgCapacity: [{ ...period, id: 'oc', orgUnitId: 'o', scope: 'DIRECT', approvedHc: 1, approvedFte: 1 }] };
  const tx = Object.fromEntries(Object.entries(tables).map(([key, rows]) => [key, { findMany: async () => rows }]));
+ // Stands in for the SQL aggregate: counted statuses only, grouped by position.
+ tx.$queryRaw = async () => {
+  const status = new Map(tables.employeeStatusPeriod.map(s => [s.employeeId, s.status]));
+  const rows = assignments.filter(a => ['ACTIVE', 'SUSPENDED', 'PENDING_EXIT'].includes(status.get(a.employeeId)));
+  const count = (kind, state) => rows.filter(a => (!kind || a.kind === kind) && (!state || status.get(a.employeeId) === state)).length;
+  return [{ positionId: 'p', actualCount: count(), occupancyHc: rows.reduce((n, a) => n + a.hcUnits, 0), occupancyFte: rows.reduce((n, a) => n + a.workloadFte, 0), primaryCount: count('PRIMARY'), secondaryCount: count('SECONDARY'), activeCount: count('PRIMARY', 'ACTIVE'), suspendedCount: count('PRIMARY', 'SUSPENDED'), pendingExitCount: count('PRIMARY', 'PENDING_EXIT') }];
+ };
  tx.orgUnitVersion.aggregate = async () => ({ _min: { validFrom: period.validFrom } });
  return tx;
 }
@@ -56,7 +63,7 @@ test('chart and snapshot use the same HC and budget measures at one business ins
   orgs: [{ id: 'o', parentId: null, name: 'Org', code: 'O', orgType: 'DEPARTMENT' }],
   positions: (await tx.positionVersion.findMany()).map(v => ({ ...v, code: v.position.code, title: v.positionId })),
   positionCapacities: await tx.positionCapacity.findMany(), orgCapacities: await tx.orgCapacity.findMany(),
-  assignments: await tx.employmentAssignment.findMany(), statuses: await tx.employeeStatusPeriod.findMany(),
+  staffing: (await tx.$queryRaw()).map(row => ({ positionId: row.positionId, onPost: [], occupiedHc: row.occupancyHc })),
   reservations: await tx.positionReservation.findMany(), events: await tx.organizationEvent.findMany(),
  }, { capacityMode: 'POSITION_ROLLUP', asOf: at });
  for (const position of snapshot.positions) {
