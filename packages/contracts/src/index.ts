@@ -229,3 +229,17 @@ export type MyTimeBank = TimeBankStatement & { linked: boolean };
 /** CCT pay premiums in percent, in force at the period end. */
 export type PayPremiums = { overtime: number; overtimeTier2: number; overtimeTier2AfterMinutes: number; restDay: number; night: number };
 export type PeriodPayableSplit = { ruleSetCode: string; premiums: PayPremiums; timeBankMode: TimeBankMode; payOvertimeMinutes: number; payOvertimeTier2Minutes: number; payRestDayMinutes: number; bankedMinutes: number; bankDebitedMinutes: number; bankPayoutMinutes: number; unpaidShortfallMinutes: number; bankBalanceMinutes: number; unauthorizedOvertimeDays: number };
+
+// ---------- Brazil payroll (CLT) ----------
+export type SalaryType = 'MONTHLY' | 'HOURLY';
+export type EmployeeCompensation = { id: UUID; effectiveFrom: string; salaryType: SalaryType; amount: string; currency: string; monthlyHours: number; reason: string | null; salaryChangeId: UUID | null; createdAt: string };
+export type EmployeePayrollProfile = { irrfDependents: number; salarioFamiliaChildren: number; transportVoucher: boolean; transportVoucherCost: string | null; alimonyPercent: number; version: number };
+export type PayrollEmployeeRow = { id: UUID; employeeNo: string; fullName: string; hireDate: string | null; salary: EmployeeCompensation | null; profile: EmployeePayrollProfile | null };
+export type PayrollRunStatus = 'DRAFT' | 'CALCULATED' | 'APPROVED' | 'CANCELLED';
+export type PayrollRunTotals = { employees: number; withWarnings: number; gross: string; deductions: string; net: string; inss: string; irrf: string; fgts: string; missingSalary: number; missingSalarySample: string[]; attendanceStatus: string | null; calendar: { businessDays: number; restDays: number }; durationMs: number };
+export type PayrollRun = { id: UUID; period: string; attendancePeriodId: UUID | null; status: PayrollRunStatus; version: number; tablesEffectiveFrom: string | null; tablesSource: 'TENANT' | 'DEFAULT' | null; totals: PayrollRunTotals | null; batchId: UUID | null; calculatedAt: string | null; approvedAt: string | null; createdAt: string };
+export type PayrollLine = { code: string; kind: 'EARNING' | 'DEDUCTION' | 'INFO'; reference: string | null; amount: string };
+export type PayrollRunItem = { id: UUID; employeeId: UUID; employeeNo: string; fullName: string; gross: string; deductions: string; net: string; inss: string; irrf: string; fgts: string; lines: PayrollLine[]; inputs: Record<string, unknown>; warnings: string[] };
+export type PayrollRunDetail = { run: PayrollRun; items: PayrollRunItem[]; page: number; pageSize: number; total: number };
+export type PayrollTaxTables = { current: { effectiveFrom: string; source: 'TENANT' | 'DEFAULT' } | null; defaults: { effectiveFrom: string; source: string; tables: Record<string, unknown> }[]; overrides: { id: UUID; effectiveFrom: string; tables: Record<string, unknown>; legalReview: string; note: string | null; version: number }[] };
+export type CompensationImportResult = { valid: boolean; dryRun: boolean; rows: number; saved: number; errors: { row: number; employeeNo: string; error: string }[] };

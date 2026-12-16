@@ -12,7 +12,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const databaseCode = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
     const conflict = ['P2002', 'P2003', 'P2004', 'P2034'].includes(databaseCode);
     const invalidValue = databaseCode === 'P2023';
-    const status = error instanceof HttpException ? error.getStatus() : conflict ? HttpStatus.CONFLICT : invalidValue ? HttpStatus.UNPROCESSABLE_ENTITY : HttpStatus.INTERNAL_SERVER_ERROR;
+    // body-parser rejects oversized or malformed bodies before Nest sees them; those are client errors, not 500s.
+    const bodyError = !(error instanceof HttpException) && error && typeof error === 'object' && 'type' in error && typeof error.type === 'string' && error.type.startsWith('entity.') && 'status' in error && typeof error.status === 'number' && error.status >= 400 && error.status < 500 ? error as { type: string; status: number } : null;
+    const status = error instanceof HttpException ? error.getStatus() : bodyError ? bodyError.status : conflict ? HttpStatus.CONFLICT : invalidValue ? HttpStatus.UNPROCESSABLE_ENTITY : HttpStatus.INTERNAL_SERVER_ERROR;
     const code = status === HttpStatus.BAD_REQUEST || status === HttpStatus.UNPROCESSABLE_ENTITY ? 'VALIDATION_ERROR'
       : status === HttpStatus.UNAUTHORIZED ? 'UNAUTHENTICATED'
         : status === HttpStatus.FORBIDDEN ? 'FORBIDDEN'
@@ -26,7 +28,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
         ? responseBody
         : responseBody && typeof responseBody === 'object' && 'message' in responseBody
           ? (responseBody as { message: string | string[] }).message
-          : conflict ? 'Data changed concurrently or conflicts with an existing record; refresh and retry' : invalidValue ? 'Invalid identifier or value' : 'Request failed';
+          : bodyError ? (bodyError.type === 'entity.too.large' ? 'Request body too large' : 'Malformed request body') : conflict ? 'Data changed concurrently or conflicts with an existing record; refresh and retry' : invalidValue ? 'Invalid identifier or value' : 'Request failed';
 
     response.status(status).json({
       statusCode: status,

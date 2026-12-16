@@ -11,5 +11,5 @@ import { TimeAejService } from './time-aej.service';
 import { TimeKioskController } from './time-kiosk.controller';
 import { TimeKioskService } from './time-kiosk.service';
 
-@Module({ imports: [WorkflowsModule], controllers: [AttendanceController, TimeClockController, TimeBankController, TimeKioskController], providers: [AttendanceService, LeaveConfigurationService, TimeClockService, TimeBankService, TimeAejService, TimeKioskService] })
+@Module({ imports: [WorkflowsModule], controllers: [AttendanceController, TimeClockController, TimeBankController, TimeKioskController], providers: [AttendanceService, LeaveConfigurationService, TimeClockService, TimeBankService, TimeAejService, TimeKioskService], exports: [TimeClockService] })
 export class AttendanceModule {}

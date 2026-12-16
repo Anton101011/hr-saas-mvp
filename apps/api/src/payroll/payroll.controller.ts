@@ -16,7 +16,7 @@ export class PayrollController {
   @Get() @AuthenticatedOnly()
   list(@CurrentActor() actor: ActorContext, @Query() query: PayrollBatchQuery) { return this.payroll.list(actor, query); }
   @Get(':id') @AuthenticatedOnly()
-  detail(@CurrentActor() actor: ActorContext, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string) { return this.payroll.detail(actor, id); }
+  detail(@CurrentActor() actor: ActorContext, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Query() query: PayrollPageQuery) { return this.payroll.detail(actor, id, query); }
   @Post(':id/publish') @HttpCode(200) @RequirePermissions('payroll.publish')
   publish(@CurrentActor() actor: ActorContext, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Body() input: PayrollPublishInput) { return this.payroll.publish(actor, id, input); }
 }

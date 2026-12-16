@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import path from 'node:path';
+const build=process.env.HR_API_BUILD||path.resolve(import.meta.dirname,'../dist');
+const require=createRequire(path.join(build,'payroll-br-tests.js'));
+const P=require(path.join(build,'payroll/br/payroll-br.js'));
+const T=P.BR_DEFAULT_TABLES[0].tables;
+const base=(over={})=>({period:{start:'2026-03-01',end:'2026-03-31'},salary:{type:'MONTHLY',amount:300000,monthlyHours:220},hireDate:'2020-01-10',calendar:{businessDays:25,restDays:6},attendance:null,premiums:{overtime:50,overtimeTier2:100,restDay:100,night:20},profile:{irrfDependents:0,salarioFamiliaChildren:0,transportVoucher:false,transportVoucherCost:null,alimonyPercent:0},tables:T,...over});
+const zero={workedMinutes:0,overtimeMinutes:0,restDayWorkMinutes:0,nightReducedMinutes:0,payOvertimeMinutes:0,payOvertimeTier2Minutes:0,payRestDayMinutes:0,unpaidShortfallMinutes:0,dsrLossWeeks:0};
+const line=(r,code)=>r.lines.find(l=>l.code===code)?.amount;
+
+test('INSS 2026 is progressive by slice and stops at the R$ 8.475,55 ceiling', () => {
+  assert.equal(P.inssContribution(162100,T.inss),12158);
+  assert.equal(P.inssContribution(300000,T.inss),24860);
+  assert.equal(P.inssContribution(600000,T.inss),64151);
+  assert.equal(P.inssContribution(847555,T.inss),98809,'published maximum R$ 988,09');
+  assert.equal(P.inssContribution(2000000,T.inss),98809);
+});
+
+test('IRRF 2026: simplified vs legal deduction, table tax, Lei 15.270 reduction on gross taxable income', () => {
+  const low=P.irrfTax({grossTaxable:300000,inss:24860,dependents:0},T);
+  assert.equal(low.deduction,'SIMPLIFIED'); assert.equal(low.tax,0);
+  const five=P.irrfTax({grossTaxable:500000,inss:51830,dependents:0},T);
+  assert.ok(five.tableTax>0); assert.equal(five.tax,0,'fully exempt up to R$ 5.000');
+  const six=P.irrfTax({grossTaxable:600000,inss:64151,dependents:0},T);
+  assert.equal(six.deduction,'LEGAL'); assert.equal(six.base,535849); assert.equal(six.tableTax,56485); assert.equal(six.reduction,17975); assert.equal(six.tax,38510);
+  const deps=P.irrfTax({grossTaxable:600000,inss:64151,dependents:2},T);
+  assert.equal(deps.base,497931); assert.equal(deps.tax,46058-17975);
+  const high=P.irrfTax({grossTaxable:1000000,inss:98809,dependents:0},T);
+  assert.equal(high.reduction,0,'no reduction above R$ 7.350');
+});
+
+test('monthly salary without variable pay: INSS, no IRRF, FGTS informative', () => {
+  const r=P.calculateBrPayslip(base({attendance:zero}));
+  assert.equal(line(r,'SALARIO'),300000); assert.equal(r.inss,24860); assert.equal(r.irrf,0); assert.equal(r.fgts,24000);
+  assert.equal(r.gross,300000); assert.equal(r.net,275140);
+  assert.equal(r.lines.find(l=>l.code==='FGTS').kind,'INFO','FGTS is not deducted from the employee');
+});
+
+test('overtime at the CCT premium plus its DSR reflection, all in the INSS/IRRF/FGTS base', () => {
+  const r=P.calculateBrPayslip(base({salary:{type:'MONTHLY',amount:400000,monthlyHours:220},calendar:{businessDays:25,restDays:5},attendance:{...zero,payOvertimeMinutes:600,overtimeMinutes:600}}));
+  assert.equal(line(r,'HORA_EXTRA'),27273); assert.equal(line(r,'DSR_VARIAVEIS'),5455);
+  assert.equal(r.gross,432728); assert.equal(r.inss,40787); assert.equal(r.irrf,0); assert.equal(r.fgts,34618); assert.equal(r.net,391941);
+});
+
+test('tier-2 overtime, rest-day work and night premium each use their own premium', () => {
+  const r=P.calculateBrPayslip(base({salary:{type:'MONTHLY',amount:220000,monthlyHours:220},attendance:{...zero,payOvertimeMinutes:180,payOvertimeTier2Minutes:60,payRestDayMinutes:120,nightReducedMinutes:300}}));
+  assert.equal(line(r,'HORA_EXTRA'),3000,'2h x R$10 x 1.5');
+  assert.equal(line(r,'HORA_EXTRA_FAIXA2'),2000,'1h x R$10 x 2');
+  assert.equal(line(r,'HORA_EXTRA_DSR_FERIADO'),4000,'2h x R$10 x 2');
+  assert.equal(line(r,'ADICIONAL_NOTURNO'),1000,'5h x R$10 x 20%');
+  assert.equal(line(r,'DSR_VARIAVEIS'),Math.round(10000*6/25));
+});
+
+test('absences and lost DSR reduce pay and the contribution base', () => {
+  const r=P.calculateBrPayslip(base({attendance:{...zero,unpaidShortfallMinutes:480,dsrLossWeeks:1}}));
+  assert.equal(line(r,'FALTAS_ATRASOS'),10909); assert.equal(line(r,'DSR_PERDIDO'),10000);
+  assert.equal(r.inssBase,279091); assert.equal(r.inss,22687);
+});
+
+test('admission in the month prorates by commercial days; missing attendance is flagged', () => {
+  const r=P.calculateBrPayslip(base({hireDate:'2026-03-16'}));
+  assert.equal(line(r,'SALARIO'),150000); assert.equal(r.lines[0].reference,'15d');
+  assert.deepEqual(r.warnings.sort(),['NO_ATTENDANCE','PRORATED_ADMISSION']);
+  const feb=P.calculateBrPayslip(base({period:{start:'2026-02-01',end:'2026-02-28'},hireDate:'2026-02-15'}));
+  assert.equal(feb.lines[0].reference,'16d');
+});
+
+test('transport voucher share is 6% of base salary capped at its cost; salário-família below the income limit', () => {
+  assert.equal(line(P.calculateBrPayslip(base({profile:{...base().profile,transportVoucher:true}})),'VALE_TRANSPORTE'),18000);
+  assert.equal(line(P.calculateBrPayslip(base({profile:{...base().profile,transportVoucher:true,transportVoucherCost:12000}})),'VALE_TRANSPORTE'),12000);
+  const fam=P.calculateBrPayslip(base({salary:{type:'MONTHLY',amount:180000,monthlyHours:220},profile:{...base().profile,salarioFamiliaChildren:2}}));
+  assert.equal(line(fam,'SALARIO_FAMILIA'),13508);
+  assert.equal(fam.inssBase,180000,'salário-família is not remuneration');
+  assert.equal(line(P.calculateBrPayslip(base({profile:{...base().profile,salarioFamiliaChildren:2}})),'SALARIO_FAMILIA'),undefined);
+});
+
+test('hourly workers are paid ordinary hours plus DSR; minimum wage is checked for monthly salaries', () => {
+  const r=P.calculateBrPayslip(base({salary:{type:'HOURLY',amount:1000,monthlyHours:220},attendance:{...zero,workedMinutes:10200,overtimeMinutes:600}}));
+  assert.equal(line(r,'SALARIO'),160000); assert.equal(line(r,'DSR_HORISTA'),Math.round(160000*6/25));
+  assert.ok(P.calculateBrPayslip(base({salary:{type:'MONTHLY',amount:150000,monthlyHours:220}})).warnings.includes('BELOW_MINIMUM_WAGE'));
+});
+
+test('tables: validation rejects broken overrides; tenant override wins from its date', () => {
+  assert.throws(()=>P.normalizeTables({...T,inss:[{upTo:300000,rate:9},{upTo:200000,rate:12}]}),/inss\[1\]/);
+  assert.throws(()=>P.normalizeTables({...T,irrf:[{upTo:242880,rate:0,deduct:0},{upTo:300000,rate:7.5,deduct:1}]}),/irrf\[1\]/,'last IRRF bracket must be open-ended');
+  assert.throws(()=>P.normalizeTables({...T,transportVoucherPercent:8}),/transportVoucherPercent/);
+  assert.equal(P.tablesFor('2025-12-31',[]),null);
+  assert.equal(P.tablesFor('2026-06-30',[]).source,'DEFAULT');
+  const custom={...T,fgtsPercent:2};
+  assert.equal(P.tablesFor('2026-06-30',[{effectiveFrom:'2026-06-01',tables:custom}]).tables.fgtsPercent,2);
+  assert.equal(P.tablesFor('2026-05-31',[{effectiveFrom:'2026-06-01',tables:custom}]).source,'DEFAULT');
+  assert.deepEqual(P.monthCalendar('2026-03-01','2026-03-31',new Set()),{businessDays:26,restDays:5});
+  assert.deepEqual(P.monthCalendar('2026-04-01','2026-04-30',new Set(['2026-04-03','2026-04-21'])),{businessDays:24,restDays:6});
+});
+
+test('an approved salary change becomes the salary from its effective date, keeping the pay type', async () => {
+  const S=require(path.join(build,'payroll/br/salary-apply.js'));
+  const writes=[];
+  const effectiveOn=new Date('2026-12-01T00:00:00Z');
+  const tx={
+    salaryChange:{findFirst:async q=>{assert.deepEqual(q.where,{tenantId:'t',id:'sc'});return{id:'sc',employeeId:'e',newAmount:'4200.00',currency:'BRL',effectiveOn};}},
+    employeeCompensation:{findFirst:async()=>({salaryType:'HOURLY',monthlyHours:180}),upsert:async q=>{writes.push(q);return q.create;}},
+  };
+  await S.applyApprovedSalaryChange(tx,'t','approver','sc');
+  assert.equal(writes.length,1);
+  const w=writes[0];
+  assert.deepEqual(w.where,{tenantId_employeeId_effectiveFrom:{tenantId:'t',employeeId:'e',effectiveFrom:effectiveOn}});
+  assert.equal(w.create.amount,'4200.00'); assert.equal(w.create.salaryType,'HOURLY'); assert.equal(w.create.monthlyHours,180);
+  assert.equal(w.create.salaryChangeId,'sc'); assert.equal(w.create.createdByUserId,'approver');
+  assert.equal(w.update.amount,'4200.00');
+  const none=[];
+  await S.applyApprovedSalaryChange({salaryChange:{findFirst:async()=>null},employeeCompensation:{upsert:async q=>none.push(q)}},'t','a','x');
+  assert.equal(none.length,0,'unknown change is ignored');
+});

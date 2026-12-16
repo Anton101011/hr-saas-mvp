@@ -178,6 +178,16 @@ enum PayrollBatchStatus {
   PUBLISHED
   CANCELLED
 }
+enum PayrollRunStatus {
+  DRAFT
+  CALCULATED
+  APPROVED
+  CANCELLED
+}
+enum SalaryType {
+  MONTHLY
+  HOURLY
+}
 enum SalaryChangeStatus {
   PENDING
   APPROVED
@@ -332,6 +342,11 @@ model Tenant {
   publicHolidays PublicHoliday[]
   attendanceRuleSets AttendanceRuleSet[]
   timeKiosks TimeKiosk[]
+  employeeCompensations EmployeeCompensation[]
+  employeePayrollProfiles EmployeePayrollProfile[]
+  payrollTaxTables PayrollTaxTable[]
+  payrollRuns PayrollRun[]
+  payrollRunItems PayrollRunItem[]
   overtimeDecisions OvertimeDecision[]
   timeBankEntries TimeBankEntry[]
   costAllocationProfiles EmployeeCostAllocationProfile[]
@@ -630,6 +645,9 @@ model Position {
 
 model Employee {
   timeProfile EmployeeTimeProfile?
+  compensations EmployeeCompensation[]
+  payrollProfile EmployeePayrollProfile?
+  payrollRunItems PayrollRunItem[]
   rosterDays RosterDay[]
   timeMarks TimeMark[]
   attendanceDays AttendanceDay[]
@@ -2712,6 +2730,7 @@ model PayrollBatch {
   tenant           Tenant @relation(fields: [tenantId], references: [id])
   uploadedBy       User @relation("PayrollUploader", fields: [tenantId, uploadedByUserId], references: [tenantId, id])
   payslips         Payslip[]
+  runs             PayrollRun[]
 
   @@unique([tenantId, period, currency])
   @@unique([tenantId, id])
@@ -3542,4 +3561,112 @@ model EmployeeCostAllocationLine {
   @@index([tenantId, costCenterId])
   @@unique([tenantId, id])
   @@unique([tenantId, allocationId, costCenterId])
+}
+
+/// Effective-dated contractual salary (Brazil CLT payroll). Approved salary changes add a row.
+model EmployeeCompensation {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  effectiveFrom DateTime @db.Date
+  salaryType SalaryType @default(MONTHLY)
+  amount Decimal @db.Decimal(14, 2)
+  currency String @default("BRL") @db.VarChar(3)
+  monthlyHours Int @default(220)
+  reason String?
+  salaryChangeId String? @db.Uuid
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, employeeId, effectiveFrom])
+  @@index([tenantId, effectiveFrom])
+}
+
+/// Payroll inputs that are not salary: IRRF dependents, salário-família children, transport voucher, alimony.
+model EmployeePayrollProfile {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  irrfDependents Int @default(0)
+  salarioFamiliaChildren Int @default(0)
+  transportVoucher Boolean @default(false)
+  transportVoucherCost Decimal? @db.Decimal(14, 2)
+  alimonyPercent Decimal @default(0) @db.Decimal(5, 2)
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, employeeId])
+}
+
+/// Tenant override of the statutory tables (INSS, IRRF, FGTS, salário-família); built-in defaults apply otherwise.
+model PayrollTaxTable {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  country String @default("BR") @db.VarChar(2)
+  effectiveFrom DateTime @db.Date
+  tables Json
+  legalReview String @default("PENDING_COUNSEL")
+  note String?
+  version Int @default(1)
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, country, effectiveFrom])
+}
+
+/// One monthly calculation: DRAFT → CALCULATED (recalculable) → APPROVED (creates the payslip batch) or CANCELLED.
+model PayrollRun {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  period String
+  attendancePeriodId String? @db.Uuid
+  status PayrollRunStatus @default(DRAFT)
+  version Int @default(1)
+  tablesEffectiveFrom DateTime? @db.Date
+  tablesSource String?
+  totals Json?
+  batchId String? @db.Uuid
+  createdByUserId String @db.Uuid
+  calculatedAt DateTime?
+  approvedAt DateTime?
+  approvedByUserId String? @db.Uuid
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  batch PayrollBatch? @relation(fields: [tenantId, batchId], references: [tenantId, id])
+  items PayrollRunItem[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, period])
+}
+
+model PayrollRunItem {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  runId String @db.Uuid
+  employeeId String @db.Uuid
+  employeeNo String
+  fullName String
+  gross Decimal @db.Decimal(14, 2)
+  deductions Decimal @db.Decimal(14, 2)
+  net Decimal @db.Decimal(14, 2)
+  inss Decimal @db.Decimal(14, 2)
+  irrf Decimal @db.Decimal(14, 2)
+  fgts Decimal @db.Decimal(14, 2)
+  lines Json
+  inputs Json
+  warnings String[]
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  run PayrollRun @relation(fields: [tenantId, runId], references: [tenantId, id], onDelete: Cascade)
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([runId, employeeId])
+  @@index([tenantId, runId, employeeNo])
 }

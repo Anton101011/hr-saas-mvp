@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { config } from 'dotenv';
 import { SwaggerModule } from '@nestjs/swagger';
 import { load } from 'js-yaml';
@@ -18,7 +19,9 @@ async function bootstrap() {
     throw new Error('JWT_ACCESS_SECRET must contain at least 32 characters');
   }
   const { AppModule } = await import('./app.module');
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Bulk imports (salaries, branches) send up to a few thousand rows; keep a firm ceiling well above that.
+  app.useBodyParser('json', { limit: '5mb' });
   app.setGlobalPrefix('api');
   app.enableCors({ origin: (process.env.CORS_ORIGINS ?? '').split(',').map((origin) => origin.trim()).filter(Boolean), credentials: true });
   app.useGlobalPipes(new ValidationPipe({
