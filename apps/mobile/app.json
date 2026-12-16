@@ -6,7 +6,21 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "ios": { "bundleIdentifier": "com.northstar.hr", "supportsTablet": true },
-    "plugins": ["expo-router"]
+    "ios": {
+      "bundleIdentifier": "com.northstar.hr",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Sua localização é registrada junto com a marcação de ponto para identificar o local de trabalho. / 打卡时记录位置，用于识别工作地点。"
+      }
+    },
+    "android": {
+      "package": "com.northstar.hr",
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"],
+      "blockedPermissions": ["ACCESS_BACKGROUND_LOCATION"]
+    },
+    "plugins": [
+      "expo-router",
+      ["expo-location", { "locationWhenInUsePermission": "Sua localização é registrada junto com a marcação de ponto para identificar o local de trabalho.", "isAndroidBackgroundLocationEnabled": false, "isIosBackgroundLocationEnabled": false }]
+    ]
   }
 }

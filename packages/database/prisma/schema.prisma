@@ -321,6 +321,18 @@ enum ConfidentialReportStatus {
 }
 
 model Tenant {
+  timeClocks TimeClock[]
+  attendanceSites AttendanceSite[]
+  shiftDefinitions ShiftDefinition[]
+  employeeTimeProfiles EmployeeTimeProfile[]
+  rosterDays RosterDay[]
+  timeMarks TimeMark[]
+  attendancePeriods AttendancePeriod[]
+  attendanceDays AttendanceDay[]
+  publicHolidays PublicHoliday[]
+  attendanceRuleSets AttendanceRuleSet[]
+  overtimeDecisions OvertimeDecision[]
+  timeBankEntries TimeBankEntry[]
   costAllocationProfiles EmployeeCostAllocationProfile[]
   costAllocations EmployeeCostAllocation[]
   costAllocationLines EmployeeCostAllocationLine[]
@@ -616,6 +628,12 @@ model Position {
 }
 
 model Employee {
+  timeProfile EmployeeTimeProfile?
+  rosterDays RosterDay[]
+  timeMarks TimeMark[]
+  attendanceDays AttendanceDay[]
+  overtimeDecisions OvertimeDecision[]
+  timeBankEntries TimeBankEntry[]
   costAllocationProfile EmployeeCostAllocationProfile?
   competencyAssessments CompetencyAssessment[]
   learningCompetencyEvidence LearningCompetencyEvidence[]
@@ -1339,6 +1357,336 @@ model AttendanceCorrection {
   approver       User? @relation("CorrectionApprover", fields: [tenantId, approverUserId], references: [tenantId, id], onDelete: Restrict)
 
   @@index([tenantId, employeeId, workDate])
+}
+
+enum TimeMarkSource {
+  MOBILE
+  WEB
+  KIOSK
+  IMPORT
+  ADJUSTMENT
+}
+enum TimeMarkStatus {
+  VALID
+  DISREGARDED
+}
+enum RosterDayType {
+  WORK
+  REST
+  DSR
+  HOLIDAY
+  COMPENSATION
+}
+enum AttendancePeriodStatus {
+  OPEN
+  REVIEW
+  CLOSED
+  EXPORTED
+}
+enum AttendanceDayStatus {
+  NORMAL
+  IRREGULAR
+  ABSENT
+  MISSING_MARK
+  REST
+  HOLIDAY
+  LEAVE
+  UNSCHEDULED
+}
+
+// REP-P (Portaria MTP 671/2021): one logical clock per employer establishment; NSR is sequential per clock.
+model TimeClock {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  employerDocument String?
+  employerName String?
+  inpiRegistration String?
+  timeZone String
+  lastNsr Int @default(0)
+  lastHash String @default("")
+  active Boolean @default(true)
+  version Int @default(1)
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  marks TimeMark[]
+  profiles EmployeeTimeProfile[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+}
+
+model AttendanceSite {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  orgUnitId String? @db.Uuid
+  latitude Decimal @db.Decimal(9, 6)
+  longitude Decimal @db.Decimal(9, 6)
+  radiusMeters Int @default(150)
+  timeZone String
+  countryCode String @default("BR")
+  stateCode String @default("")
+  cityCode String @default("")
+  active Boolean @default(true)
+  version Int @default(1)
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  profiles EmployeeTimeProfile[]
+  marks TimeMark[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, orgUnitId])
+}
+
+model ShiftDefinition {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  name String
+  startTime String
+  endTime String
+  breakMinutes Int @default(60)
+  active Boolean @default(true)
+  version Int @default(1)
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  rosterDays RosterDay[]
+  profiles EmployeeTimeProfile[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+}
+
+model EmployeeTimeProfile {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  documentNumber String?
+  timeClockId String? @db.Uuid
+  siteId String? @db.Uuid
+  defaultShiftId String? @db.Uuid
+  ruleSetCode String @default("BR-CLT")
+  workPattern String @default("6x1")
+  weeklyContractMinutes Int @default(2640)
+  geofenceMode String @default("WARN")
+  fieldWork Boolean @default(false)
+  allowOffline Boolean @default(true)
+  motorcycleCourier Boolean @default(false)
+  // Banco de horas: NONE | MONTHLY | INDIVIDUAL_6M | COLLECTIVE_12M, plus the signed agreement it rests on.
+  timeBankMode String @default("NONE")
+  timeBankAgreementRef String?
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  timeClock TimeClock? @relation(fields: [tenantId, timeClockId], references: [tenantId, id])
+  site AttendanceSite? @relation(fields: [tenantId, siteId], references: [tenantId, id])
+  defaultShift ShiftDefinition? @relation(fields: [tenantId, defaultShiftId], references: [tenantId, id])
+
+  @@unique([tenantId, employeeId])
+  @@unique([tenantId, id])
+  @@index([tenantId, siteId])
+}
+
+model RosterDay {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  workDate DateTime @db.Date
+  dayType RosterDayType
+  shiftId String? @db.Uuid
+  source String @default("MANUAL")
+  note String?
+  updatedByUserId String? @db.Uuid
+  updatedAt DateTime @updatedAt
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  shift ShiftDefinition? @relation(fields: [tenantId, shiftId], references: [tenantId, id])
+
+  @@unique([tenantId, employeeId, workDate])
+  @@index([tenantId, workDate])
+}
+
+// Original marks are append-only (DB trigger blocks DELETE and changes to the recorded facts).
+model TimeMark {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  timeClockId String @db.Uuid
+  nsr Int
+  markedAt DateTime
+  recordedAt DateTime @default(now())
+  timeZone String
+  source TimeMarkSource
+  online Boolean @default(true)
+  latitude Decimal? @db.Decimal(9, 6)
+  longitude Decimal? @db.Decimal(9, 6)
+  accuracyMeters Int?
+  siteId String? @db.Uuid
+  distanceMeters Int?
+  withinFence Boolean?
+  deviceId String?
+  warnings String[]
+  idempotencyKey String
+  prevHash String
+  hash String
+  status TimeMarkStatus @default(VALID)
+  reason String?
+  createdByUserId String? @db.Uuid
+  disregardReason String?
+  disregardedByUserId String? @db.Uuid
+  disregardedAt DateTime?
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  timeClock TimeClock @relation(fields: [tenantId, timeClockId], references: [tenantId, id])
+  site AttendanceSite? @relation(fields: [tenantId, siteId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, timeClockId, nsr])
+  @@unique([tenantId, employeeId, idempotencyKey])
+  @@index([tenantId, employeeId, markedAt])
+  @@index([tenantId, markedAt])
+}
+
+model AttendancePeriod {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  status AttendancePeriodStatus @default(OPEN)
+  version Int @default(1)
+  closedAt DateTime?
+  closedByUserId String? @db.Uuid
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, startDate])
+}
+
+model AttendanceDay {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  workDate DateTime @db.Date
+  dayType RosterDayType?
+  shiftId String? @db.Uuid
+  status AttendanceDayStatus
+  scheduledMinutes Int @default(0)
+  workedMinutes Int @default(0)
+  breakMinutes Int @default(0)
+  nightMinutes Int @default(0)
+  nightReducedMinutes Int @default(0)
+  lateMinutes Int @default(0)
+  earlyLeaveMinutes Int @default(0)
+  overtimeMinutes Int @default(0)
+  absenceMinutes Int @default(0)
+  restDayWorkMinutes Int @default(0)
+  interjornadaDeficitMinutes Int @default(0)
+  suppressedBreakMinutes Int @default(0)
+  markCount Int @default(0)
+  firstMarkAt DateTime?
+  lastMarkAt DateTime?
+  violations Json @default("[]")
+  locked Boolean @default(false)
+  computedAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+
+  @@unique([tenantId, employeeId, workDate])
+  @@index([tenantId, workDate, status])
+}
+
+enum OvertimeTreatment {
+  PAY
+  BANK
+}
+
+enum TimeBankEntryKind {
+  CREDIT
+  DEBIT
+  PAYOUT
+  ADJUST
+}
+
+// A manager's decision on one day's overtime. Worked overtime is always counted: the decision only picks pay vs
+// bank and may flag it as unauthorized (a disciplinary note, never a deduction). Kept apart from AttendanceDay so
+// recomputing days does not erase it.
+model OvertimeDecision {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  workDate DateTime @db.Date
+  treatment OvertimeTreatment
+  authorized Boolean @default(true)
+  note String?
+  decidedByUserId String @db.Uuid
+  decidedAt DateTime @default(now())
+  version Int @default(1)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+
+  @@unique([tenantId, employeeId, workDate])
+  @@index([tenantId, workDate])
+}
+
+// Banco de horas ledger. Entries with periodId were generated when that period closed and are removed if it reopens;
+// manual adjustments and termination settlements have no periodId.
+model TimeBankEntry {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  workDate DateTime @db.Date
+  kind TimeBankEntryKind
+  minutes Int
+  expiresOn DateTime? @db.Date
+  periodId String? @db.Uuid
+  reason String?
+  createdByUserId String? @db.Uuid
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+
+  @@index([tenantId, employeeId, workDate])
+  @@index([tenantId, periodId])
+}
+
+model PublicHoliday {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  countryCode String @default("BR")
+  stateCode String @default("")
+  cityCode String @default("")
+  date DateTime @db.Date
+  name String
+  optional Boolean @default(false)
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, countryCode, stateCode, cityCode, date])
+  @@index([tenantId, date])
+}
+
+model AttendanceRuleSet {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  code String
+  countryCode String @default("BR")
+  effectiveFrom DateTime @db.Date
+  params Json
+  legalReview String @default("PENDING_COUNSEL")
+  version Int @default(1)
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code, effectiveFrom])
 }
 
 model LearningAssignment {

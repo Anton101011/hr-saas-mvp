@@ -16,6 +16,7 @@ export const workspaceRoutes=[
  {path:'/approval-settings',title:'审批配置',permissions:['workflows.templates.read']},
  {path:'/roles',title:'角色与授权',permissions:['rbac.roles.read','rbac.users.read']},
  {path:'/attendance',title:'考勤与假期',permissions:['attendance.read','attendance.punch','attendance.correct','leave.read','leave.create','organization.update']},
+ {path:'/time',title:'电子打卡（REP-P）',permissions:['attendance.punch','attendance.read','attendance.manage','attendance.adjust','attendance.close_period','attendance.export','attendance.approve_overtime']},
  {path:'/payroll',title:'薪酬结果',permissions:['payroll.import','payroll.publish','payroll.read_self','payroll.salary_change']},
  {path:'/certificates',title:'工资与在职证明',permissions:['certificates.read_self','certificates.request_self','certificates.manage']},
  {path:'/learning',title:'学习计划',permissions:['learning.read','learning.assign']},
