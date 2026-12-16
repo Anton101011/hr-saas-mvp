@@ -5,6 +5,7 @@ export type { Locale, TranslationKey };
 export { payrollLabel, payrollStatus } from './payroll.js';
 export { approvalLabel } from './approval.js';
 export { timeLabel, formatMinutes } from './time.js';
+export { brPayrollLabel, formatBrl } from './payroll-br.js';
 
 export function t(locale: Locale, key: string, values: Record<string, string | number> = {}): string {
   const catalog = catalogs[locale] as Record<string, string>;

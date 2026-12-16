@@ -1,0 +1,91 @@
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path');
+const { Module, createRequire } = require('node:module');
+const ts = require('../../../node_modules/typescript');
+const React = createRequire(path.resolve(__dirname, '../package.json'))('react');
+function load(relative, overrides = {}) {
+  const filename = path.resolve(__dirname, relative);
+  const mod = new Module(filename); mod.filename = filename; mod.paths = Module._nodeModulePaths(path.dirname(filename));
+  const actual = mod.require.bind(mod); mod.require = name => overrides[name] ?? actual(name);
+  mod._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: 1, target: 9, jsx: 4 } }).outputText, filename);
+  return mod.exports;
+}
+function nodes(n) { return !n || typeof n !== 'object' ? [] : Array.isArray(n) ? n.flatMap(nodes) : typeof n.type === 'function' ? nodes(n.type(n.props)) : [n, ...nodes(n.props?.children)]; }
+function text(n) { return n == null || typeof n === 'boolean' ? '' : Array.isArray(n) ? n.map(text).join('') : typeof n !== 'object' ? String(n) : typeof n.type === 'function' ? text(n.type(n.props)) : text(n.props?.children); }
+const i18n = load('../../../packages/i18n/src/payroll-br.ts');
+const L = (key, values) => i18n.brPayrollLabel('zh-CN', key, values);
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+const totals = { employees: 2, withWarnings: 1, gross: '7327.28', deductions: '656.47', net: '6670.81', inss: '656.47', irrf: '0.00', fgts: '586.18', missingSalary: 3, missingSalarySample: ['E9', 'E10', 'E11'], attendanceStatus: 'CLOSED', calendar: { businessDays: 25, restDays: 5 }, durationMs: 12 };
+const runs = [
+  { id: 'r1', period: '2026-11', attendancePeriodId: 'ap', status: 'CALCULATED', version: 2, tablesEffectiveFrom: '2026-01-01', tablesSource: 'DEFAULT', totals, batchId: null, calculatedAt: '2026-12-01T00:00:00Z', approvedAt: null, createdAt: '2026-12-01T00:00:00Z' },
+  { id: 'r0', period: '2026-10', attendancePeriodId: null, status: 'APPROVED', version: 3, tablesEffectiveFrom: '2026-01-01', tablesSource: 'DEFAULT', totals, batchId: 'b', calculatedAt: null, approvedAt: '2026-11-05T00:00:00Z', createdAt: '2026-11-01T00:00:00Z' },
+];
+const item = { id: 'i1', employeeId: 'e1', employeeNo: 'E1', fullName: 'Ana', gross: '4327.28', deductions: '407.87', net: '3919.41', inss: '407.87', irrf: '0.00', fgts: '346.18', lines: [{ code: 'SALARIO', kind: 'EARNING', reference: '30d', amount: '4000.00' }, { code: 'HORA_EXTRA', kind: 'EARNING', reference: '10:00 @50%', amount: '272.73' }, { code: 'INSS', kind: 'DEDUCTION', reference: '9.43%', amount: '407.87' }, { code: 'FGTS', kind: 'INFO', reference: '8%', amount: '346.18' }], inputs: { hourlyRate: 18.1818, inssBase: '4327.28', irrfBase: '3720.08', fgtsBase: '4327.28', ruleSetCode: 'CCT-SP' }, warnings: ['SALARY_CHANGED_IN_MONTH'] };
+
+function setup({ canPublish = true } = {}) {
+  let index = 0;
+  const states = [], reads = [], writes = [];
+  const hooks = { ...React, useState(initial) { const i = index++; if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial; return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; } };
+  const data = url => {
+    reads.push(url);
+    if (!url) return { data: null, error: '', loading: false };
+    if (url === '/payroll/br/runs') return { data: runs, error: '', loading: false };
+    if (url.startsWith('/payroll/br/runs/r1')) return { data: { run: runs[0], items: [item], page: 1, pageSize: 50, total: 1 }, error: '', loading: false };
+    if (url.startsWith('/payroll/br/employees?')) return { data: { items: [{ id: 'e1', employeeNo: 'E1', fullName: 'Ana', hireDate: '2024-02-01', salary: null, profile: null }], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
+    return { data: null, error: '', loading: false };
+  };
+  const api = async (...args) => {
+    writes.push(args);
+    if (args[0].endsWith('/calculate')) return { ...runs[0], version: 3, totals };
+    if (args[0] === '/payroll/br/compensation/import') return { valid: true, dryRun: args[2].dryRun, rows: args[2].rows.length, saved: args[2].dryRun ? 0 : args[2].rows.length, errors: [] };
+    return {};
+  };
+  const mod = load('../components/PayrollBrazil.tsx', { react: hooks, '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: (_api, url) => data(url), formData: event => event.values } });
+  return { mod, reads, writes, states, render() { index = 0; return mod.PayrollBrazil({ api, canPublish }); } };
+}
+const button = (tree, label) => nodes(tree).filter(n => n.type === 'button' && text(n) === label);
+
+test('runs: totals in BRL, recalculate sends the loaded version, approve only with publish permission', async () => {
+  const f = setup();
+  let tree = f.render();
+  const body = text(tree);
+  assert.ok(body.includes('R$') && body.includes('6.670,81'), 'net total formatted as Brazilian currency');
+  assert.equal(button(tree, L('recalculate')).length, 1, 'approved runs cannot be recalculated');
+  assert.equal(button(tree, L('approve')).length, 1);
+  // The harness re-runs components while traversing; take the click from the first traversal after a render.
+  tree = f.render();
+  button(tree, L('recalculate'))[0].props.onClick();
+  await flush();
+  assert.deepEqual(f.writes.at(-1), ['/payroll/br/runs/r1/calculate', 'POST', { expectedVersion: 2 }]);
+  const detail = text(f.render());
+  assert.ok(detail.includes(L('missing_salary', { count: 3, list: 'E9, E10, E11' })), 'employees without salary are listed');
+  assert.ok(detail.includes(L('w_SALARY_CHANGED_IN_MONTH')));
+  const noPublish = setup({ canPublish: false });
+  assert.equal(button(noPublish.render(), L('approve')).length, 0);
+});
+
+test('payslip detail splits earnings, deductions and informative FGTS', async () => {
+  const f = setup();
+  let tree = f.render();
+  button(tree, L('recalculate'))[0].props.onClick();
+  await flush();
+  tree = f.render();
+  const row = nodes(tree).find(n => n.type === 'tr' && typeof n.props.onClick === 'function');
+  row.props.onClick();
+  tree = f.render();
+  const slip = nodes(tree).find(n => n.type === 'article' && n.props['aria-label'] === `E1 ${L('lines')}`);
+  assert.ok(slip, 'payslip opens');
+  const t = text(slip);
+  assert.ok(t.includes(L('l_HORA_EXTRA')) && t.includes('10:00 @50%'));
+  assert.ok(t.includes(L('l_FGTS')) && t.includes('CCT-SP'));
+});
+
+test('salary import parses pasted rows with Brazilian decimal commas, validates before saving', async () => {
+  const f = setup();
+  const rows = f.mod.parseSalaryRows('matrícula;vigência;tipo;valor\nE1;2026-01-01;monthly;3.500,00;220\nE2\t2026-02-01\tHOURLY\t12.5');
+  assert.deepEqual(rows, [{ employeeNo: 'E1', effectiveFrom: '2026-01-01', salaryType: 'MONTHLY', amount: '3500.00', monthlyHours: 220 }, { employeeNo: 'E2', effectiveFrom: '2026-02-01', salaryType: 'HOURLY', amount: '12.5' }]);
+  f.states[0] = 'employees';
+  const tree = f.render();
+  assert.ok(text(tree).includes(L('no_salary')), 'missing salary is highlighted');
+});

@@ -89,13 +89,15 @@ export class PayrollService {
       return { items: items.map(publicBatch), page, pageSize, total };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
-  async detail(actor: ActorContext, id: string) {
-    this.readHQ(actor);
+  /** One page of payslips: calculated batches cover the whole workforce (10k+), so they are never loaded at once. */
+  async detail(actor: ActorContext, id: string, query: PayrollPageQuery = {}) {
+    this.readHQ(actor); const { page, pageSize, skip } = pagination(query);
     return this.prisma.$transaction(async tx => {
       const batch = await tx.payrollBatch.findFirst({ where: { tenantId: actor.tenantId, id }, select: batchSelect });
       if (!batch) throw new NotFoundException('Payroll batch not found');
-      const payslips = await tx.payslip.findMany({ where: { tenantId: actor.tenantId, batchId: id }, select: slipSelect, orderBy: [{ employeeNoSnapshot: 'asc' }, { id: 'asc' }] });
-      return { batch: publicBatch(batch), payslips: payslips.map(publicSlip) };
+      const where = { tenantId: actor.tenantId, batchId: id };
+      const [payslips, total] = await Promise.all([tx.payslip.findMany({ where, select: slipSelect, orderBy: [{ employeeNoSnapshot: 'asc' }, { id: 'asc' }], skip, take: pageSize }), tx.payslip.count({ where })]);
+      return { batch: publicBatch(batch), payslips: payslips.map(publicSlip), page, pageSize, total };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
   async publish(actor: ActorContext, id: string, input: PayrollPublishInput) {

@@ -6,11 +6,12 @@ import { useWorkspaceData } from './workspace-api';
 import { parsePayrollRows, rejectFormulaCells, type PayrollImportPayload } from './payroll-import';
 import { useLocale } from './i18n/LocaleProvider';
 import { payrollLabel, payrollStatus } from '@northstar/i18n';
+import { PayrollBrazil } from './PayrollBrazil';
 
 type Batch = { id: string; period: string; currency: string; status: string; version: number; publishedAt: string | null };
 type Page<T> = { items: T[]; page: number; pageSize: number; total: number };
 type Slip = { id: string; period: string; currency: string; netAmount: string; status: string; publishedAt: string | null; employeeNoSnapshot: string; fullNameSnapshot: string; organizationNameSnapshot: string | null; positionTitleSnapshot: string | null; lines: { id: string; itemName: string; amount: string }[] };
-type BatchDetail = { batch: Batch; payslips: Slip[] };
+type BatchDetail = { batch: Batch; payslips: Slip[]; page?: number; pageSize?: number; total?: number };
 type Mine = { linked: boolean; items: Slip[]; page: number; pageSize: number; total: number };
 type SalaryChange = { id: string; employee: { id: string; employeeNo: string; fullName: string }; requesterUserId: string; oldAmount: string; newAmount: string; currency: string; effectiveOn: string; reason: string; status: string; version: number; createdAt: string };
 type SalaryPage = { items: SalaryChange[]; page: number; pageSize: number; total: number };
@@ -37,14 +38,16 @@ export function Payroll({ api, userId, canImport, canPublish, canReadSelf, canSa
   const [revision, setRevision] = useState(0);
   const [batchPage, setBatchPage] = useState(1);
   const [slipPage, setSlipPage] = useState(1);
-  const [batchId, setBatchId] = useState('');
+  const [batchId, setBatchIdState] = useState('');
+  const [detailPage, setDetailPage] = useState(1);
+  const setBatchId = (id: string): void => { setBatchIdState(id); setDetailPage(1); };
   const [payload, setPayload] = useState<PayrollImportPayload | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const batches = useWorkspaceData<Page<Batch>>(api, canImport || canPublish ? `/payroll-batches?page=${batchPage}&pageSize=${pageSize}` : null, revision);
-  const detail = useWorkspaceData<BatchDetail>(api, batchId ? `/payroll-batches/${batchId}` : null, revision);
+  const detail = useWorkspaceData<BatchDetail>(api, batchId ? `/payroll-batches/${batchId}?page=${detailPage}&pageSize=${pageSize}` : null, revision);
   const mine = useWorkspaceData<Mine>(api, canReadSelf ? `/me/payslips?page=${slipPage}&pageSize=${pageSize}` : null, revision);
   const batchData = batches.data?.page === batchPage ? batches.data : null;
   const slipData = mine.data?.page === slipPage ? mine.data : null;
@@ -82,6 +85,7 @@ export function Payroll({ api, userId, canImport, canPublish, canReadSelf, canSa
     <div className="panel-heading"><h2>{label('title')}</h2><button disabled={busy} onClick={() => setRevision(value => value + 1)}>{label('refresh')}</button></div>
     <p className="muted">{label('read_only')}</p>
     {error && <p role="alert" className="notice">{error}</p>}{message && <p role="status">{message}</p>}
+    {canImport && <PayrollBrazil api={api} canPublish={canPublish} />}
     {canImport && <section className="budget-card" aria-label={label('import')}>
       <h3>{label('import')}</h3><p className="muted">{label('import_help')}</p>
       <label>{label('choose_file')}<input type="file" accept=".xlsx" disabled={busy} onChange={event => void selectFile(event.currentTarget.files?.[0])} /></label>
@@ -92,7 +96,7 @@ export function Payroll({ api, userId, canImport, canPublish, canReadSelf, canSa
       <h3>{label('batches')}</h3>{batches.error && <p role="alert">{batches.error}</p>}{batches.loading && <p role="status">{label('reading_batches')}</p>}
       {batchData?.items.map(batch => <article className="budget-card" key={batch.id}><button onClick={() => setBatchId(batch.id)}>{batch.period} · {batch.currency} · {payrollStatus(locale, batch.status)}</button>{canPublish && batch.status === 'IMPORTED' && <button disabled={busy} onClick={() => publish(batch)}>{label('publish_slips')}</button>}</article>)}
       <PayrollPagination page={batchPage} total={batchData?.total} loading={batches.loading} setPage={setBatchPage} locale={locale} name={label('batches')} />
-      {batchId && <section className="budget-card" aria-label={label('batch_detail')}><h3>{label('batch_detail')}</h3>{detail.error && <p role="alert">{detail.error}</p>}{detail.data?.payslips.map(slip => <article key={slip.id}><strong>{slip.employeeNoSnapshot} · {slip.fullNameSnapshot}</strong><p>{slip.organizationNameSnapshot ?? label('organization_missing')} · {slip.positionTitleSnapshot ?? label('position_missing')}</p><p>{label('net_amount')} {slip.netAmount} {slip.currency} · {label('details_not_summed')}</p>{slip.lines.map(line => <p key={line.id}>{line.itemName}：{line.amount} {slip.currency}</p>)}</article>)}</section>}
+      {batchId && <section className="budget-card" aria-label={label('batch_detail')}><h3>{label('batch_detail')}</h3>{detail.error && <p role="alert">{detail.error}</p>}{detail.data?.payslips.map(slip => <article key={slip.id}><strong>{slip.employeeNoSnapshot} · {slip.fullNameSnapshot}</strong><p>{slip.organizationNameSnapshot ?? label('organization_missing')} · {slip.positionTitleSnapshot ?? label('position_missing')}</p><p>{label('net_amount')} {slip.netAmount} {slip.currency} · {label('details_not_summed')}</p>{slip.lines.map(line => <p key={line.id}>{line.itemName}：{line.amount} {slip.currency}</p>)}</article>)}<PayrollPagination page={detailPage} total={detail.data?.total} loading={detail.loading} setPage={setDetailPage} locale={locale} name={label('batch_detail')} /></section>}
     </section>}
     {canReadSelf && <section aria-label={label('personal_slips')}><h3>{label('personal_slips')}</h3>{mine.error && <p role="alert">{mine.error}</p>}{slipData?.linked === false && <p>{label('unlinked')}</p>}{slipData?.items.map(slip => <article className="budget-card" key={slip.id}><h3>{slip.period} · {slip.currency}</h3><p>{label('net_amount')} {slip.netAmount} {slip.currency}</p>{slip.lines.map(line => <p key={line.id}>{line.itemName}：{line.amount}</p>)}<button disabled={busy} onClick={() => download(slip)}>{label('download')}</button></article>)}{slipData?.linked && slipData.items.length === 0 && <p>{label('no_slips')}</p>}
       <PayrollPagination page={slipPage} total={slipData?.total} loading={mine.loading} setPage={setSlipPage} locale={locale} name={label('personal_slips')} />

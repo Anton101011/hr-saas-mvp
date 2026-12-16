@@ -10,6 +10,7 @@ import { effectiveAt, PositionLedgerService } from '../platform/position-ledger.
 import { EmployeeScopeService } from '../platform/employee-scope.service';
 import { writeLocalizedNotifications } from '../notifications/notification-writer';
 import { createLearningReminderPlans } from '../learning/learning-reminders';
+import { applyApprovedSalaryChange } from '../payroll/br/salary-apply';
 
 const businessPermissions: Record<BusinessType, string> = {
   HC_REQUEST: 'hc.approve', LEAVE_REQUEST: 'leave.approve', ATTENDANCE_CORRECTION: 'attendance.approve_correction',
@@ -300,6 +301,7 @@ export class WorkflowService {
           if (status === 'APPROVED' && !['ACTIVE', 'PENDING_EXIT'].includes(request.employee.status)) throw new ConflictException('Employee is no longer eligible for a salary change');
           const affected = await tx.salaryChange.updateMany({ where: { ...where, version: request.version }, data: { status, version: { increment: 1 } } });
           if (!affected.count) throw new ConflictException('Salary change request changed concurrently');
+          if (status === 'APPROVED') await applyApprovedSalaryChange(tx, actor.tenantId, actor.userId, task.instance.businessId);
         }
       }
       if (terminalStatus) {

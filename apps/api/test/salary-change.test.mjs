@@ -39,13 +39,15 @@ test('new requests reject unavailable or out-of-scope employees and withdrawn re
  const foreign=fixture();foreign.tx.salaryChange.findFirst=async()=>null;await assert.rejects(foreign.service.withdraw(actor,'salary',{expectedVersion:1}),e=>e.getStatus()===404);
 });
 function workflowFixture(employeeStatus='ACTIVE'){
- const calls=[],order=[],task={id:'task',status:'PENDING',instanceId:'wf',stepOrder:1,instance:{id:'wf',requesterUserId:'requester',businessType:'SALARY_CHANGE',businessId:'salary',status:'PENDING',currentStep:1,template:{steps:[{stepOrder:1,approverUserId:'reviewer'}]}}};
- const tx={user:{findMany:async()=>[]},workflowInstance:{updateMany:async()=>{order.push('instance');return {count:1};},update:async({data})=>data},workflowTask:{updateMany:async()=>{order.push('task');return {count:1};},findUniqueOrThrow:async()=>({id:'task'})},workflowAction:{create:async()=>{}},auditLog:{create:async()=>{}},notification:{create:async()=>{}},salaryChange:{findFirst:async()=>({...row,employee:{...row.employee,status:employeeStatus}}),updateMany:async q=>{order.push('business');calls.push(q);return {count:1};}}};
+ const calls=[],order=[],compensation=[],task={id:'task',status:'PENDING',instanceId:'wf',stepOrder:1,instance:{id:'wf',requesterUserId:'requester',businessType:'SALARY_CHANGE',businessId:'salary',status:'PENDING',currentStep:1,template:{steps:[{stepOrder:1,approverUserId:'reviewer'}]}}};
+ const tx={user:{findMany:async()=>[]},workflowInstance:{updateMany:async()=>{order.push('instance');return {count:1};},update:async({data})=>data},workflowTask:{updateMany:async()=>{order.push('task');return {count:1};},findUniqueOrThrow:async()=>({id:'task'})},workflowAction:{create:async()=>{}},auditLog:{create:async()=>{}},notification:{create:async()=>{}},salaryChange:{findFirst:async()=>({...row,employee:{...row.employee,status:employeeStatus}}),updateMany:async q=>{order.push('business');calls.push(q);return {count:1};}},employeeCompensation:{findFirst:async()=>null,upsert:async q=>{compensation.push(q);return q.create;}}};
  const employeeScopes={where:async()=>({id:employeeId})};
- const service=new WorkflowService({workflowTask:{findFirst:async()=>task},$transaction:async fn=>fn(tx)}, {}, undefined, employeeScopes);service.resolveAssignees=async()=>['reviewer'];return {service,calls,order,task,tx};
+ const service=new WorkflowService({workflowTask:{findFirst:async()=>task},$transaction:async fn=>fn(tx)}, {}, undefined, employeeScopes);service.resolveAssignees=async()=>['reviewer'];return {service,calls,order,task,tx,compensation};
 }
-test('salary terminal decisions advance business version with workflow match and never invoke payroll writes',async()=>{
+test('salary final approval advances the request and records the new contractual salary; rejection writes no salary',async()=>{
  const f=workflowFixture();await f.service.decide({...actor,userId:'reviewer'},'task',{decision:'APPROVED'});assert.deepEqual(f.calls[0].data,{status:'APPROVED',version:{increment:1}});assert.equal(f.calls[0].where.workflowId,'wf');assert.equal(f.calls[0].where.version,1);
+ assert.equal(f.compensation.length,1);assert.equal(String(f.compensation[0].create.amount),'1000123.45');assert.equal(f.compensation[0].create.salaryChangeId,'salary');assert.equal(f.compensation[0].create.createdByUserId,'reviewer');
+ const r=workflowFixture();await r.service.decide({...actor,userId:'reviewer'},'task',{decision:'REJECTED'});assert.equal(r.compensation.length,0);
 });
 test('salary final approval rechecks active employment while rejection can close unavailable subjects',async()=>{
  for(const status of ['PRE_ONBOARDING','SUSPENDED','SEPARATED','CANCELLED']){const f=workflowFixture(status);await assert.rejects(f.service.decide({...actor,userId:'reviewer'},'task',{decision:'APPROVED'}),e=>e.getStatus()===409);assert.equal(f.calls.length,0);}
