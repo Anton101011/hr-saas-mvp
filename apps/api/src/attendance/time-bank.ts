@@ -120,6 +120,8 @@ export interface PeriodBankPlan {
   entries: LedgerEntry[];
   /** Overtime minutes payroll pays this period (paid days + expired bank payouts). */
   payOvertimeMinutes: number;
+  /** Part of payOvertimeMinutes beyond the CCT's daily second-tier threshold (paid at the tier-2 premium). */
+  payOvertimeTier2Minutes: number;
   /** Rest-day / holiday minutes payroll pays at the rest-day rate. */
   payRestDayMinutes: number;
   bankedMinutes: number;
@@ -134,9 +136,10 @@ export interface PeriodBankPlan {
  * Plans one period's bank movements. Days are processed in date order so a debit can only use what exists by then;
  * credits still open after their expiry date are paid out at the period end.
  */
-export function planPeriodBank(input: { mode: TimeBankMode; rules: BankRules; days: BankDayInput[]; treatments: Map<string, OvertimeTreatmentKind>; prior: LedgerEntry[]; periodEnd: string }): PeriodBankPlan {
+export function planPeriodBank(input: { mode: TimeBankMode; rules: BankRules; days: BankDayInput[]; treatments: Map<string, OvertimeTreatmentKind>; prior: LedgerEntry[]; periodEnd: string; tier2AfterMinutes?: number }): PeriodBankPlan {
   const { mode, rules } = input;
-  const plan: PeriodBankPlan = { entries: [], payOvertimeMinutes: 0, payRestDayMinutes: 0, bankedMinutes: 0, debitedMinutes: 0, expiredPayoutMinutes: 0, uncoveredShortfallMinutes: 0, closingBalanceMinutes: 0 };
+  const tier2After = input.tier2AfterMinutes ?? 0;
+  const plan: PeriodBankPlan = { entries: [], payOvertimeMinutes: 0, payOvertimeTier2Minutes: 0, payRestDayMinutes: 0, bankedMinutes: 0, debitedMinutes: 0, expiredPayoutMinutes: 0, uncoveredShortfallMinutes: 0, closingBalanceMinutes: 0 };
   const state = replayLedger(input.prior);
   // A lot is usable through its expiry date; it is paid out on the following day.
   const expireBefore = (day: string): void => {
@@ -161,6 +164,7 @@ export function planPeriodBank(input: { mode: TimeBankMode; rules: BankRules; da
       if (!rules.includeRestDayWork) plan.payRestDayMinutes += restDay;
     } else {
       plan.payOvertimeMinutes += day.overtimeMinutes;
+      if (tier2After > 0) plan.payOvertimeTier2Minutes += Math.max(0, day.overtimeMinutes - tier2After);
       plan.payRestDayMinutes += restDay;
     }
     const rawShortfall = day.lateMinutes + day.earlyLeaveMinutes + day.absenceMinutes;

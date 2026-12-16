@@ -3,15 +3,16 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import { ActorContext } from '../auth/auth.types';
-import { AfdQuery, AssignClockInput, ComputeInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeMarkSyncInput, TimeProfileInput } from './time-clock.dto';
+import { AejQuery, AfdQuery, AssignClockInput, ClockImportInput, ComputeInput, ProfileAssignInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeMarkSyncInput, TimeProfileInput } from './time-clock.dto';
 import { TimeClockService } from './time-clock.service';
+import { TimeAejService } from './time-aej.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
 
 @ApiTags('Time clock (REP-P)')
 @Controller('v1/time')
 export class TimeClockController {
-  constructor(private readonly time: TimeClockService) {}
+  constructor(private readonly time: TimeClockService, private readonly aejService: TimeAejService) {}
 
   // Employee self-service (mobile and web)
   @Post('marks') @RequirePermissions('attendance.punch')
@@ -34,6 +35,10 @@ export class TimeClockController {
   updateClock(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Body() input: TimeClockInput) { return this.time.saveClock(actor, input, id); }
   @Post('clocks/assign') @HttpCode(200) @RequirePermissions('attendance.manage')
   assignClock(@CurrentActor() actor: ActorContext, @Body() input: AssignClockInput) { return this.time.assignClock(actor, input); }
+  @Post('clocks/import') @HttpCode(200) @RequirePermissions('attendance.manage')
+  importClocks(@CurrentActor() actor: ActorContext, @Body() input: ClockImportInput) { return this.time.importClocks(actor, input); }
+  @Post('profiles/assign') @HttpCode(200) @RequirePermissions('attendance.manage')
+  assignProfiles(@CurrentActor() actor: ActorContext, @Body() input: ProfileAssignInput) { return this.time.assignProfiles(actor, input); }
   @Get('sites') @RequirePermissions('attendance.manage')
   sites(@CurrentActor() actor: ActorContext) { return this.time.listSites(actor); }
   @Post('sites') @RequirePermissions('attendance.manage')
@@ -100,10 +105,29 @@ export class TimeClockController {
   exportPeriod(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string) { return this.time.periodSummary(actor, id, true); }
   @Get('afd') @RequirePermissions('attendance.export')
   async afd(@CurrentActor() actor: ActorContext, @Query() query: AfdQuery, @Res() response: Response): Promise<void> {
-    const file = await this.time.afd(actor, query);
-    response.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    response.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
-    response.setHeader('Cache-Control', 'no-store');
-    response.send(file.content);
+    sendLatin1(response, await this.time.afd(actor, query));
   }
+  /** Same build as the download, returning only what the file would contain and its warnings. */
+  @Get('aej/preview') @Header('Cache-Control', 'no-store') @RequirePermissions('attendance.export')
+  async aejPreview(@CurrentActor() actor: ActorContext, @Query() query: AejQuery) {
+    const file = await this.aejService.aej(actor, query, false);
+    const counts: Record<string, number> = {};
+    for (const line of file.content.split('\r\n')) if (/^\d{2}\|/.test(line)) counts[line.slice(0, 2)] = (counts[line.slice(0, 2)] ?? 0) + 1;
+    return { filename: file.filename, warnings: file.warnings, records: counts, bytes: Buffer.byteLength(file.content, 'latin1') };
+  }
+  @Get('aej') @RequirePermissions('attendance.export')
+  async aej(@CurrentActor() actor: ActorContext, @Query() query: AejQuery, @Res() response: Response): Promise<void> {
+    const file = await this.aejService.aej(actor, query);
+    response.setHeader('X-Export-Warnings', file.warnings.join(','));
+    sendLatin1(response, file);
+  }
+}
+
+/** AFD and AEJ are ISO 8859-1 text files (Portaria 671, Anexos V and VI). */
+function sendLatin1(response: Response, file: { filename: string; content: string }): void {
+  response.setHeader('Content-Type', 'text/plain; charset=ISO-8859-1');
+  response.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Export-Warnings');
+  response.send(Buffer.from(file.content, 'latin1'));
 }

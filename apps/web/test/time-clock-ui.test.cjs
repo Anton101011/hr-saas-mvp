@@ -21,6 +21,11 @@ const overtimeRows = [
   { employee: { id: 'b', employeeNo: 'E2', fullName: 'Bruno' }, workDate: '2026-12-14', dayType: 'WORK', status: 'IRREGULAR', overtimeMinutes: 150, restDayWorkMinutes: 0, workedMinutes: 630, locked: false, excessOvertime: true, timeBankMode: 'NONE', defaultTreatment: 'PAY', decision: null },
   { employee: { id: 'c', employeeNo: 'E3', fullName: 'Caio' }, workDate: '2026-11-30', dayType: 'WORK', status: 'NORMAL', overtimeMinutes: 30, restDayWorkMinutes: 0, workedMinutes: 510, locked: true, excessOvertime: false, timeBankMode: 'NONE', defaultTreatment: 'PAY', decision: { treatment: 'PAY', authorized: true, note: null, decidedAt: '2026-12-01T00:00:00Z', version: 1 } },
 ];
+const rulesList = {
+  defaults: { overtimePremiumPercent: 50, overtimeTier2AfterMinutes: 0, overtimeTier2PremiumPercent: 100, restDayPremiumPercent: 100, nightPremiumPercent: 20 },
+  items: [{ id: 'r1', code: 'CCT-SP', effectiveFrom: '2025-01-01', validUntil: '2025-12-31', params: { overtimePremiumPercent: 60, overtimeTier2AfterMinutes: 120, overtimeTier2PremiumPercent: 100, restDayPremiumPercent: 100, nightPremiumPercent: 25 }, legalReview: 'CONFIRMED', name: 'CCT Logística SP', unionName: 'SINDICATO-SP', agreementRef: 'SP001234/2025', current: true, expired: true, employees: 840, version: 1 }],
+  unconfigured: [{ code: 'CCT-RJ', employees: 12 }],
+};
 function setup({ permissions, tenantManage = false, employeeId = 'e', computePages = [], myBank = { linked: true, timeBankMode: 'NONE', balanceMinutes: 0, deficitMinutes: 0, lots: [], expiringWithin30DaysMinutes: 0, entries: [] } } = {}) {
   let index = 0, refIndex = 0;
   const states = [], refs = [], reads = [], writes = [];
@@ -31,11 +36,14 @@ function setup({ permissions, tenantManage = false, employeeId = 'e', computePag
     if (url.startsWith('/time/me/profile')) return { data: { linked: true, timeZone: 'America/Sao_Paulo', profile: { defaultShift: { code: 'C', name: 'Comercial', startTime: '08:00', endTime: '17:00', breakMinutes: 60 } }, sites: [] }, error: '', loading: false };
     if (url.startsWith('/time/me/days')) return { data: { linked: true, items: [day], summary: { workedMinutes: 487, overtimeMinutes: 7, nightMinutes: 0, nightReducedMinutes: 0, restDayWorkMinutes: 0, absenceMinutes: 0, lateMinutes: 0, earlyLeaveMinutes: 0, interjornadaDeficitMinutes: 0, suppressedBreakMinutes: 0, absentDays: 0, missingMarkDays: 0, dsrLossWeeks: 0 } }, error: '', loading: false };
     if (url.startsWith('/time/me/bank')) return { data: myBank, error: '', loading: false };
+    if (url.startsWith('/time/me/kiosk-pin')) return { data: { linked: true, pinSet: false, lockedUntil: null }, error: '', loading: false };
+    if (url.startsWith('/time/profiles')) return { data: { items: [{ employee: { id: 'p1', employeeNo: 'E9', fullName: 'Paula' }, profile: { version: 1, siteId: null, defaultShiftId: null, timeClockId: null, workPattern: '6x1', geofenceMode: 'WARN', fieldWork: false, allowOffline: true, motorcycleCourier: false, documentNumber: null, hasDocument: false, hasKioskPin: true, timeBankMode: 'NONE', timeBankAgreementRef: null, ruleSetCode: 'BR-CLT' } }], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
     if (url.startsWith('/time/overtime')) return { data: { items: overtimeRows, page: 1, pageSize: 100, total: overtimeRows.length, truncated: false }, error: '', loading: false };
+    if (url.startsWith('/time/rules')) return { data: rulesList, error: '', loading: false };
     if (url.startsWith('/time/days')) return { data: { items: [day], page: 1, pageSize: 100, total: 1, statusCounts: { IRREGULAR: 1 } }, error: '', loading: false };
     return { data: [], error: '', loading: false };
   };
-  const api = async (...args) => { writes.push(args); if (args[0] === '/time/days/compute') return computePages.shift(); if (args[0] === '/time/marks') return { id: 'm', nsr: 42, timeZone: 'America/Sao_Paulo', warnings: ['NO_LOCATION'], receipt: { nsr: 42, employeeName: '本人', employeeDocument: '***.456.789-**', localTime: '15/12/2026 08:00', hash: 'abc', employerName: 'ACME', employerDocument: '00000000000191' } }; return {}; };
+  const api = async (...args) => { writes.push(args); if (args[0] === '/time/days/compute') return computePages.shift(); if (args[0] === '/time/clocks/import') return { dryRun: args[2].dryRun, valid: true, created: args[2].dryRun ? 0 : 2, updated: 0, assignedEmployees: args[2].dryRun ? 0 : 37, errors: [], rows: args[2].rows.map((row, i) => ({ row: i + 1, code: row.code, action: 'CREATE' })) }; if (args[0] === '/time/marks') return { id: 'm', nsr: 42, timeZone: 'America/Sao_Paulo', warnings: ['NO_LOCATION'], receipt: { nsr: 42, employeeName: '本人', employeeDocument: '***.456.789-**', localTime: '15/12/2026 08:00', hash: 'abc', employerName: 'ACME', employerDocument: '00000000000191' } }; return {}; };
   const Component = load('../components/TimeClock.tsx', { react: hooks, '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: (_api, url) => data(url), formData: event => event.values } }).TimeClock;
   return { reads, writes, states, render() { index = 0; refIndex = 0; return Component({ api, file: async () => new Blob(['x']), permissionCodes: permissions, employeeId, tenantManage }); } };
 }
@@ -94,4 +102,67 @@ test('overtime: bulk decisions use each row default, bank needs an agreement, cl
   const [, method, body] = f.writes.find(call => call[0] === '/time/overtime/decide');
   assert.equal(method, 'POST');
   assert.deepEqual(body.items.map(item => [item.employeeId, item.treatment, item.authorized]), [['a', 'BANK', true], ['b', 'PAY', true]]);
+});
+const openTab = (f, key) => { nodes(f.render()).find(n => n.props?.role === 'tab' && text(n) === L(`tab_${key}`)).props.onClick(); };
+
+test('CCT rules tab shows premiums, agreement term and flags expired or missing agreements', () => {
+  const f = setup({ permissions: ['attendance.manage'], tenantManage: true });
+  openTab(f, 'rules');
+  const shown = text(f.render());
+  assert.ok(shown.includes('CCT Logística SP') && shown.includes('SP001234/2025'), 'agreement name and Mediador registration');
+  assert.ok(shown.includes(`${L('p_overtime')} 60%`) && shown.includes(`${L('p_tier2')} 100% > 2:00`) && shown.includes(`${L('p_night')} 25%`), 'premiums in words, not JSON');
+  assert.ok(shown.includes(L('expired')) && shown.includes('CCT-SP (2025-12-31)'), 'expired agreement still in use is flagged');
+  assert.ok(shown.includes('CCT-RJ (12)'), 'codes used by profiles without a rule set are flagged');
+});
+
+test('branch import parses pasted rows, validates first, then imports', async () => {
+  const { parseClockRows } = load('../components/TimeClock.tsx', { '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: () => ({ data: null }), formData: () => ({}) } });
+  const rows = parseClockRows('código;nome;cnpj\nFIL-1;Filial 1;12.ABC.345/01DE-35;Expresso;America/Sao_Paulo;;BR-SP;CCT-SP\nFIL-2\tFilial 2\t11222333000181\n\n');
+  assert.deepEqual(rows.map(row => [row.code, row.name, row.employerDocument ?? '', row.orgUnitCode ?? '', row.ruleSetCode ?? '']), [['FIL-1', 'Filial 1', '12.ABC.345/01DE-35', 'BR-SP', 'CCT-SP'], ['FIL-2', 'Filial 2', '11222333000181', '', '']]);
+  const f = setup({ permissions: ['attendance.manage', 'attendance.export'], tenantManage: true });
+  openTab(f, 'clocks');
+  const area = nodes(f.render()).find(n => n.type === 'textarea' && n.props['aria-label'] === L('import_clocks'));
+  area.props.onChange({ target: { value: 'FIL-1;Filial 1;11222333000181\nFIL-2;Filial 2;12ABC34501DE35' } });
+  assert.equal(button(f.render(), L('import_apply')).props.disabled, true, 'import stays disabled until validated');
+  button(f.render(), L('validate')).props.onClick();
+  await flush(); await flush();
+  button(f.render(), L('import_apply')).props.onClick();
+  await flush(); await flush();
+  const calls = f.writes.filter(call => call[0] === '/time/clocks/import');
+  assert.deepEqual(calls.map(call => call[2].dryRun), [true, false]);
+  assert.equal(calls[1][2].rows.length, 2);
+  assert.ok(text(f.render()).includes('37'), 'reports how many employees were linked');
+});
+
+test('employees set their hub-tablet PIN from My clock; managers can reset it', async () => {
+  const f = setup({ permissions: ['attendance.punch', 'attendance.manage'], tenantManage: true });
+  let tree = f.render();
+  const form = nodes(tree).find(n => n.type === 'form' && n.props['aria-label'] === L('my_pin'));
+  assert.ok(form, 'PIN form shown to a linked employee');
+  assert.ok(text(form).includes(L('pin_not_set')));
+  let reset = false;
+  form.props.onSubmit({ values: { pin: '582941' }, currentTarget: { reset: () => { reset = true; } }, preventDefault() {} });
+  await flush();
+  assert.deepEqual(f.writes.at(-1), ['/time/me/kiosk-pin', 'PUT', { pin: '582941' }]);
+  assert.equal(reset, true, 'the PIN field is cleared after saving');
+  f.states[0] = 'profiles';
+  tree = f.render();
+  button(tree, L('reset_pin')).props.onClick();
+  await flush();
+  assert.deepEqual(f.writes.at(-1), ['/time/profiles/p1/kiosk-pin', 'DELETE']);
+});
+
+test('kiosk requests carry the device token and surface the server status', async () => {
+  const { kioskRequest } = load('../components/KioskTerminal.tsx', { '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) } });
+  const calls = [];
+  const ok = async (url, init) => { calls.push([url, init]); return { ok: true, status: 200, json: async () => ({ code: 'K1' }) }; };
+  assert.deepEqual(await kioskRequest(ok, 'kio_abc', 'session'), { code: 'K1' });
+  assert.equal(calls[0][0], '/api/v1/time/kiosk/session');
+  assert.equal(calls[0][1].method, 'GET');
+  assert.equal(calls[0][1].headers['x-kiosk-token'], 'kio_abc');
+  await kioskRequest(ok, 'kio_abc', 'marks', { employeeNo: 'E1', pin: '582941', idempotencyKey: 'k' });
+  assert.equal(calls[1][1].method, 'POST');
+  assert.equal(JSON.parse(calls[1][1].body).pin, '582941');
+  const denied = async () => ({ ok: false, status: 401, json: async () => ({ message: 'Invalid employee number or PIN' }) });
+  await assert.rejects(kioskRequest(denied, 'kio_abc', 'marks', {}), error => error.status === 401 && error.message === 'Invalid employee number or PIN');
 });

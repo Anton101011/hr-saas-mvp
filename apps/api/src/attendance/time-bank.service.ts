@@ -19,7 +19,12 @@ const OVERTIME_SCAN_LIMIT = 20_000;
 export const periodDaySelect = { employeeId: true, workDate: true, dayType: true, status: true, overtimeMinutes: true, restDayWorkMinutes: true, lateMinutes: true, earlyLeaveMinutes: true, absenceMinutes: true } as const;
 export type PeriodDayRow = Prisma.AttendanceDayGetPayload<{ select: typeof periodDaySelect }>;
 
-export interface EmployeePeriodBank extends PeriodBankPlan { mode: TimeBankMode; unauthorizedOvertimeDays: number }
+/** CCT pay premiums (percent) in force at the period end, for payroll. */
+export interface PayPremiums { overtime: number; overtimeTier2: number; overtimeTier2AfterMinutes: number; restDay: number; night: number }
+export interface EmployeePeriodBank extends PeriodBankPlan { mode: TimeBankMode; unauthorizedOvertimeDays: number; ruleSetCode: string; premiums: PayPremiums }
+export function premiumsFrom(params: RuleParams): PayPremiums {
+  return { overtime: params.overtimePremiumPercent, overtimeTier2: params.overtimeTier2PremiumPercent, overtimeTier2AfterMinutes: params.overtimeTier2AfterMinutes, restDay: params.restDayPremiumPercent, night: params.nightPremiumPercent };
+}
 
 const toLedger = (row: { workDate: Date; kind: LedgerEntry['kind']; minutes: number; expiresOn: Date | null }): LedgerEntry => ({ workDate: dayString(row.workDate), kind: row.kind, minutes: row.minutes, expiresOn: row.expiresOn ? dayString(row.expiresOn) : null });
 
@@ -192,7 +197,8 @@ export class TimeBankService {
       for (const employeeId of chunk) {
         const profile = profileBy.get(employeeId);
         const mode = parseBankMode(profile?.timeBankMode);
-        const params = rulesFor(profile?.ruleSetCode ?? 'BR-CLT');
+        const ruleSetCode = profile?.ruleSetCode ?? 'BR-CLT';
+        const params = rulesFor(ruleSetCode);
         const zone = profile?.site?.timeZone ?? profile?.timeClock?.timeZone ?? tenantZone;
         const shift = profile?.defaultShiftId ? shiftById.get(profile.defaultShiftId) ?? null : null;
         const own = decisionsBy.get(employeeId) ?? [];
@@ -201,8 +207,8 @@ export class TimeBankService {
           return { workDate, dayType: day.dayType, status: day.status, overtimeMinutes: day.overtimeMinutes, restDayWorkMinutes: day.restDayWorkMinutes, lateMinutes: day.lateMinutes, earlyLeaveMinutes: day.earlyLeaveMinutes, absenceMinutes: day.absenceMinutes, compensationMinutes: shift ? scheduledMinutes({ workDate, dayType: 'WORK', shift }, zone, params) : 0 };
         });
         const treatments = new Map<string, OvertimeTreatmentKind>(own.map(row => [dayString(row.workDate), row.treatment]));
-        const plan = planPeriodBank({ mode, rules: bankRulesFrom(params), days: bankDays, treatments, prior: (entriesBy.get(employeeId) ?? []).map(toLedger), periodEnd: end });
-        result.set(employeeId, { ...plan, mode, unauthorizedOvertimeDays: own.filter(row => !row.authorized).length });
+        const plan = planPeriodBank({ mode, rules: bankRulesFrom(params), days: bankDays, treatments, prior: (entriesBy.get(employeeId) ?? []).map(toLedger), periodEnd: end, tier2AfterMinutes: params.overtimeTier2AfterMinutes });
+        result.set(employeeId, { ...plan, mode, unauthorizedOvertimeDays: own.filter(row => !row.authorized).length, ruleSetCode, premiums: premiumsFrom(params) });
       }
     }
     return result;

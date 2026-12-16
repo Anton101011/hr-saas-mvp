@@ -50,6 +50,19 @@ test('time bank ledger, overtime decisions and REP-P clocks enforce their invari
       await clock('D', null);
       await db.query('INSERT INTO "TimeClock" (id,"tenantId",code,name,"timeZone","employerDocument") VALUES ($1,$2,\'A\',\'A\',\'America/Sao_Paulo\',\'11222333000181\')', [randomUUID(), other]);
     });
+    await t.test('a contractual break start is HH:mm when present', async () => {
+      const shift = start => db.query('INSERT INTO "ShiftDefinition" (id,"tenantId",code,name,"startTime","endTime","breakStartTime") VALUES ($1,$2,$3,$3,\'08:00\',\'17:00\',$4)', [randomUUID(), tenant, `S${randomUUID().slice(0, 6)}`, start]);
+      await shift('12:00');
+      await shift(null);
+      for (const bad of ['12', '24:00', '12:60', '1200']) await assert.rejects(shift(bad), e => e.code === '23514', bad);
+    });
+    await t.test('a CCT rule set term cannot end before it starts', async () => {
+      const rules = (code, from, until) => db.query('INSERT INTO "AttendanceRuleSet" (id,"tenantId",code,"effectiveFrom",params,"agreementRef","validUntil") VALUES ($1,$2,$3,$4,\'{}\',\'SP000001/2026\',$5)', [randomUUID(), tenant, code, from, until]);
+      await rules('CCT-A', '2026-01-01', '2026-12-31');
+      await rules('CCT-B', '2026-01-01', null);
+      await rules('CCT-C', '2026-01-01', '2026-01-01');
+      await assert.rejects(rules('CCT-D', '2026-06-01', '2026-05-31'), e => e.code === '23514');
+    });
     await t.test('the overtime permission exists for role grants', async () => {
       assert.equal((await db.query('SELECT count(*)::int AS n FROM "Permission" WHERE code=\'attendance.approve_overtime\'')).rows[0].n, 1);
     });

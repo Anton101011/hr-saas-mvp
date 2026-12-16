@@ -8,16 +8,17 @@ import { pagination, publicEmployee } from '../platform/list-query';
 import { PrismaService } from '../prisma.service';
 import { validateBusinessTimeZone } from './attendance-time';
 import { dateOnly, dayMs, dayString, range, validDay } from './time-common';
-import { TimeBankService } from './time-bank.service';
+import { premiumsFrom, TimeBankService } from './time-bank.service';
+import { isValidCnpj, isValidCpf, normalizeDocument } from './br-documents';
 import { balanceOf, parseBankMode, replayLedger } from './time-bank';
 import { addDays, assignMarksToDays, computeDay, DayPlan, DayResult, evaluateFence, localDate, normalizeRuleParams, parseClock, RosterKind, RuleParams, RuleParamsError, scheduledInterval, summarizePeriod, weekday, weeklyViolations, zonedInstant, zoneOffsetMinutes } from './time-engine';
-import { AfdQuery, AssignClockInput, ComputeInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeProfileInput } from './time-clock.dto';
+import { AfdQuery, AssignClockInput, ClockImportInput, ComputeInput, ProfileAssignInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeProfileInput } from './time-clock.dto';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
 const employeeSelect = { id: true, employeeNo: true, fullName: true } as const;
-const markSelect = { id: true, employeeId: true, timeClockId: true, nsr: true, markedAt: true, recordedAt: true, timeZone: true, source: true, online: true, latitude: true, longitude: true, accuracyMeters: true, siteId: true, distanceMeters: true, withinFence: true, warnings: true, hash: true, status: true, reason: true, disregardReason: true, disregardedAt: true, employee: { select: employeeSelect } } as const;
-type MarkRow = Prisma.TimeMarkGetPayload<{ select: typeof markSelect }>;
+export const markSelect = { id: true, employeeId: true, timeClockId: true, nsr: true, markedAt: true, recordedAt: true, timeZone: true, source: true, online: true, latitude: true, longitude: true, accuracyMeters: true, siteId: true, distanceMeters: true, withinFence: true, warnings: true, hash: true, status: true, reason: true, disregardReason: true, disregardedAt: true, employee: { select: employeeSelect } } as const;
+export type MarkRow = Prisma.TimeMarkGetPayload<{ select: typeof markSelect }>;
 const COMPUTE_CHUNK = 200;
 const COMPUTE_WORKERS = 4;
 const MAX_COMPUTE_DAYS = 62;
@@ -26,6 +27,12 @@ const FUTURE_SKEW_MS = 2 * 60_000;
 
 const num = (value: Prisma.Decimal | null): number | null => value === null ? null : Number(value);
 const maskDocument = (value: string | null | undefined): string | null => value ? `***.${value.slice(3, 6)}.${value.slice(6, 9)}-**` : null;
+
+/** A time profile as managers see it: CPF masked, PIN hash never leaves the server. */
+function publicProfile<T extends { documentNumber: string | null; kioskPinHash: string | null }>(row: T) {
+  const { kioskPinHash, ...rest } = row;
+  return { ...rest, documentNumber: maskDocument(row.documentNumber), hasDocument: !!row.documentNumber, hasKioskPin: !!kioskPinHash };
+}
 
 function publicMark(row: MarkRow) {
   return { id: row.id, nsr: row.nsr, timeClockId: row.timeClockId, markedAt: row.markedAt.toISOString(), recordedAt: row.recordedAt.toISOString(), timeZone: row.timeZone, source: row.source, online: row.online, latitude: num(row.latitude), longitude: num(row.longitude), accuracyMeters: row.accuracyMeters, siteId: row.siteId, distanceMeters: row.distanceMeters, withinFence: row.withinFence, warnings: row.warnings, hash: row.hash, status: row.status, reason: row.reason, disregardReason: row.disregardReason, disregardedAt: row.disregardedAt?.toISOString() ?? null, employee: publicEmployee(row.employee) };
@@ -66,6 +73,14 @@ export function patternDay(pattern: string, day: string, isHoliday: boolean): Ro
   if (dow === 0) return 'DSR';
   if (pattern === '5x2' && dow === 6) return 'REST';
   return isHoliday ? 'HOLIDAY' : 'WORK';
+}
+
+/** Normalized employer CNPJ (numeric or alphanumeric) or CPF; rejects numbers whose check digits fail. */
+export function employerDocument(value: string | null | undefined): string | null {
+  if (value === undefined || value === null || !value.trim()) return null;
+  const normalized = normalizeDocument(value);
+  if (normalized.length === 14 ? !isValidCnpj(normalized) : !isValidCpf(normalized)) throw new BadRequestException(`Invalid employer CNPJ/CPF ${value}`);
+  return normalized;
 }
 
 function ruleError(error: unknown): never {
@@ -118,10 +133,12 @@ export class TimeClockService {
    * from the same clock are strictly ordered. Location problems are warnings, never refusals: Portaria 671
    * forbids restricting when or where an employee may mark.
    */
-  private async appendMark(tx: Tx, actor: ActorContext, employeeId: string, input: { markedAt: Date; source: 'MOBILE' | 'WEB' | 'KIOSK' | 'ADJUSTMENT'; online: boolean; latitude: number | null; longitude: number | null; accuracyMeters: number | null; deviceId: string | null; idempotencyKey: string; reason: string | null; geofenceMode: string; fieldWork: boolean; siteIds: string[]; clockId: string | null }) {
+  async appendMark(tx: Tx, actor: ActorContext, employeeId: string, input: { markedAt: Date; source: 'MOBILE' | 'WEB' | 'KIOSK' | 'ADJUSTMENT'; online: boolean; latitude: number | null; longitude: number | null; accuracyMeters: number | null; deviceId: string | null; idempotencyKey: string; reason: string | null; geofenceMode: string; fieldWork: boolean; siteIds: string[]; clockId: string | null; fixedSiteId?: string | null }) {
     const clockId = input.clockId ?? await this.defaultClock(tx, actor.tenantId);
-    const sites = input.siteIds.length ? await tx.attendanceSite.findMany({ where: { tenantId: actor.tenantId, id: { in: input.siteIds }, active: true }, select: { id: true, latitude: true, longitude: true, radiusMeters: true, timeZone: true } }) : [];
-    const fence = evaluateFence(input.latitude, input.longitude, input.accuracyMeters, sites.map(site => ({ id: site.id, latitude: Number(site.latitude), longitude: Number(site.longitude), radiusMeters: site.radiusMeters })));
+    const siteIds = input.fixedSiteId ? [input.fixedSiteId] : input.siteIds;
+    const sites = siteIds.length ? await tx.attendanceSite.findMany({ where: { tenantId: actor.tenantId, id: { in: siteIds }, active: true }, select: { id: true, latitude: true, longitude: true, radiusMeters: true, timeZone: true } }) : [];
+    // A kiosk is installed at a known site: the mark is at that site, no GPS involved.
+    const fence = input.fixedSiteId && sites.length ? { siteId: sites[0].id, distanceMeters: 0, within: true } : evaluateFence(input.latitude, input.longitude, input.accuracyMeters, sites.map(site => ({ id: site.id, latitude: Number(site.latitude), longitude: Number(site.longitude), radiusMeters: site.radiusMeters })));
     const warnings: string[] = [];
     if (!input.online) warnings.push('OFFLINE');
     if (input.source !== 'ADJUSTMENT' && input.geofenceMode === 'WARN' && !input.fieldWork) {
@@ -141,7 +158,7 @@ export class TimeClockService {
     return row;
   }
 
-  private async receipt(db: Db, row: MarkRow) {
+  async receipt(db: Db, row: MarkRow) {
     const [clock, profile] = await Promise.all([
       db.timeClock.findUnique({ where: { id: row.timeClockId }, select: { code: true, employerName: true, employerDocument: true, inpiRegistration: true } }),
       db.employeeTimeProfile.findFirst({ where: { employeeId: row.employee.id }, select: { documentNumber: true } }),
@@ -214,7 +231,7 @@ export class TimeClockService {
   async saveClock(actor: ActorContext, input: TimeClockInput, id?: string) {
     this.tenantWide(actor);
     const timeZone = validateBusinessTimeZone(input.timeZone);
-    const data = { code: input.code.trim(), name: input.name.trim(), timeZone, employerDocument: input.employerDocument ?? null, employerName: input.employerName?.trim() || null, inpiRegistration: input.inpiRegistration?.trim() || null, active: input.active ?? true };
+    const data = { code: input.code.trim(), name: input.name.trim(), timeZone, employerDocument: employerDocument(input.employerDocument), employerName: input.employerName?.trim() || null, inpiRegistration: input.inpiRegistration?.trim() || null, active: input.active ?? true };
     try {
       return await this.prisma.$transaction(async tx => {
         const row = id ? await this.versioned(tx.timeClock, actor.tenantId, id, input.expectedVersion, data) : await tx.timeClock.create({ data: { tenantId: actor.tenantId, ...data } });
@@ -228,29 +245,118 @@ export class TimeClockService {
   }
   /** Points every employee of the given org units (optionally their sub-units) at one REP-P clock. */
   async assignClock(actor: ActorContext, input: AssignClockInput) {
+    const result = await this.assignProfiles(actor, { orgUnitIds: input.orgUnitIds, includeDescendants: input.includeDescendants, timeClockId: input.timeClockId });
+    return { clockCode: result.clockCode, orgUnits: result.orgUnits, employees: result.employees, updated: result.updated, created: result.created };
+  }
+
+  /**
+   * Bulk profile assignment by org unit: REP-P clock, CCT rule set, default shift and/or work pattern. Used when a
+   * branch opens or a union agreement changes for a whole region.
+   */
+  async assignProfiles(actor: ActorContext, input: ProfileAssignInput) {
     this.tenantWide(actor);
-    return this.prisma.$transaction(async tx => {
-      const clock = await tx.timeClock.findFirst({ where: { tenantId: actor.tenantId, id: input.timeClockId, active: true }, select: { id: true, code: true } });
-      if (!clock) throw new BadRequestException('Active time clock not found');
-      const units = await tx.orgUnit.findMany({ where: { tenantId: actor.tenantId }, select: { id: true, parentId: true } });
-      const known = new Set(units.map(unit => unit.id));
-      const missing = input.orgUnitIds.filter(id => !known.has(id));
-      if (missing.length) throw new BadRequestException(`Unknown org unit ${missing[0]}`);
-      const selected = new Set(input.orgUnitIds);
-      if (input.includeDescendants) {
-        const children = new Map<string, string[]>();
-        for (const unit of units) if (unit.parentId) children.set(unit.parentId, [...(children.get(unit.parentId) ?? []), unit.id]);
-        const queue = [...selected];
-        while (queue.length) for (const child of children.get(queue.pop()!) ?? []) if (!selected.has(child)) { selected.add(child); queue.push(child); }
+    if (!input.timeClockId && !input.ruleSetCode && !input.defaultShiftId && !input.workPattern) throw new BadRequestException('Choose at least one field to assign');
+    return this.prisma.$transaction(async tx => this.assignWithin(tx, actor, input), { timeout: 120_000 });
+  }
+
+  private async assignWithin(tx: Tx, actor: ActorContext, input: ProfileAssignInput) {
+    const tenantId = actor.tenantId;
+    const clock = input.timeClockId ? await tx.timeClock.findFirst({ where: { tenantId, id: input.timeClockId, active: true }, select: { id: true, code: true } }) : null;
+    if (input.timeClockId && !clock) throw new BadRequestException('Active time clock not found');
+    if (input.ruleSetCode && input.ruleSetCode !== 'BR-CLT' && !await tx.attendanceRuleSet.findFirst({ where: { tenantId, code: input.ruleSetCode }, select: { id: true } })) throw new BadRequestException(`Rule set ${input.ruleSetCode} not found`);
+    if (input.defaultShiftId && !await tx.shiftDefinition.findFirst({ where: { tenantId, id: input.defaultShiftId, active: true }, select: { id: true } })) throw new BadRequestException('Active shift not found');
+    const selected = await this.orgUnitsWithin(tx, tenantId, input.orgUnitIds, input.includeDescendants ?? false);
+    const employees = await tx.employee.findMany({ where: { tenantId, orgUnitId: { in: [...selected] }, status: { in: ['ACTIVE', 'PENDING_EXIT', 'PRE_ONBOARDING'] } }, select: { id: true } });
+    const ids = employees.map(employee => employee.id);
+    const data = { ...(clock ? { timeClockId: clock.id } : {}), ...(input.ruleSetCode ? { ruleSetCode: input.ruleSetCode } : {}), ...(input.defaultShiftId ? { defaultShiftId: input.defaultShiftId } : {}), ...(input.workPattern ? { workPattern: input.workPattern } : {}) };
+    // Only rows that would change are touched, so their version (optimistic lock) moves only when needed.
+    const differs: Prisma.EmployeeTimeProfileWhereInput[] = [
+      ...(clock ? [{ timeClockId: null }, { timeClockId: { not: clock.id } }] : []),
+      ...(input.ruleSetCode ? [{ ruleSetCode: { not: input.ruleSetCode } }] : []),
+      ...(input.defaultShiftId ? [{ defaultShiftId: null }, { defaultShiftId: { not: input.defaultShiftId } }] : []),
+      ...(input.workPattern ? [{ workPattern: { not: input.workPattern } }] : []),
+    ];
+    const existing = new Set((await tx.employeeTimeProfile.findMany({ where: { tenantId, employeeId: { in: ids } }, select: { employeeId: true } })).map(row => row.employeeId));
+    const updated = (await tx.employeeTimeProfile.updateMany({ where: { tenantId, employeeId: { in: ids }, OR: differs }, data: { ...data, version: { increment: 1 } } })).count;
+    const created = (await tx.employeeTimeProfile.createMany({ data: ids.filter(id => !existing.has(id)).map(employeeId => ({ tenantId, employeeId, ...data })), skipDuplicates: true })).count;
+    await this.audit(tx, actor, 'time.profile.assign', 'employee_time_profile', clock?.id ?? tenantId, { orgUnits: selected.size, employees: ids.length, updated, created, fields: Object.keys(data), ruleSetCode: input.ruleSetCode ?? null, clockCode: clock?.code ?? null });
+    return { clockCode: clock?.code ?? null, orgUnits: selected.size, employees: ids.length, updated, created };
+  }
+
+  /** The given org units plus, optionally, all their descendants. */
+  private async orgUnitsWithin(db: Db, tenantId: string, orgUnitIds: string[], includeDescendants: boolean): Promise<Set<string>> {
+    const units = await db.orgUnit.findMany({ where: { tenantId }, select: { id: true, parentId: true } });
+    const known = new Set(units.map(unit => unit.id));
+    const missing = orgUnitIds.filter(id => !known.has(id));
+    if (missing.length) throw new BadRequestException(`Unknown org unit ${missing[0]}`);
+    const selected = new Set(orgUnitIds);
+    if (includeDescendants) {
+      const children = new Map<string, string[]>();
+      for (const unit of units) if (unit.parentId) children.set(unit.parentId, [...(children.get(unit.parentId) ?? []), unit.id]);
+      const queue = [...selected];
+      while (queue.length) for (const child of children.get(queue.pop()!) ?? []) if (!selected.has(child)) { selected.add(child); queue.push(child); }
+    }
+    return selected;
+  }
+
+  /**
+   * Creates or updates many branch clocks at once (one REP-P per establishment CNPJ, MTE FAQ Q41) and optionally
+   * assigns each branch's org unit to its clock and CCT. All rows are validated first; nothing is written if any
+   * row is wrong, and dryRun only reports.
+   */
+  async importClocks(actor: ActorContext, input: ClockImportInput) {
+    this.tenantWide(actor);
+    const tenantId = actor.tenantId;
+    const [clocks, units, ruleCodes] = await Promise.all([
+      this.prisma.timeClock.findMany({ where: { tenantId }, select: { id: true, code: true, employerDocument: true, version: true } }),
+      this.prisma.orgUnit.findMany({ where: { tenantId }, select: { id: true, code: true } }),
+      this.prisma.attendanceRuleSet.findMany({ where: { tenantId }, select: { code: true }, distinct: ['code'] }),
+    ]);
+    const byCode = new Map(clocks.map(clock => [clock.code, clock])), unitByCode = new Map(units.map(unit => [unit.code, unit.id]));
+    const knownRules = new Set(['BR-CLT', ...ruleCodes.map(row => row.code)]);
+    const seenCodes = new Set<string>(), seenDocuments = new Map<string, string>();
+    const errors: { row: number; code: string; error: string }[] = [];
+    const plans: { row: number; code: string; action: 'CREATE' | 'UPDATE'; data: { code: string; name: string; timeZone: string; employerDocument: string | null; employerName: string | null; inpiRegistration: string | null; active: boolean }; existing: { id: string; version: number } | null; orgUnitId: string | null; ruleSetCode: string | null }[] = [];
+    input.rows.forEach((row, index) => {
+      const line = index + 1, code = row.code.trim();
+      const fail = (error: string): void => { errors.push({ row: line, code, error }); };
+      if (seenCodes.has(code)) return fail('Duplicate code in the file');
+      seenCodes.add(code);
+      let document: string | null, timeZone: string;
+      try { document = employerDocument(row.employerDocument); } catch (error) { return fail((error as Error).message); }
+      try { timeZone = validateBusinessTimeZone(row.timeZone ?? 'America/Sao_Paulo'); } catch (error) { return fail((error as Error).message); }
+      if (document) {
+        const other = seenDocuments.get(document) ?? clocks.find(clock => clock.employerDocument === document && clock.code !== code)?.code;
+        if (other && other !== code) return fail(`CNPJ/CPF already used by clock ${other}`);
+        seenDocuments.set(document, code);
       }
-      const employees = await tx.employee.findMany({ where: { tenantId: actor.tenantId, orgUnitId: { in: [...selected] }, status: { in: ['ACTIVE', 'PENDING_EXIT', 'PRE_ONBOARDING'] } }, select: { id: true } });
-      const ids = employees.map(employee => employee.id);
-      const existing = new Set((await tx.employeeTimeProfile.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids } }, select: { employeeId: true } })).map(row => row.employeeId));
-      const updated = (await tx.employeeTimeProfile.updateMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids }, OR: [{ timeClockId: null }, { timeClockId: { not: clock.id } }] }, data: { timeClockId: clock.id, version: { increment: 1 } } })).count;
-      const created = (await tx.employeeTimeProfile.createMany({ data: ids.filter(id => !existing.has(id)).map(employeeId => ({ tenantId: actor.tenantId, employeeId, timeClockId: clock.id })), skipDuplicates: true })).count;
-      await this.audit(tx, actor, 'time.clock.assign', 'time_clock', clock.id, { orgUnits: selected.size, employees: ids.length, updated, created });
-      return { clockCode: clock.code, orgUnits: selected.size, employees: ids.length, updated, created };
-    }, { timeout: 120_000 });
+      const orgUnitId = row.orgUnitCode ? unitByCode.get(row.orgUnitCode.trim()) ?? null : null;
+      if (row.orgUnitCode && !orgUnitId) return fail(`Unknown org unit ${row.orgUnitCode}`);
+      if (row.ruleSetCode && !knownRules.has(row.ruleSetCode)) return fail(`Unknown rule set ${row.ruleSetCode}`);
+      const existing = byCode.get(code) ?? null;
+      plans.push({ row: line, code, action: existing ? 'UPDATE' : 'CREATE', existing: existing ? { id: existing.id, version: existing.version } : null, orgUnitId, ruleSetCode: row.ruleSetCode ?? null, data: { code, name: row.name.trim(), timeZone, employerDocument: document, employerName: row.employerName?.trim() || null, inpiRegistration: row.inpiRegistration?.trim() || null, active: row.active ?? true } });
+    });
+    const preview = plans.map(plan => ({ row: plan.row, code: plan.code, action: plan.action }));
+    if (errors.length || input.dryRun) return { dryRun: input.dryRun ?? false, valid: errors.length === 0, created: 0, updated: 0, assignedEmployees: 0, errors, rows: preview };
+    return this.prisma.$transaction(async tx => {
+      let created = 0, updated = 0, assignedEmployees = 0;
+      for (const plan of plans) {
+        let clockId: string;
+        if (plan.existing) {
+          const claimed = await tx.timeClock.updateMany({ where: { tenantId, id: plan.existing.id, version: plan.existing.version }, data: { ...plan.data, version: { increment: 1 } } });
+          if (!claimed.count) throw new ConflictException(`Clock ${plan.code} changed during the import; retry`);
+          clockId = plan.existing.id; updated++;
+        } else {
+          clockId = (await tx.timeClock.create({ data: { tenantId, ...plan.data }, select: { id: true } })).id; created++;
+        }
+        if (plan.orgUnitId && plan.data.active) assignedEmployees += (await this.assignWithin(tx, actor, { orgUnitIds: [plan.orgUnitId], includeDescendants: true, timeClockId: clockId, ...(plan.ruleSetCode ? { ruleSetCode: plan.ruleSetCode } : {}) })).employees;
+      }
+      await this.audit(tx, actor, 'time.clock.import', 'time_clock', tenantId, { rows: plans.length, created, updated, assignedEmployees });
+      return { dryRun: false, valid: true, created, updated, assignedEmployees, errors: [], rows: preview };
+    }, { timeout: 300_000 }).catch((error: unknown) => {
+      if ((error as { code?: string }).code === 'P2002') throw new ConflictException('Another time clock already uses one of these codes or CNPJ/CPF');
+      throw error;
+    });
   }
   async listSites(actor: ActorContext) {
     const rows = await this.prisma.attendanceSite.findMany({ where: { tenantId: actor.tenantId }, orderBy: { code: 'asc' }, take: 2000 });
@@ -271,7 +377,13 @@ export class TimeClockService {
     if (input.startTime === input.endTime) throw new BadRequestException('Shift start and end must differ');
     const start = parseClock(input.startTime), end = parseClock(input.endTime), length = (end - start + 1440) % 1440;
     if (input.breakMinutes >= length) throw new BadRequestException('Break must be shorter than the shift');
-    const data = { code: input.code.trim(), name: input.name.trim(), startTime: input.startTime, endTime: input.endTime, breakMinutes: input.breakMinutes, active: input.active ?? true };
+    const breakStartTime = input.breakStartTime || null;
+    if (breakStartTime) {
+      const offset = (parseClock(breakStartTime) - start + 1440) % 1440;
+      if (!input.breakMinutes) throw new BadRequestException('A break start needs a break length');
+      if (offset <= 0 || offset + input.breakMinutes >= length) throw new BadRequestException('The break must start and end inside the shift');
+    }
+    const data = { code: input.code.trim(), name: input.name.trim(), startTime: input.startTime, endTime: input.endTime, breakMinutes: input.breakMinutes, breakStartTime, active: input.active ?? true };
     return this.prisma.$transaction(async tx => {
       const row = id ? await this.versioned(tx.shiftDefinition, actor.tenantId, id, input.expectedVersion, data) : await tx.shiftDefinition.create({ data: { tenantId: actor.tenantId, ...data } });
       await this.audit(tx, actor, id ? 'time.shift.update' : 'time.shift.create', 'shift_definition', row.id, data); return row;
@@ -293,7 +405,7 @@ export class TimeClockService {
       this.prisma.employee.findMany({ where, select: { ...employeeSelect, timeProfile: true }, orderBy: [{ employeeNo: 'asc' }, { id: 'asc' }], skip, take: pageSize }),
       this.prisma.employee.count({ where }),
     ]);
-    return { items: rows.map(row => ({ employee: publicEmployee(row), profile: row.timeProfile ? { ...row.timeProfile, documentNumber: maskDocument(row.timeProfile.documentNumber), hasDocument: !!row.timeProfile.documentNumber } : null })), page, pageSize, total };
+    return { items: rows.map(row => ({ employee: publicEmployee(row), profile: row.timeProfile ? publicProfile(row.timeProfile) : null })), page, pageSize, total };
   }
   async saveProfile(actor: ActorContext, employeeId: string, input: TimeProfileInput) {
     return this.prisma.$transaction(async tx => {
@@ -302,6 +414,7 @@ export class TimeClockService {
       if (input.timeClockId && !await tx.timeClock.findFirst({ where: { tenantId, id: input.timeClockId }, select: { id: true } })) throw new BadRequestException('Time clock not found');
       if (input.siteId && !await tx.attendanceSite.findFirst({ where: { tenantId, id: input.siteId }, select: { id: true } })) throw new BadRequestException('Site not found');
       if (input.defaultShiftId && !await tx.shiftDefinition.findFirst({ where: { tenantId, id: input.defaultShiftId }, select: { id: true } })) throw new BadRequestException('Shift not found');
+      if (input.ruleSetCode && input.ruleSetCode !== 'BR-CLT' && !await tx.attendanceRuleSet.findFirst({ where: { tenantId, code: input.ruleSetCode }, select: { id: true } })) throw new BadRequestException(`Rule set ${input.ruleSetCode} not found`);
       const data = Object.fromEntries(Object.entries({ documentNumber: input.documentNumber === '' ? null : input.documentNumber, timeClockId: input.timeClockId, siteId: input.siteId, defaultShiftId: input.defaultShiftId, ruleSetCode: input.ruleSetCode, workPattern: input.workPattern, weeklyContractMinutes: input.weeklyContractMinutes, geofenceMode: input.geofenceMode, fieldWork: input.fieldWork, allowOffline: input.allowOffline, motorcycleCourier: input.motorcycleCourier, timeBankMode: input.timeBankMode, timeBankAgreementRef: input.timeBankAgreementRef === undefined ? undefined : input.timeBankAgreementRef.trim() || null }).filter(([, value]) => value !== undefined));
       const existing = await tx.employeeTimeProfile.findFirst({ where: { tenantId: actor.tenantId, employeeId }, select: { id: true, version: true, timeBankMode: true, timeBankAgreementRef: true } });
       const mode = parseBankMode((data.timeBankMode as string | undefined) ?? existing?.timeBankMode);
@@ -321,7 +434,7 @@ export class TimeClockService {
         row = await tx.employeeTimeProfile.findUniqueOrThrow({ where: { id: existing.id } });
       } else row = await tx.employeeTimeProfile.create({ data: { tenantId: actor.tenantId, employeeId, ...data } });
       await this.audit(tx, actor, 'time.profile.save', 'employee_time_profile', row.id, { ...data, documentNumber: data.documentNumber ? 'SET' : data.documentNumber });
-      return { ...row, documentNumber: maskDocument(row.documentNumber), hasDocument: !!row.documentNumber };
+      return publicProfile(row);
     });
   }
 
@@ -423,18 +536,33 @@ export class TimeClockService {
     });
   }
   async listRules(actor: ActorContext) {
-    const rows = await this.prisma.attendanceRuleSet.findMany({ where: { tenantId: actor.tenantId }, orderBy: [{ code: 'asc' }, { effectiveFrom: 'desc' }] });
-    return { defaults: normalizeRuleParams({}), items: rows.map(row => ({ ...row, effectiveFrom: dayString(row.effectiveFrom) })) };
+    const [rows, usage, zone] = await Promise.all([
+      this.prisma.attendanceRuleSet.findMany({ where: { tenantId: actor.tenantId }, orderBy: [{ code: 'asc' }, { effectiveFrom: 'desc' }] }),
+      this.prisma.employeeTimeProfile.groupBy({ by: ['ruleSetCode'], where: { tenantId: actor.tenantId, employee: { status: { in: ['ACTIVE', 'PENDING_EXIT'] } } }, _count: { _all: true } }),
+      this.tenantZone(this.prisma, actor.tenantId),
+    ]);
+    const todayLocal = localDate(new Date(), zone);
+    const employees = new Map(usage.map(group => [group.ruleSetCode, group._count._all]));
+    // A code's current version is the latest one already in force; flag it when its agreement term has ended.
+    const current = new Map<string, string>();
+    for (const row of rows) if (dayString(row.effectiveFrom) <= todayLocal && !current.has(row.code)) current.set(row.code, row.id);
+    return {
+      defaults: normalizeRuleParams({}),
+      items: rows.map(row => ({ ...row, effectiveFrom: dayString(row.effectiveFrom), validUntil: row.validUntil ? dayString(row.validUntil) : null, current: current.get(row.code) === row.id, expired: current.get(row.code) === row.id && !!row.validUntil && dayString(row.validUntil) < todayLocal, employees: employees.get(row.code) ?? 0 })),
+      unconfigured: [...employees.entries()].filter(([code]) => code !== 'BR-CLT' && !rows.some(row => row.code === code)).map(([code, count]) => ({ code, employees: count })),
+    };
   }
   async saveRules(actor: ActorContext, input: RuleSetInput) {
     this.tenantWide(actor);
     validDay(input.effectiveFrom, 'effectiveFrom');
+    if (input.validUntil) { validDay(input.validUntil, 'validUntil'); if (input.validUntil < input.effectiveFrom) throw new BadRequestException('validUntil must not precede effectiveFrom'); }
     let params: RuleParams;
     try { params = normalizeRuleParams(input.params); } catch (error) { ruleError(error); }
+    const meta = { legalReview: input.legalReview ?? 'PENDING_COUNSEL', name: input.name?.trim() || null, unionName: input.unionName?.trim() || null, agreementRef: input.agreementRef?.trim() || null, validUntil: input.validUntil ? dateOnly(input.validUntil) : null };
     return this.prisma.$transaction(async tx => {
       const key = { tenantId_code_effectiveFrom: { tenantId: actor.tenantId, code: input.code, effectiveFrom: dateOnly(input.effectiveFrom) } };
-      const row = await tx.attendanceRuleSet.upsert({ where: key, create: { tenantId: actor.tenantId, code: input.code, effectiveFrom: dateOnly(input.effectiveFrom), params: params as unknown as Prisma.InputJsonValue, legalReview: input.legalReview ?? 'PENDING_COUNSEL' }, update: { params: params as unknown as Prisma.InputJsonValue, legalReview: input.legalReview ?? 'PENDING_COUNSEL', version: { increment: 1 } } });
-      await this.audit(tx, actor, 'time.rules.save', 'attendance_rule_set', row.id, { code: input.code, effectiveFrom: input.effectiveFrom, legalReview: row.legalReview, params }); return { ...row, effectiveFrom: dayString(row.effectiveFrom) };
+      const row = await tx.attendanceRuleSet.upsert({ where: key, create: { tenantId: actor.tenantId, code: input.code, effectiveFrom: dateOnly(input.effectiveFrom), params: params as unknown as Prisma.InputJsonValue, ...meta }, update: { params: params as unknown as Prisma.InputJsonValue, ...meta, version: { increment: 1 } } });
+      await this.audit(tx, actor, 'time.rules.save', 'attendance_rule_set', row.id, { code: input.code, effectiveFrom: input.effectiveFrom, ...meta, params }); return { ...row, effectiveFrom: dayString(row.effectiveFrom), validUntil: row.validUntil ? dayString(row.validUntil) : null };
     });
   }
 
@@ -659,7 +787,8 @@ export class TimeClockService {
       const plan = plans.get(employeeId);
       return {
         employee: publicEmployee(list[0].employee), days: list.length, ...summarizePeriod(list.map(row => this.publicDay(row))),
-        timeBankMode: plan?.mode ?? 'NONE', payOvertimeMinutes: plan?.payOvertimeMinutes ?? 0, payRestDayMinutes: plan?.payRestDayMinutes ?? 0,
+        ruleSetCode: plan?.ruleSetCode ?? 'BR-CLT', premiums: plan?.premiums ?? premiumsFrom(normalizeRuleParams({})),
+        timeBankMode: plan?.mode ?? 'NONE', payOvertimeMinutes: plan?.payOvertimeMinutes ?? 0, payOvertimeTier2Minutes: plan?.payOvertimeTier2Minutes ?? 0, payRestDayMinutes: plan?.payRestDayMinutes ?? 0,
         bankedMinutes: plan?.bankedMinutes ?? 0, bankDebitedMinutes: plan?.debitedMinutes ?? 0, bankPayoutMinutes: plan?.expiredPayoutMinutes ?? 0,
         unpaidShortfallMinutes: plan?.uncoveredShortfallMinutes ?? 0, bankBalanceMinutes: plan?.closingBalanceMinutes ?? 0, unauthorizedOvertimeDays: plan?.unauthorizedOvertimeDays ?? 0,
       };

@@ -8,6 +8,7 @@ const iso = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(
 export const ROSTER_KINDS = ['WORK', 'REST', 'DSR', 'HOLIDAY', 'COMPENSATION'] as const;
 export const WORK_PATTERNS = ['6x1', '5x2', '12x36', 'ROSTER'] as const;
 export const GEOFENCE_MODES = ['OFF', 'WARN'] as const;
+const employerDocumentPattern = /^[0-9A-Za-z][0-9A-Za-z.\/\- ]{9,19}$/;
 
 export class TimeMarkInput {
   @IsUUID('4') idempotencyKey!: string;
@@ -35,11 +36,56 @@ export class TimeClockInput {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) code!: string;
   @IsString() @Matches(/\S/) @MaxLength(120) name!: string;
   @IsString() @MaxLength(100) timeZone!: string;
-  @IsOptional() @IsString() @Matches(/^\d{11}$|^\d{14}$/) employerDocument?: string;
+  /** CNPJ (numeric or, since July 2026, alphanumeric) or CPF; punctuation allowed, check digits verified. */
+  @IsOptional() @IsString() @Matches(employerDocumentPattern) employerDocument?: string;
   @IsOptional() @IsString() @MaxLength(150) employerName?: string;
   @IsOptional() @IsString() @MaxLength(17) inpiRegistration?: string;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsInt() @Min(1) expectedVersion?: number;
+}
+export class ClockImportRow {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) code!: string;
+  @IsString() @Matches(/\S/) @MaxLength(120) name!: string;
+  @IsOptional() @IsString() @MaxLength(100) timeZone?: string;
+  @IsOptional() @IsString() @Matches(employerDocumentPattern) employerDocument?: string;
+  @IsOptional() @IsString() @MaxLength(150) employerName?: string;
+  @IsOptional() @IsString() @MaxLength(17) inpiRegistration?: string;
+  /** Org unit of the branch; its employees (and sub-units) are pointed at this clock. */
+  @IsOptional() @IsString() @MaxLength(60) orgUnitCode?: string;
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) ruleSetCode?: string;
+  @IsOptional() @IsBoolean() active?: boolean;
+}
+export class ClockImportInput {
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => ClockImportRow) rows!: ClockImportRow[];
+  @IsOptional() @IsBoolean() dryRun?: boolean;
+}
+export class ProfileAssignInput {
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(200) @IsUUID('4', { each: true }) orgUnitIds!: string[];
+  @IsOptional() @IsBoolean() includeDescendants?: boolean;
+  @IsOptional() @IsUUID('4') timeClockId?: string;
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) ruleSetCode?: string;
+  @IsOptional() @IsUUID('4') defaultShiftId?: string;
+  @IsOptional() @IsIn(WORK_PATTERNS) workPattern?: string;
+}
+export class KioskInput {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) code!: string;
+  @IsString() @Matches(/\S/) @MaxLength(120) name!: string;
+  @IsUUID('4') timeClockId!: string;
+  @IsOptional() @IsUUID('4') siteId?: string;
+}
+export class KioskPinInput {
+  @IsString() @Matches(/^\d{6}$/) pin!: string;
+}
+export class KioskMarkInput {
+  @IsString() @Matches(/^\S{1,40}$/) employeeNo!: string;
+  @IsString() @Matches(/^\d{6}$/) pin!: string;
+  @IsUUID('4') idempotencyKey!: string;
+}
+export class AejQuery {
+  @IsString() @Matches(day) from!: string;
+  @IsString() @Matches(day) to!: string;
+  /** Employer establishment (CNPJ/CPF) the AEJ is generated for; every clock with this document is included. */
+  @IsString() @Matches(employerDocumentPattern) employerDocument!: string;
 }
 export class SiteInput {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) code!: string;
@@ -61,6 +107,7 @@ export class ShiftInput {
   @IsString() @Matches(clock) startTime!: string;
   @IsString() @Matches(clock) endTime!: string;
   @IsInt() @Min(0) @Max(240) breakMinutes!: number;
+  @IsOptional() @IsString() @Matches(/^(([01]\d|2[0-3]):[0-5]\d)?$/) breakStartTime?: string;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsInt() @Min(1) expectedVersion?: number;
 }
@@ -151,6 +198,11 @@ export class RuleSetInput {
   @IsString() @Matches(day) effectiveFrom!: string;
   @IsObject() params!: Record<string, unknown>;
   @IsOptional() @IsIn(['PENDING_COUNSEL', 'CONFIRMED']) legalReview?: string;
+  @IsOptional() @IsString() @MaxLength(150) name?: string;
+  @IsOptional() @IsString() @MaxLength(150) unionName?: string;
+  /** Registration of the CCT/ACT in the MTE Mediador system (e.g. SP001234/2026). */
+  @IsOptional() @IsString() @MaxLength(60) agreementRef?: string;
+  @IsOptional() @IsString() @Matches(day) validUntil?: string;
 }
 export class MarkAdjustInput {
   @IsUUID('4') employeeId!: string;

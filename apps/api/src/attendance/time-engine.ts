@@ -29,6 +29,14 @@ export interface RuleParams {
   timeBankRestDayWork: boolean;
   timeBankDebitShortfall: boolean;
   timeBankMaxNegativeMinutes: number;
+  /** Pay premiums handed to payroll; CCTs usually raise the CLT floors (CF art. 7 XVI: 50%, CLT art. 73: 20%). */
+  overtimePremiumPercent: number;
+  /** Daily overtime beyond this many minutes earns the second-tier premium; 0 disables the tier. */
+  overtimeTier2AfterMinutes: number;
+  overtimeTier2PremiumPercent: number;
+  /** Work on rest days and holidays that is not compensated (TST Súmula 146: paid in double). */
+  restDayPremiumPercent: number;
+  nightPremiumPercent: number;
 }
 
 /** CLT defaults: art. 58 §1 (5/10 min), art. 73 (22h–5h, 52m30s hour), art. 66 (11h), art. 71 (1h / 15 min), art. 59 (2h extra), art. 67 (weekly rest). */
@@ -54,6 +62,11 @@ export const BR_CLT_DEFAULTS: Readonly<RuleParams> = Object.freeze({
   timeBankRestDayWork: false,
   timeBankDebitShortfall: true,
   timeBankMaxNegativeMinutes: 0,
+  overtimePremiumPercent: 50,
+  overtimeTier2AfterMinutes: 0,
+  overtimeTier2PremiumPercent: 100,
+  restDayPremiumPercent: 100,
+  nightPremiumPercent: 20,
 });
 
 export class RuleParamsError extends Error {}
@@ -76,6 +89,9 @@ export function normalizeRuleParams(input: unknown): RuleParams {
     return { overMinutes: intIn(value.overMinutes, `breakRules[${index}].overMinutes`, 0, 1440), minBreakMinutes: intIn(value.minBreakMinutes, `breakRules[${index}].minBreakMinutes`, 0, 240) };
   }).sort((a, b) => b.overMinutes - a.overMinutes);
   for (const key of ['extendNightAfterFullNight', 'preAssignedBreak', 'timeBankRestDayWork', 'timeBankDebitShortfall']) if (typeof raw[key] !== 'boolean') throw new RuleParamsError(`${key} must be true or false`);
+  const overtimePremium = intIn(raw.overtimePremiumPercent, 'overtimePremiumPercent', 50, 300);
+  const tier2Premium = intIn(raw.overtimeTier2PremiumPercent, 'overtimeTier2PremiumPercent', 50, 300);
+  if (tier2Premium < overtimePremium) throw new RuleParamsError('overtimeTier2PremiumPercent must not be below overtimePremiumPercent');
   return {
     markToleranceMinutes: intIn(raw.markToleranceMinutes, 'markToleranceMinutes', 0, 30),
     dailyToleranceMinutes: intIn(raw.dailyToleranceMinutes, 'dailyToleranceMinutes', 0, 60),
@@ -98,6 +114,11 @@ export function normalizeRuleParams(input: unknown): RuleParams {
     timeBankRestDayWork: raw.timeBankRestDayWork as boolean,
     timeBankDebitShortfall: raw.timeBankDebitShortfall as boolean,
     timeBankMaxNegativeMinutes: intIn(raw.timeBankMaxNegativeMinutes, 'timeBankMaxNegativeMinutes', 0, 100 * 60),
+    overtimePremiumPercent: overtimePremium,
+    overtimeTier2AfterMinutes: intIn(raw.overtimeTier2AfterMinutes, 'overtimeTier2AfterMinutes', 0, 720),
+    overtimeTier2PremiumPercent: tier2Premium,
+    restDayPremiumPercent: intIn(raw.restDayPremiumPercent, 'restDayPremiumPercent', 50, 300),
+    nightPremiumPercent: intIn(raw.nightPremiumPercent, 'nightPremiumPercent', 20, 200),
   };
 }
 
