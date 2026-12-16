@@ -21,6 +21,11 @@ const labels: Record<UiLocale, Record<string, string>> = {
     l_SALARIO: 'Salário', l_DSR_HORISTA: 'DSR (horista)', l_HORA_EXTRA: 'Horas extras', l_HORA_EXTRA_FAIXA2: 'Horas extras (2ª faixa)', l_HORA_EXTRA_DSR_FERIADO: 'Horas extras em DSR/feriado', l_ADICIONAL_NOTURNO: 'Adicional noturno', l_DSR_VARIAVEIS: 'DSR sobre variáveis',
     l_SALARIO_FAMILIA: 'Salário-família', l_FALTAS_ATRASOS: 'Faltas e atrasos', l_DSR_PERDIDO: 'DSR perdido', l_INSS: 'INSS', l_IRRF: 'IRRF', l_IRRF_REDUCAO_LEI_15270: 'Redução IRRF (Lei 15.270)', l_PENSAO_ALIMENTICIA: 'Pensão alimentícia', l_VALE_TRANSPORTE: 'Vale-transporte', l_FGTS: 'FGTS (empregador)',
     k_EARNING: 'Provento', k_DEDUCTION: 'Desconto', k_INFO: 'Informativo',
+    run_kind: 'Tipo de folha', kind_MONTHLY: 'Mensal', kind_THIRTEENTH_FIRST: '13º — 1ª parcela', kind_THIRTEENTH_SECOND: '13º — 2ª parcela',
+    no_first_installment: 'Nenhuma 1ª parcela do 13º aprovada neste ano: a 2ª parcela paga o valor integral.', avos: '{avos}/12 avos', variable_average: 'média de variáveis {amount} ({months} meses)',
+    w_HOURLY_13TH_BASE: 'horista: base = valor hora × horas/mês', w_NO_FIRST_INSTALLMENT: 'sem 1ª parcela', w_NO_APPROVED_PAYROLL_FOR_AVERAGE: 'sem folhas aprovadas para média',
+    l_DECIMO_TERCEIRO: '13º salário', l_DECIMO_TERCEIRO_MEDIAS: '13º — médias de variáveis', l_DECIMO_TERCEIRO_ADIANTAMENTO: '13º — 1ª parcela', l_DECIMO_TERCEIRO_MEDIAS_ADIANTAMENTO: '13º — médias (1ª parcela)',
+    l_DECIMO_TERCEIRO_ADIANTAMENTO_DESCONTO: 'Desconto da 1ª parcela', l_INSS_13: 'INSS sobre o 13º', l_IRRF_13: 'IRRF sobre o 13º',
   },
   'zh-CN': {
     title: '巴西 CLT 薪酬', legal_note: '按现行 INSS/IRRF/FGTS 税表和工会协议（CCT）规则计算；首次发薪前请会计复核。',
@@ -42,6 +47,11 @@ const labels: Record<UiLocale, Record<string, string>> = {
     l_SALARIO: '基本工资', l_DSR_HORISTA: '时薪工休息日工资', l_HORA_EXTRA: '加班费', l_HORA_EXTRA_FAIXA2: '加班费（第二档）', l_HORA_EXTRA_DSR_FERIADO: '休息日/节假日加班费', l_ADICIONAL_NOTURNO: '夜班津贴', l_DSR_VARIAVEIS: '加班与夜班的休息日补偿',
     l_SALARIO_FAMILIA: '家庭补贴', l_FALTAS_ATRASOS: '缺勤与迟到扣款', l_DSR_PERDIDO: '旷工扣休息日工资', l_INSS: 'INSS 社保', l_IRRF: 'IRRF 个税', l_IRRF_REDUCAO_LEI_15270: 'IRRF 减免（Lei 15.270）', l_PENSAO_ALIMENTICIA: '赡养费', l_VALE_TRANSPORTE: '交通券扣款', l_FGTS: 'FGTS（雇主缴纳）',
     k_EARNING: '应发', k_DEDUCTION: '扣款', k_INFO: '仅供参考',
+    run_kind: '类型', kind_MONTHLY: '月薪', kind_THIRTEENTH_FIRST: '13 薪第一期', kind_THIRTEENTH_SECOND: '13 薪第二期',
+    no_first_installment: '本年度没有已审批的 13 薪第一期：第二期将一次付清全额。', avos: '{avos}/12 个月', variable_average: '浮动工资月均 {amount}（{months} 个月）',
+    w_HOURLY_13TH_BASE: '时薪工：按时薪×月工时估算', w_NO_FIRST_INSTALLMENT: '未发第一期', w_NO_APPROVED_PAYROLL_FOR_AVERAGE: '无已审批月薪可算平均',
+    l_DECIMO_TERCEIRO: '13 薪', l_DECIMO_TERCEIRO_MEDIAS: '13 薪（加班夜班平均）', l_DECIMO_TERCEIRO_ADIANTAMENTO: '13 薪第一期', l_DECIMO_TERCEIRO_MEDIAS_ADIANTAMENTO: '13 薪第一期（加班夜班平均）',
+    l_DECIMO_TERCEIRO_ADIANTAMENTO_DESCONTO: '扣回第一期', l_INSS_13: '13 薪 INSS', l_IRRF_13: '13 薪 IRRF（单独计税）',
   },
 };
 

@@ -40,6 +40,7 @@ export class TaxTableInput {
 
 export class PayrollRunInput {
   @IsString() @Matches(PERIOD) period!: string;
+  @IsOptional() @IsIn(['MONTHLY', 'THIRTEENTH_FIRST', 'THIRTEENTH_SECOND']) kind?: 'MONTHLY' | 'THIRTEENTH_FIRST' | 'THIRTEENTH_SECOND';
   @IsOptional() @IsUUID('4') attendancePeriodId?: string;
 }
 

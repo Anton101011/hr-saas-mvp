@@ -75,9 +75,10 @@ export function inssContribution(base: number, brackets: InssBracket[]): number 
 }
 
 /** Monthly IRRF: table tax on the calculation base, then the 2026 reduction (never below zero). */
-export function irrfTax(input: { grossTaxable: number; inss: number; dependents: number; alimony?: number }, tables: BrPayrollTables): { base: number; deduction: 'LEGAL' | 'SIMPLIFIED'; tableTax: number; reduction: number; tax: number } {
+export function irrfTax(input: { grossTaxable: number; inss: number; dependents: number; alimony?: number; allowSimplified?: boolean }, tables: BrPayrollTables): { base: number; deduction: 'LEGAL' | 'SIMPLIFIED'; tableTax: number; reduction: number; tax: number } {
   const legal = input.inss + input.dependents * tables.irrfDependentDeduction + (input.alimony ?? 0);
-  const simplified = tables.irrfSimplifiedDeduction;
+  // The simplified monthly discount applies to monthly pay only; the 13th salary is taxed exclusively with legal deductions.
+  const simplified = input.allowSimplified === false ? 0 : tables.irrfSimplifiedDeduction;
   const deduction = simplified > legal ? 'SIMPLIFIED' as const : 'LEGAL' as const;
   const base = Math.max(0, input.grossTaxable - Math.max(legal, simplified));
   const bracket = tables.irrf.find(row => row.upTo === null || base <= row.upTo) ?? tables.irrf[tables.irrf.length - 1];
@@ -219,6 +220,90 @@ export function calculateBrPayslip(input: BrPayInput): BrPayResult {
   if (net < 0) warnings.push('NEGATIVE_NET');
   if (salary.type === 'MONTHLY' && salary.amount < tables.minimumWage * salary.monthlyHours / 220) warnings.push('BELOW_MINIMUM_WAGE');
   return { lines, gross, deductions, net, inssBase, inss, irrfBase: ir.base, irrf: ir.tax, fgtsBase, fgts, hourlyRate, warnings };
+}
+
+/** Line codes of habitual variable pay whose yearly average integrates the 13th salary (and vacation pay). */
+export const VARIABLE_PAY_CODES = ['HORA_EXTRA', 'HORA_EXTRA_FAIXA2', 'HORA_EXTRA_DSR_FERIADO', 'ADICIONAL_NOTURNO', 'DSR_VARIAVEIS'] as const;
+
+/**
+ * Twelfths (avos) of the 13th salary earned in a year up to a month: a calendar month counts when the employee was
+ * employed for at least 15 days of it (Lei 4.090/1962, art. 1º, §2º).
+ */
+export function thirteenthAvos(year: number, throughMonth: number, hireDate: string | null): number {
+  let avos = 0;
+  for (let month = 1; month <= throughMonth; month++) {
+    const first = `${year}-${String(month).padStart(2, '0')}-01`;
+    const last = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+    if (hireDate !== null && hireDate > last) continue;
+    const from = hireDate !== null && hireDate > first ? hireDate : first;
+    if (days(from, last) >= 15) avos++;
+  }
+  return avos;
+}
+
+export type BrThirteenthInput = {
+  installment: 'FIRST' | 'SECOND';
+  year: number;
+  hireDate: string | null;
+  salary: { type: 'MONTHLY' | 'HOURLY'; amount: number; monthlyHours: number };
+  /** Monthly average of habitual variable pay over the approved payrolls of the year. */
+  variableAverage: number;
+  /** What the 1st installment paid, deducted from the 2nd. */
+  firstInstallmentPaid: number;
+  profile: { irrfDependents: number; alimonyPercent: number };
+  tables: BrPayrollTables;
+};
+
+/**
+ * 13th salary (Lei 4.090/1962 and 4.749/1965). The 1st installment is half of the year's amount, with no INSS or
+ * IRRF. The 2nd settles the full amount: INSS on the whole 13th, IRRF taxed exclusively (separately from the month's
+ * pay) with legal deductions only, and the 1st installment deducted. FGTS is due on each installment.
+ */
+export function calculateBrThirteenth(input: BrThirteenthInput): BrPayResult & { avos: number; full: number } {
+  const { salary, tables, profile } = input;
+  const warnings: string[] = [];
+  const lines: PayLine[] = [];
+  const add = (code: string, kind: PayLineKind, reference: string | null, amount: number): void => { if (amount > 0) lines.push({ code, kind, reference, amount }); };
+  const hourlyRate = salary.type === 'MONTHLY' ? salary.amount / salary.monthlyHours : salary.amount;
+  const monthlyBase = salary.type === 'MONTHLY' ? salary.amount : cents(salary.amount * salary.monthlyHours);
+  if (salary.type === 'HOURLY') warnings.push('HOURLY_13TH_BASE');
+  // Avos are projected to December for both installments: a full-year employee's advance is half a month's pay.
+  const avos = thirteenthAvos(input.year, 12, input.hireDate);
+  const salaryPart = cents(monthlyBase * avos / 12);
+  const variablePart = cents(input.variableAverage * avos / 12);
+  const full = salaryPart + variablePart;
+  const reference = `${avos}/12`;
+
+  if (input.installment === 'FIRST') {
+    add('DECIMO_TERCEIRO_ADIANTAMENTO', 'EARNING', reference, cents(salaryPart / 2));
+    add('DECIMO_TERCEIRO_MEDIAS_ADIANTAMENTO', 'EARNING', reference, cents(variablePart / 2));
+    const gross = lines.reduce((sum, line) => sum + line.amount, 0);
+    const fgts = cents(gross * tables.fgtsPercent / 100);
+    add('FGTS', 'INFO', `${tables.fgtsPercent}%`, fgts);
+    return { lines, gross, deductions: 0, net: gross, inssBase: 0, inss: 0, irrfBase: 0, irrf: 0, fgtsBase: gross, fgts, hourlyRate, warnings, avos, full };
+  }
+
+  add('DECIMO_TERCEIRO', 'EARNING', reference, salaryPart);
+  add('DECIMO_TERCEIRO_MEDIAS', 'EARNING', reference, variablePart);
+  const advance = Math.min(input.firstInstallmentPaid, full);
+  if (input.firstInstallmentPaid === 0 && full > 0) warnings.push('NO_FIRST_INSTALLMENT');
+  add('DECIMO_TERCEIRO_ADIANTAMENTO_DESCONTO', 'DEDUCTION', null, advance);
+  const inssBase = Math.min(full, tables.inss[tables.inss.length - 1].upTo);
+  const inss = inssContribution(full, tables.inss);
+  add('INSS_13', 'DEDUCTION', inssBase > 0 ? `${(inss / inssBase * 100).toFixed(2)}%` : null, inss);
+  const alimony = profile.alimonyPercent > 0 ? cents((full - inss) * profile.alimonyPercent / 100) : 0;
+  const ir = irrfTax({ grossTaxable: full, inss, dependents: profile.irrfDependents, alimony, allowSimplified: false }, tables);
+  add('IRRF_13', 'DEDUCTION', `${profile.irrfDependents} dep.`, ir.tax);
+  if (ir.reduction > 0) lines.push({ code: 'IRRF_REDUCAO_LEI_15270', kind: 'INFO', reference: null, amount: ir.reduction });
+  add('PENSAO_ALIMENTICIA', 'DEDUCTION', `${profile.alimonyPercent}%`, alimony);
+  const fgtsBase = full - advance;
+  const fgts = cents(fgtsBase * tables.fgtsPercent / 100);
+  add('FGTS', 'INFO', `${tables.fgtsPercent}%`, fgts);
+  const gross = lines.filter(line => line.kind === 'EARNING').reduce((sum, line) => sum + line.amount, 0);
+  const deductions = lines.filter(line => line.kind === 'DEDUCTION').reduce((sum, line) => sum + line.amount, 0);
+  const net = gross - deductions;
+  if (net < 0) warnings.push('NEGATIVE_NET');
+  return { lines, gross, deductions, net, inssBase, inss, irrfBase: ir.base, irrf: ir.tax, fgtsBase, fgts, hourlyRate, warnings, avos, full };
 }
 
 /** Business days and paid rest days (Sundays plus listed holidays falling on other days) in a date range. */
