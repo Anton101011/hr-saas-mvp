@@ -13,7 +13,7 @@ const modules: Record<string, string[]> = {
   employees: ['read', 'read_private', 'create', 'update', 'transfer', 'separate'],
   hc: ['read', 'create', 'submit', 'approve'],
   recruiting: ['read', 'create', 'update', 'offer'],
-  attendance: ['read', 'punch', 'correct', 'approve_correction'],
+  attendance: ['read', 'punch', 'correct', 'approve_correction', 'manage', 'adjust', 'close_period', 'export', 'approve_overtime'],
   leave: ['read', 'create', 'read_self', 'approve'],
   learning: ['read', 'assign', 'update_self', 'courseware_manage', 'course_manage', 'course_review', 'assessment_manage', 'survey_manage', 'trainer_notes.read', 'trainer_notes.write', 'analytics.read'],
   training: ['read', 'manage', 'enroll_self', 'attendance_manage', 'feedback_self'],
