@@ -114,3 +114,43 @@ test('an approved salary change becomes the salary from its effective date, keep
   await S.applyApprovedSalaryChange({salaryChange:{findFirst:async()=>null},employeeCompensation:{upsert:async q=>none.push(q)}},'t','a','x');
   assert.equal(none.length,0,'unknown change is ignored');
 });
+const t13=(over={})=>({installment:'SECOND',year:2026,hireDate:'2020-01-10',salary:{type:'MONTHLY',amount:600000,monthlyHours:220},variableAverage:0,firstInstallmentPaid:0,profile:{irrfDependents:0,alimonyPercent:0},tables:T,...over});
+
+test('13th salary avos: a month counts with at least 15 days employed', () => {
+  assert.equal(P.thirteenthAvos(2026,12,null),12);
+  assert.equal(P.thirteenthAvos(2026,12,'2025-03-01'),12);
+  assert.equal(P.thirteenthAvos(2026,12,'2026-07-17'),6,'17-31 July is 15 days');
+  assert.equal(P.thirteenthAvos(2026,12,'2026-07-18'),5,'14 days does not count');
+  assert.equal(P.thirteenthAvos(2026,11,'2026-07-01'),5);
+  assert.equal(P.thirteenthAvos(2026,12,'2027-01-01'),0);
+});
+
+test('13th 1st installment: half of the year amount, no INSS/IRRF, FGTS due', () => {
+  const r=P.calculateBrThirteenth(t13({installment:'FIRST'}));
+  assert.equal(r.avos,12); assert.equal(r.full,600000);
+  assert.equal(line(r,'DECIMO_TERCEIRO_ADIANTAMENTO'),300000);
+  assert.equal(r.inss,0); assert.equal(r.irrf,0); assert.equal(r.net,300000); assert.equal(r.fgts,24000);
+});
+
+test('13th 2nd installment: INSS on the whole 13th, exclusive IRRF with Lei 15.270 reduction, advance deducted', () => {
+  const r=P.calculateBrThirteenth(t13({firstInstallmentPaid:300000}));
+  assert.equal(line(r,'DECIMO_TERCEIRO'),600000);
+  assert.equal(line(r,'DECIMO_TERCEIRO_ADIANTAMENTO_DESCONTO'),300000);
+  assert.equal(line(r,'INSS_13'),64151);
+  assert.equal(r.irrfBase,535849); assert.equal(line(r,'IRRF_13'),38510,'public example: R$ 6.000 13th -> IRRF R$ 385,10');
+  assert.equal(line(r,'IRRF_REDUCAO_LEI_15270'),17975);
+  assert.equal(r.net,600000-300000-64151-38510); assert.equal(r.fgts,24000,'FGTS on the balance only');
+  assert.deepEqual(r.warnings,[]);
+});
+
+test('13th for a mid-year hire with variable-pay average; IRRF on the 13th ignores the simplified discount', () => {
+  const first=P.calculateBrThirteenth(t13({installment:'FIRST',hireDate:'2026-07-17',salary:{type:'MONTHLY',amount:300000,monthlyHours:220},variableAverage:30000}));
+  assert.equal(first.avos,6); assert.equal(first.net,75000+7500);
+  const second=P.calculateBrThirteenth(t13({hireDate:'2026-07-17',salary:{type:'MONTHLY',amount:300000,monthlyHours:220},variableAverage:30000,firstInstallmentPaid:first.net}));
+  assert.equal(second.full,165000); assert.equal(line(second,'DECIMO_TERCEIRO_MEDIAS'),15000);
+  assert.equal(second.inss,12419); assert.equal(second.irrf,0); assert.equal(second.net,165000-82500-12419);
+  const ir=P.irrfTax({grossTaxable:300000,inss:24860,dependents:0,allowSimplified:false},T);
+  assert.equal(ir.deduction,'LEGAL'); assert.equal(ir.base,275140); assert.equal(ir.tableTax,2420); assert.equal(ir.tax,0);
+  const none=P.calculateBrThirteenth(t13());
+  assert.ok(none.warnings.includes('NO_FIRST_INSTALLMENT')); assert.equal(none.net,600000-64151-38510);
+});

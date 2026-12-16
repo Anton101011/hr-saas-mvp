@@ -5,7 +5,7 @@ import { rolesForPermission } from '../../platform/authorization-policy';
 import { pagination } from '../../platform/list-query';
 import { PrismaService } from '../../prisma.service';
 import { TimeClockService } from '../../attendance/time-clock.service';
-import { BR_DEFAULT_TABLES, calculateBrPayslip, monthCalendar, normalizeTables, tablesFor, type BrPayInput, type PayLine } from './payroll-br';
+import { BR_DEFAULT_TABLES, VARIABLE_PAY_CODES, calculateBrPayslip, calculateBrThirteenth, monthCalendar, normalizeTables, tablesFor, type BrPayInput, type BrPayrollTables, type BrPayResult, type PayLine } from './payroll-br';
 import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput } from './payroll-br.dto';
 
 type Tx = Prisma.TransactionClient;
@@ -18,7 +18,14 @@ export const LINE_LABELS: Record<string, string> = {
   HORA_EXTRA_DSR_FERIADO: 'Horas extras em DSR/feriado', ADICIONAL_NOTURNO: 'Adicional noturno', DSR_VARIAVEIS: 'DSR sobre horas extras e adicional noturno',
   SALARIO_FAMILIA: 'Salário-família', FALTAS_ATRASOS: 'Faltas e atrasos', DSR_PERDIDO: 'DSR perdido por falta injustificada', INSS: 'INSS',
   IRRF: 'IRRF', IRRF_REDUCAO_LEI_15270: 'Redução IRRF (Lei 15.270/2025)', PENSAO_ALIMENTICIA: 'Pensão alimentícia', VALE_TRANSPORTE: 'Vale-transporte', FGTS: 'FGTS (depósito do empregador)',
+  DECIMO_TERCEIRO: '13º salário', DECIMO_TERCEIRO_MEDIAS: '13º salário — médias de horas extras e adicional noturno',
+  DECIMO_TERCEIRO_ADIANTAMENTO: '13º salário — 1ª parcela', DECIMO_TERCEIRO_MEDIAS_ADIANTAMENTO: '13º salário — médias (1ª parcela)',
+  DECIMO_TERCEIRO_ADIANTAMENTO_DESCONTO: 'Desconto da 1ª parcela do 13º', INSS_13: 'INSS sobre o 13º', IRRF_13: 'IRRF sobre o 13º (tributação exclusiva)',
 };
+
+type RunKind = 'MONTHLY' | 'THIRTEENTH_FIRST' | 'THIRTEENTH_SECOND';
+/** The payslip batch label: the month for monthly payroll, a year-scoped label for each 13th installment. */
+export const batchPeriodFor = (kind: RunKind, period: string): string => kind === 'MONTHLY' ? period : `${period.slice(0, 4)}-13.${kind === 'THIRTEENTH_FIRST' ? 1 : 2}`;
 
 const dayOf = (value: Date): string => value.toISOString().slice(0, 10);
 const dateOnly = (value: string): Date => new Date(`${value}T00:00:00.000Z`);
@@ -91,7 +98,7 @@ export class BrPayrollService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
   private async assertNotApproved(tx: Tx, tenantId: string, effectiveFrom: string): Promise<void> {
-    const approved = await tx.payrollRun.findFirst({ where: { tenantId, status: 'APPROVED', period: { gte: effectiveFrom.slice(0, 7) } }, select: { period: true } });
+    const approved = await tx.payrollRun.findFirst({ where: { tenantId, status: 'APPROVED', kind: 'MONTHLY', period: { gte: effectiveFrom.slice(0, 7) } }, select: { period: true } });
     if (approved) throw new ConflictException(`Payroll ${approved.period} is already approved; a salary effective ${effectiveFrom} would change it`);
   }
 
@@ -100,7 +107,7 @@ export class BrPayrollService {
     this.tenantWide(actor, 'payroll.import');
     const employees = await this.prisma.employee.findMany({ where: { tenantId: actor.tenantId, employeeNo: { in: input.rows.map(row => row.employeeNo) } }, select: { id: true, employeeNo: true } });
     const byNo = new Map(employees.map(row => [row.employeeNo, row.id]));
-    const approved = await this.prisma.payrollRun.findFirst({ where: { tenantId: actor.tenantId, status: 'APPROVED' }, orderBy: { period: 'desc' }, select: { period: true } });
+    const approved = await this.prisma.payrollRun.findFirst({ where: { tenantId: actor.tenantId, status: 'APPROVED', kind: 'MONTHLY' }, orderBy: { period: 'desc' }, select: { period: true } });
     const errors: { row: number; employeeNo: string; error: string }[] = [], seen = new Set<string>();
     input.rows.forEach((row, index) => {
       const n = index + 1, key = `${row.employeeNo}|${row.effectiveFrom}`;
@@ -173,8 +180,8 @@ export class BrPayrollService {
   }
 
   // ---------- runs ----------
-  private publicRun(row: { id: string; period: string; attendancePeriodId: string | null; status: string; version: number; tablesEffectiveFrom: Date | null; tablesSource: string | null; totals: Prisma.JsonValue; batchId: string | null; calculatedAt: Date | null; approvedAt: Date | null; createdAt: Date }) {
-    return { id: row.id, period: row.period, attendancePeriodId: row.attendancePeriodId, status: row.status, version: row.version, tablesEffectiveFrom: row.tablesEffectiveFrom ? dayOf(row.tablesEffectiveFrom) : null, tablesSource: row.tablesSource, totals: row.totals, batchId: row.batchId, calculatedAt: row.calculatedAt?.toISOString() ?? null, approvedAt: row.approvedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() };
+  private publicRun(row: { id: string; period: string; kind: RunKind; attendancePeriodId: string | null; status: string; version: number; tablesEffectiveFrom: Date | null; tablesSource: string | null; totals: Prisma.JsonValue; batchId: string | null; calculatedAt: Date | null; approvedAt: Date | null; createdAt: Date }) {
+    return { id: row.id, period: row.period, kind: row.kind, attendancePeriodId: row.attendancePeriodId, status: row.status, version: row.version, tablesEffectiveFrom: row.tablesEffectiveFrom ? dayOf(row.tablesEffectiveFrom) : null, tablesSource: row.tablesSource, totals: row.totals, batchId: row.batchId, calculatedAt: row.calculatedAt?.toISOString() ?? null, approvedAt: row.approvedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() };
   }
   async runs(actor: ActorContext) {
     this.tenantWide(actor, 'payroll.import');
@@ -184,18 +191,27 @@ export class BrPayrollService {
   async createRun(actor: ActorContext, input: PayrollRunInput) {
     this.tenantWide(actor, 'payroll.import');
     const { start, end } = monthBounds(input.period);
+    const kind: RunKind = input.kind ?? 'MONTHLY';
+    const month = Number(input.period.slice(5, 7)), year = input.period.slice(0, 4);
+    if (kind === 'THIRTEENTH_SECOND' && month !== 12) throw new BadRequestException('The 2nd installment of the 13th salary is paid in December');
+    if (kind === 'THIRTEENTH_FIRST' && (month < 2 || month > 11)) throw new BadRequestException('The 1st installment of the 13th salary is paid between February and November');
+    if (kind !== 'MONTHLY' && input.attendancePeriodId) throw new BadRequestException('A 13th-salary run does not use an attendance period');
+    const label = kind === 'MONTHLY' ? input.period : `${kind} ${year}`;
     return this.prisma.$transaction(async tx => {
-      if (await tx.payrollRun.findFirst({ where: { tenantId: actor.tenantId, period: input.period, status: { not: 'CANCELLED' } }, select: { id: true } })) throw new ConflictException(`A payroll run for ${input.period} already exists`);
+      const duplicate = kind === 'MONTHLY'
+        ? { period: input.period, kind }
+        : { period: { startsWith: `${year}-` }, kind };
+      if (await tx.payrollRun.findFirst({ where: { tenantId: actor.tenantId, status: { not: 'CANCELLED' }, ...duplicate }, select: { id: true } })) throw new ConflictException(`A payroll run for ${label} already exists`);
       // The attendance period that feeds variable pay: the one given, or the one that covers exactly this month.
-      const attendance = input.attendancePeriodId
+      const attendance = kind !== 'MONTHLY' ? null : input.attendancePeriodId
         ? await tx.attendancePeriod.findFirst({ where: { tenantId: actor.tenantId, id: input.attendancePeriodId }, select: { id: true } })
         : await tx.attendancePeriod.findFirst({ where: { tenantId: actor.tenantId, startDate: dateOnly(start), endDate: dateOnly(end) }, select: { id: true } });
       if (input.attendancePeriodId && !attendance) throw new NotFoundException('Attendance period not found');
-      const row = await tx.payrollRun.create({ data: { tenantId: actor.tenantId, period: input.period, attendancePeriodId: attendance?.id ?? null, createdByUserId: actor.userId } });
-      await this.audit(tx, actor, 'payroll.run.create', 'payroll_run', row.id, { period: input.period, attendancePeriodId: row.attendancePeriodId });
+      const row = await tx.payrollRun.create({ data: { tenantId: actor.tenantId, period: input.period, kind, attendancePeriodId: attendance?.id ?? null, createdByUserId: actor.userId } });
+      await this.audit(tx, actor, 'payroll.run.create', 'payroll_run', row.id, { period: input.period, kind, attendancePeriodId: row.attendancePeriodId });
       return this.publicRun(row);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch(error => {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException(`A payroll run for ${input.period} already exists`);
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException(`A payroll run for ${label} already exists`);
       throw error;
     });
   }
@@ -216,6 +232,7 @@ export class BrPayrollService {
     const overrides = await this.prisma.payrollTaxTable.findMany({ where: { tenantId: actor.tenantId, country: 'BR' } });
     const table = tablesFor(end, overrides.map(row => ({ effectiveFrom: dayOf(row.effectiveFrom), tables: row.tables })));
     if (!table) throw new ConflictException(`No statutory tables cover ${run.period}; add them under payroll tables`);
+    if (run.kind !== 'MONTHLY') return this.calculateThirteenth(actor, run, input.expectedVersion, table, started);
 
     const employees = await this.prisma.employee.findMany({ where: { tenantId: actor.tenantId, status: { in: [...LIVE_STATUSES] }, OR: [{ hireDate: null }, { hireDate: { lte: dateOnly(end) } }] }, select: { id: true, employeeNo: true, fullName: true, hireDate: true }, orderBy: { employeeNo: 'asc' } });
     const ids = employees.map(row => row.id);
@@ -274,17 +291,94 @@ export class BrPayrollService {
       employees: totals.employees, withWarnings: totals.withWarnings, gross: money(totals.gross), deductions: money(totals.deductions), net: money(totals.net), inss: money(totals.inss), irrf: money(totals.irrf), fgts: money(totals.fgts),
       missingSalary: missingSalary.length, missingSalarySample: missingSalary.slice(0, 20), attendanceStatus, calendar, durationMs: 0,
     };
+    return this.persistCalculation(actor, run, input.expectedVersion, items, summary, table, started);
+  }
+
+  /** Replaces the run's results in one transaction, guarded by the version the calculation started from. */
+  private async persistCalculation(actor: ActorContext, run: { id: string; period: string; kind: RunKind }, expectedVersion: number, items: Prisma.PayrollRunItemCreateManyInput[], summary: Record<string, unknown> & { employees: number; durationMs: number }, table: { effectiveFrom: string; source: string }, started: number) {
     const saved = await this.prisma.$transaction(async tx => {
-      const claimed = await tx.payrollRun.updateMany({ where: { id: run.id, version: input.expectedVersion, status: { in: ['DRAFT', 'CALCULATED'] } }, data: { version: { increment: 1 } } });
+      const claimed = await tx.payrollRun.updateMany({ where: { id: run.id, version: expectedVersion, status: { in: ['DRAFT', 'CALCULATED'] } }, data: { version: { increment: 1 } } });
       if (!claimed.count) throw new ConflictException('Payroll run changed during calculation; refresh and retry');
       await tx.payrollRunItem.deleteMany({ where: { tenantId: actor.tenantId, runId: run.id } });
       for (let i = 0; i < items.length; i += ITEM_CHUNK) await tx.payrollRunItem.createMany({ data: items.slice(i, i + ITEM_CHUNK) });
       summary.durationMs = Date.now() - started;
       const row = await tx.payrollRun.update({ where: { id: run.id }, data: { status: 'CALCULATED', calculatedAt: new Date(), tablesEffectiveFrom: dateOnly(table.effectiveFrom), tablesSource: table.source, totals: summary as unknown as Prisma.InputJsonValue } });
-      await this.audit(tx, actor, 'payroll.run.calculate', 'payroll_run', run.id, { period: run.period, employees: totals.employees, missingSalary: missingSalary.length, tables: table.effectiveFrom });
+      await this.audit(tx, actor, 'payroll.run.calculate', 'payroll_run', run.id, { period: run.period, kind: run.kind, employees: summary.employees, missingSalary: summary.missingSalary, tables: table.effectiveFrom });
       return row;
     }, { timeout: 300_000 });
     return this.publicRun(saved);
+  }
+
+  /** Per employee: approved monthly payrolls of the year before `beforePeriod`, and their habitual variable pay. */
+  private async variablePay(tenantId: string, year: string, beforePeriod: string): Promise<Map<string, { months: number; total: number }>> {
+    const rows = await this.prisma.$queryRaw<{ employeeId: string; months: number; total: string }[]>`
+      SELECT i."employeeId" AS "employeeId", COUNT(DISTINCT i.id)::int AS months,
+             COALESCE(SUM((l->>'amount')::numeric) FILTER (WHERE l->>'code' = ANY(${[...VARIABLE_PAY_CODES]}::text[])), 0)::text AS total
+      FROM "PayrollRunItem" i
+      JOIN "PayrollRun" r ON r.id = i."runId" AND r."tenantId" = i."tenantId"
+      LEFT JOIN LATERAL jsonb_array_elements(i.lines::jsonb) l ON true
+      WHERE r."tenantId" = ${tenantId}::uuid AND r.status = 'APPROVED' AND r.kind = 'MONTHLY'
+        AND r.period >= ${`${year}-01`} AND r.period < ${beforePeriod}
+      GROUP BY i."employeeId"`;
+    return new Map(rows.map(row => [row.employeeId, { months: row.months, total: toCents(row.total) }]));
+  }
+
+  /** 13th-salary installment for every live employee with a salary; variable pay is averaged from approved payrolls. */
+  private async calculateThirteenth(actor: ActorContext, run: { id: string; period: string; kind: RunKind }, expectedVersion: number, table: { effectiveFrom: string; tables: BrPayrollTables; source: string }, started: number) {
+    const year = run.period.slice(0, 4);
+    const installment = run.kind === 'THIRTEENTH_FIRST' ? 'FIRST' as const : 'SECOND' as const;
+    // The 1st installment covers employees hired by its payment month; the 2nd everyone hired during the year.
+    const end = installment === 'FIRST' ? monthBounds(run.period).end : `${year}-12-31`;
+    const employees = await this.prisma.employee.findMany({ where: { tenantId: actor.tenantId, status: { in: [...LIVE_STATUSES] }, OR: [{ hireDate: null }, { hireDate: { lte: dateOnly(end) } }] }, select: { id: true, employeeNo: true, fullName: true, hireDate: true }, orderBy: { employeeNo: 'asc' } });
+    const ids = employees.map(row => row.id);
+    const firstRun = installment === 'SECOND'
+      ? await this.prisma.payrollRun.findFirst({ where: { tenantId: actor.tenantId, kind: 'THIRTEENTH_FIRST', status: 'APPROVED', period: { startsWith: `${year}-` } }, select: { id: true } })
+      : null;
+    const [compensations, profiles, variable, firstItems] = await Promise.all([
+      this.prisma.employeeCompensation.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids }, effectiveFrom: { lte: dateOnly(end) } }, orderBy: { effectiveFrom: 'desc' } }),
+      this.prisma.employeePayrollProfile.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids } } }),
+      this.variablePay(actor.tenantId, year, run.period),
+      firstRun ? this.prisma.payrollRunItem.findMany({ where: { tenantId: actor.tenantId, runId: firstRun.id }, select: { employeeId: true, gross: true } }) : Promise.resolve([]),
+    ]);
+    const salaryBy = new Map<string, (typeof compensations)[number]>();
+    for (const row of compensations) if (!salaryBy.has(row.employeeId)) salaryBy.set(row.employeeId, row);
+    const profileBy = new Map(profiles.map(row => [row.employeeId, row]));
+    const firstBy = new Map(firstItems.map(row => [row.employeeId, toCents(row.gross)]));
+
+    const items: Prisma.PayrollRunItemCreateManyInput[] = [];
+    const missingSalary: string[] = [];
+    const totals = { employees: 0, gross: 0, deductions: 0, net: 0, inss: 0, irrf: 0, fgts: 0, withWarnings: 0 };
+    for (const employee of employees) {
+      const salary = salaryBy.get(employee.id);
+      if (!salary) { missingSalary.push(employee.employeeNo); continue; }
+      const profile = profileBy.get(employee.id);
+      const pay = variable.get(employee.id);
+      const variableAverage = pay && pay.months > 0 ? Math.round(pay.total / pay.months) : 0;
+      const result: BrPayResult & { avos: number; full: number } = calculateBrThirteenth({
+        installment, year: Number(year), hireDate: employee.hireDate ? dayOf(employee.hireDate) : null,
+        salary: { type: salary.salaryType, amount: toCents(salary.amount), monthlyHours: salary.monthlyHours },
+        variableAverage, firstInstallmentPaid: firstBy.get(employee.id) ?? 0,
+        profile: { irrfDependents: profile?.irrfDependents ?? 0, alimonyPercent: profile ? Number(profile.alimonyPercent) : 0 },
+        tables: table.tables,
+      });
+      if (result.avos === 0) continue;
+      const warnings = [...result.warnings];
+      if (!pay) warnings.push('NO_APPROVED_PAYROLL_FOR_AVERAGE');
+      totals.employees++; totals.gross += result.gross; totals.deductions += result.deductions; totals.net += result.net; totals.inss += result.inss; totals.irrf += result.irrf; totals.fgts += result.fgts;
+      if (warnings.length) totals.withWarnings++;
+      items.push({
+        tenantId: actor.tenantId, runId: run.id, employeeId: employee.id, employeeNo: employee.employeeNo, fullName: employee.fullName,
+        gross: money(result.gross), deductions: money(result.deductions), net: money(result.net), inss: money(result.inss), irrf: money(result.irrf), fgts: money(result.fgts),
+        lines: result.lines.map(line => ({ ...line, amount: money(line.amount) })) as unknown as Prisma.InputJsonValue,
+        inputs: { installment, avos: result.avos, full: money(result.full), salary: { type: salary.salaryType, amount: salary.amount.toFixed(2), monthlyHours: salary.monthlyHours, effectiveFrom: dayOf(salary.effectiveFrom) }, variableAverage: money(variableAverage), monthsAveraged: pay?.months ?? 0, firstInstallmentPaid: money(firstBy.get(employee.id) ?? 0), profile: { irrfDependents: profile?.irrfDependents ?? 0, alimonyPercent: profile ? Number(profile.alimonyPercent) : 0 }, inssBase: money(result.inssBase), irrfBase: money(result.irrfBase), fgtsBase: money(result.fgtsBase) } as unknown as Prisma.InputJsonValue,
+        warnings,
+      });
+    }
+    const summary = {
+      employees: totals.employees, withWarnings: totals.withWarnings, gross: money(totals.gross), deductions: money(totals.deductions), net: money(totals.net), inss: money(totals.inss), irrf: money(totals.irrf), fgts: money(totals.fgts),
+      missingSalary: missingSalary.length, missingSalarySample: missingSalary.slice(0, 20), attendanceStatus: null, calendar: null, firstInstallmentRunId: firstRun?.id ?? null, durationMs: 0,
+    };
+    return this.persistCalculation(actor, run, expectedVersion, items, summary, table, started);
   }
 
   async run(actor: ActorContext, id: string, query: PayrollRunItemsQuery) {
@@ -310,13 +404,23 @@ export class BrPayrollService {
         const period = await tx.attendancePeriod.findFirst({ where: { tenantId: actor.tenantId, id: run.attendancePeriodId }, select: { status: true, code: true } });
         if (!period || !['CLOSED', 'EXPORTED'].includes(period.status)) throw new ConflictException(`Close attendance period ${period?.code ?? ''} before approving payroll`);
       }
-      if (await tx.payrollBatch.findFirst({ where: { tenantId: actor.tenantId, period: run.period, currency: 'BRL' }, select: { id: true } })) throw new ConflictException(`A payslip batch for ${run.period} BRL already exists`);
+      const year = run.period.slice(0, 4);
+      if (run.kind === 'THIRTEENTH_SECOND') {
+        const first = await tx.payrollRun.findFirst({ where: { tenantId: actor.tenantId, kind: 'THIRTEENTH_FIRST', status: { not: 'CANCELLED' }, period: { startsWith: `${year}-` } }, select: { id: true, status: true } });
+        if (first && first.status !== 'APPROVED') throw new ConflictException('Approve or cancel the 1st installment of the 13th salary first');
+        // The deduction of the advance was taken from the approved 1st installment at calculation time.
+        const usedFirst = (run.totals as { firstInstallmentRunId?: string | null } | null)?.firstInstallmentRunId ?? null;
+        if (usedFirst !== (first?.id ?? null)) throw new ConflictException('The 1st installment changed after this calculation; recalculate');
+      }
+      if (run.kind === 'THIRTEENTH_FIRST' && await tx.payrollRun.findFirst({ where: { tenantId: actor.tenantId, kind: 'THIRTEENTH_SECOND', status: 'APPROVED', period: { startsWith: `${year}-` } }, select: { id: true } })) throw new ConflictException('The 13th salary of this year is already settled');
+      const batchPeriod = batchPeriodFor(run.kind, run.period);
+      if (await tx.payrollBatch.findFirst({ where: { tenantId: actor.tenantId, period: batchPeriod, currency: 'BRL' }, select: { id: true } })) throw new ConflictException(`A payslip batch for ${batchPeriod} BRL already exists`);
       const items = await tx.payrollRunItem.findMany({ where: { tenantId: actor.tenantId, runId: id }, orderBy: { employeeNo: 'asc' } });
       if (!items.length) throw new ConflictException('The run has no calculated payslips');
       const negative = items.find(item => item.net.isNegative());
       if (negative) throw new ConflictException(`Net pay is negative for ${negative.employeeNo}; fix the inputs and recalculate`);
       const at = new Date();
-      const batch = await tx.payrollBatch.create({ data: { tenantId: actor.tenantId, period: run.period, currency: 'BRL', status: 'IMPORTED', uploadedByUserId: actor.userId, sourceFileKey: `payroll-run:${id}` }, select: { id: true } });
+      const batch = await tx.payrollBatch.create({ data: { tenantId: actor.tenantId, period: batchPeriod, currency: 'BRL', status: 'IMPORTED', uploadedByUserId: actor.userId, sourceFileKey: `payroll-run:${id}` }, select: { id: true } });
       for (const item of items) {
         const lines = (item.lines as unknown as (Omit<PayLine, 'amount'> & { amount: string })[]).map((line, sortOrder): Prisma.PayslipLineUncheckedCreateWithoutPayslipInput => ({
           itemName: `${LINE_LABELS[line.code] ?? line.code}${line.reference ? ` (${line.reference})` : ''}${line.kind === 'INFO' ? ' — informativo' : ''}`,
@@ -326,7 +430,7 @@ export class BrPayrollService {
       }
       const claimed = await tx.payrollRun.updateMany({ where: { id, version: input.expectedVersion, status: 'CALCULATED' }, data: { status: 'APPROVED', version: { increment: 1 }, batchId: batch.id, approvedAt: at, approvedByUserId: actor.userId } });
       if (!claimed.count) throw new ConflictException('Payroll run changed concurrently; refresh and retry');
-      await this.audit(tx, actor, 'payroll.run.approve', 'payroll_run', id, { period: run.period, payslips: items.length, batchId: batch.id });
+      await this.audit(tx, actor, 'payroll.run.approve', 'payroll_run', id, { period: run.period, kind: run.kind, payslips: items.length, batchId: batch.id });
       return this.publicRun(await tx.payrollRun.findUniqueOrThrow({ where: { id } }));
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 300_000 });
   }

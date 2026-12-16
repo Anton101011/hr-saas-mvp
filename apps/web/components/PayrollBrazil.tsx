@@ -15,6 +15,7 @@ type CompensationHistory = { employee: { id: string; employeeNo: string; fullNam
 const text = (value: FormDataEntryValue | undefined): string => String(value ?? '').trim();
 const lastMonth = (): string => { const at = new Date(); at.setDate(1); at.setMonth(at.getMonth() - 1); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`; };
 const brl = (value: string | null | undefined): string => value == null ? '—' : formatBrl(value);
+const RUN_KINDS = ['MONTHLY', 'THIRTEENTH_FIRST', 'THIRTEENTH_SECOND'] as const;
 
 /** Brazilian CLT payroll: monthly runs fed by the closed attendance period, salaries, and statutory tables. */
 export function PayrollBrazil({ api, canPublish }: { api: WorkspaceApi; canPublish: boolean }) {
@@ -53,11 +54,13 @@ function Runs({ api, L, act, busy, revision, canPublish }: Shared & { canPublish
   });
   const approve = (run: PayrollRun) => { if (window.confirm(L('confirm_approve', { period: run.period }))) void act(() => api(`/payroll/br/runs/${run.id}/approve`, 'POST', { expectedVersion: run.version }), `${L('approved')}. ${L('approved_note')}`); };
   return <>
-    <form className="inline-form" onSubmit={event => { const data = formData(event); void act(async () => { const run = await api<PayrollRun>('/payroll/br/runs', 'POST', { period: text(data.period) }); setOpenId(run.id); }); }}>
-      <label>{L('period')}<input type="month" name="period" required defaultValue={lastMonth()} /></label><button className="primary" disabled={busy}>{L('create_run')}</button></form>
+    <form className="inline-form" onSubmit={event => { const data = formData(event); void act(async () => { const run = await api<PayrollRun>('/payroll/br/runs', 'POST', { period: text(data.period), kind: text(data.kind) || 'MONTHLY' }); setOpenId(run.id); }); }}>
+      <label>{L('period')}<input type="month" name="period" required defaultValue={lastMonth()} /></label>
+      <label>{L('run_kind')}<select name="kind" defaultValue="MONTHLY">{RUN_KINDS.map(kind => <option key={kind} value={kind}>{L(`kind_${kind}`)}</option>)}</select></label>
+      <button className="primary" disabled={busy}>{L('create_run')}</button></form>
     {runs.error && <p className="notice">{runs.error}</p>}
-    <div className="table-scroll"><table><thead><tr><th>{L('period')}</th><th>Status</th><th>{L('employees')}</th><th>{L('gross')}</th><th>{L('net')}</th><th>{L('inss')}</th><th>{L('irrf')}</th><th>{L('fgts')}</th><th>{L('warnings')}</th><th></th></tr></thead>
-      <tbody>{runs.data?.map(run => <tr key={run.id}><td>{run.period}</td><td>{L(`status_${run.status}`)}</td><td>{run.totals?.employees ?? '—'}</td><td>{brl(run.totals?.gross)}</td><td>{brl(run.totals?.net)}</td><td>{brl(run.totals?.inss)}</td><td>{brl(run.totals?.irrf)}</td><td>{brl(run.totals?.fgts)}</td><td>{run.totals ? `${run.totals.withWarnings} ${L('with_warnings')}` : '—'}</td><td>
+    <div className="table-scroll"><table><thead><tr><th>{L('period')}</th><th>{L('run_kind')}</th><th>Status</th><th>{L('employees')}</th><th>{L('gross')}</th><th>{L('net')}</th><th>{L('inss')}</th><th>{L('irrf')}</th><th>{L('fgts')}</th><th>{L('warnings')}</th><th></th></tr></thead>
+      <tbody>{runs.data?.map(run => <tr key={run.id}><td>{run.period}</td><td>{L(`kind_${run.kind}`)}</td><td>{L(`status_${run.status}`)}</td><td>{run.totals?.employees ?? '—'}</td><td>{brl(run.totals?.gross)}</td><td>{brl(run.totals?.net)}</td><td>{brl(run.totals?.inss)}</td><td>{brl(run.totals?.irrf)}</td><td>{brl(run.totals?.fgts)}</td><td>{run.totals ? `${run.totals.withWarnings} ${L('with_warnings')}` : '—'}</td><td>
         <button disabled={busy} onClick={() => setOpenId(openId === run.id ? '' : run.id)}>{L('open')}</button>
         {(run.status === 'DRAFT' || run.status === 'CALCULATED') && <button className="primary" disabled={busy} onClick={() => void calculate(run)}>{run.status === 'DRAFT' ? L('calculate') : L('recalculate')}</button>}
         {canPublish && run.status === 'CALCULATED' && <button disabled={busy} onClick={() => approve(run)}>{L('approve')}</button>}
@@ -76,10 +79,11 @@ function RunDetail({ api, L, revision, id }: Shared & { id: string }) {
   const pages = data.data ? Math.max(1, Math.ceil(data.data.total / data.data.pageSize)) : 1;
   return <article className="budget-card" aria-label={run?.period ?? ''}>
     {data.error && <p className="notice">{data.error}</p>}
-    {run && <h4>{run.period} · {L(`status_${run.status}`)}{run.tablesEffectiveFrom ? ` · ${L('tables_used', { date: run.tablesEffectiveFrom, source: L(`source_${run.tablesSource ?? 'DEFAULT'}`) })}` : ''}</h4>}
+    {run && <h4>{run.period} · {L(`kind_${run.kind}`)} · {L(`status_${run.status}`)}{run.tablesEffectiveFrom ? ` · ${L('tables_used', { date: run.tablesEffectiveFrom, source: L(`source_${run.tablesSource ?? 'DEFAULT'}`) })}` : ''}</h4>}
     {totals && totals.missingSalary > 0 && <p role="alert" className="notice">{L('missing_salary', { count: totals.missingSalary, list: totals.missingSalarySample.join(', ') })}</p>}
-    {run && !run.attendancePeriodId && <p className="notice">{L('no_attendance_period')}</p>}
-    {totals?.attendanceStatus && <p className="muted">{L('attendance_status', { status: totals.attendanceStatus })} · {totals.calendar.businessDays}/{totals.calendar.restDays}</p>}
+    {run && run.kind === 'MONTHLY' && !run.attendancePeriodId && <p className="notice">{L('no_attendance_period')}</p>}
+    {run && run.kind === 'THIRTEENTH_SECOND' && totals && !totals.firstInstallmentRunId && <p className="notice">{L('no_first_installment')}</p>}
+    {totals?.attendanceStatus && <p className="muted">{L('attendance_status', { status: totals.attendanceStatus })}{totals.calendar ? ` · ${totals.calendar.businessDays}/${totals.calendar.restDays}` : ''}</p>}
     <form className="inline-form" onSubmit={event => { const values = formData(event); setFilter({ search: text(values.search), warningsOnly: values.warningsOnly === 'on' }); setPage(1); }}>
       <label>{L('employee')}<input name="search" defaultValue={filter.search} maxLength={100} /></label><label><input type="checkbox" name="warningsOnly" defaultChecked={filter.warningsOnly} /> {L('warnings_only')}</label><button>{L('search')}</button></form>
     <div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('gross')}</th><th>{L('deductions')}</th><th>{L('net')}</th><th>{L('inss')}</th><th>{L('irrf')}</th><th>{L('fgts')}</th><th>{L('warnings')}</th></tr></thead>
@@ -91,13 +95,13 @@ function RunDetail({ api, L, revision, id }: Shared & { id: string }) {
 }
 
 function Payslip({ L, item }: { L: Label; item: PayrollRunItem }) {
-  const inputs = item.inputs as { hourlyRate?: number; inssBase?: string; irrfBase?: string; fgtsBase?: string; ruleSetCode?: string | null };
+  const inputs = item.inputs as { hourlyRate?: number; inssBase?: string; irrfBase?: string; fgtsBase?: string; ruleSetCode?: string | null; avos?: number; variableAverage?: string; monthsAveraged?: number };
   return <article className="budget-card" aria-label={`${item.employeeNo} ${L('lines')}`}>
     <h4>{item.employeeNo} · {item.fullName}</h4>
     <table><thead><tr><th>{L('lines')}</th><th>{L('reference')}</th><th>{L('k_EARNING')}</th><th>{L('k_DEDUCTION')}</th><th>{L('k_INFO')}</th></tr></thead>
       <tbody>{item.lines.map(line => <tr key={line.code}><td>{L(`l_${line.code}`)}</td><td>{line.reference ?? ''}</td><td>{line.kind === 'EARNING' ? brl(line.amount) : ''}</td><td>{line.kind === 'DEDUCTION' ? brl(line.amount) : ''}</td><td>{line.kind === 'INFO' ? brl(line.amount) : ''}</td></tr>)}
         <tr><td><strong>{L('net')}</strong></td><td></td><td>{brl(item.gross)}</td><td>{brl(item.deductions)}</td><td><strong>{brl(item.net)}</strong></td></tr></tbody></table>
-    <p className="muted">{L('inputs')}: {L('hourly_rate')} {inputs.hourlyRate !== undefined ? formatBrl(inputs.hourlyRate) : '—'} · INSS {brl(inputs.inssBase)} · IRRF {brl(inputs.irrfBase)} · FGTS {brl(inputs.fgtsBase)}{inputs.ruleSetCode ? ` · ${inputs.ruleSetCode}` : ''}</p>
+    <p className="muted">{L('inputs')}: {inputs.avos !== undefined ? `${L('avos', { avos: inputs.avos })} · ${L('variable_average', { amount: brl(inputs.variableAverage), months: inputs.monthsAveraged ?? 0 })}` : `${L('hourly_rate')} ${inputs.hourlyRate !== undefined ? formatBrl(inputs.hourlyRate) : '—'}`} · INSS {brl(inputs.inssBase)} · IRRF {brl(inputs.irrfBase)} · FGTS {brl(inputs.fgtsBase)}{inputs.ruleSetCode ? ` · ${inputs.ruleSetCode}` : ''}</p>
   </article>;
 }
 
