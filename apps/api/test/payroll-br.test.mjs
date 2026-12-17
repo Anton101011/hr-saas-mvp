@@ -254,3 +254,15 @@ test('dismissal for cause pays salary balance and vested vacation (double when o
   const missing=P.calculateBrTermination(term({fgtsBalance:0}));
   assert.ok(missing.warnings.includes('FGTS_BALANCE_MISSING'));
 });
+test('salary changed inside the month: each salary pays its commercial days, with admission and vacation', () => {
+  const split=P.calculateBrPayslip(base({salary:{type:'MONTHLY',amount:360000,monthlyHours:220},salarySegments:[{from:'2026-02-01',amount:300000},{from:'2026-03-16',amount:360000}]}));
+  assert.equal(line(split,'SALARIO'),330000); assert.equal(split.lines.find(l=>l.code==='SALARIO').reference,'15d + 15d');
+  assert.ok(split.warnings.includes('SALARY_SPLIT_IN_MONTH'));
+  assert.equal(split.inss,P.inssContribution(330000,T.inss),'INSS on the split salary');
+  const hired=P.calculateBrPayslip(base({hireDate:'2026-03-10',salary:{type:'MONTHLY',amount:360000,monthlyHours:220},salarySegments:[{from:'2026-03-10',amount:300000},{from:'2026-03-16',amount:360000}]}));
+  assert.equal(line(hired,'SALARIO'),240000,'6 days at 3.000 from the 10th, 15 at 3.600');
+  const vac=P.calculateBrPayslip(base({salary:{type:'MONTHLY',amount:360000,monthlyHours:220},salarySegments:[{from:'2026-02-01',amount:300000},{from:'2026-03-16',amount:360000}],vacation:{days:10,coversMonth:false,remuneration:0,inss:0}}));
+  assert.equal(line(vac,'SALARIO'),220000,'vacation days removed in proportion');
+  const late=P.calculateBrPayslip(base({salary:{type:'MONTHLY',amount:360000,monthlyHours:220},salarySegments:[{from:'2026-03-01',amount:300000},{from:'2026-03-31',amount:360000}]}));
+  assert.equal(line(late,'SALARIO'),300000,'a change on the 31st has no commercial day left in the month');
+});

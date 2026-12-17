@@ -287,6 +287,12 @@ export class BrPayrollService {
       if (!salary) { missingSalary.push(employee.employeeNo); continue; }
       const profile = profileBy.get(employee.id);
       const attendance = attendanceBy.get(employee.id) ?? null;
+      // Salary changes inside the month (after the admission): monthly salaries are split by commercial days.
+      const firstDay = employee.hireDate && dayOf(employee.hireDate) > start ? dayOf(employee.hireDate) : start;
+      const changes = history.filter(row => dayOf(row.effectiveFrom) > firstDay).reverse();
+      const atStart = history.find(row => dayOf(row.effectiveFrom) <= firstDay);
+      const chain = changes.length && atStart ? [atStart, ...changes] : [];
+      const salarySegments = chain.length > 1 && chain.every(row => row.salaryType === 'MONTHLY') ? chain.map(row => ({ from: dayOf(row.effectiveFrom), amount: toCents(row.amount) })) : null;
       const payInput: BrPayInput = {
         period: { start, end },
         salary: { type: salary.salaryType, amount: toCents(salary.amount), monthlyHours: salary.monthlyHours },
@@ -295,12 +301,13 @@ export class BrPayrollService {
         attendance: attendance ? { workedMinutes: attendance.workedMinutes, overtimeMinutes: attendance.overtimeMinutes, restDayWorkMinutes: attendance.restDayWorkMinutes, nightReducedMinutes: attendance.nightReducedMinutes, payOvertimeMinutes: attendance.payOvertimeMinutes, payOvertimeTier2Minutes: attendance.payOvertimeTier2Minutes, payRestDayMinutes: attendance.payRestDayMinutes, unpaidShortfallMinutes: attendance.unpaidShortfallMinutes, dsrLossWeeks: attendance.dsrLossWeeks } : null,
         premiums: attendance ? { overtime: attendance.premiums.overtime, overtimeTier2: attendance.premiums.overtimeTier2, restDay: attendance.premiums.restDay, night: attendance.premiums.night } : { overtime: 50, overtimeTier2: 50, restDay: 100, night: 20 },
         vacation: vacationBy.get(employee.id) ?? null,
+        salarySegments,
         profile: { irrfDependents: profile?.irrfDependents ?? 0, salarioFamiliaChildren: profile?.salarioFamiliaChildren ?? 0, transportVoucher: profile?.transportVoucher ?? false, transportVoucherCost: profile?.transportVoucherCost ? toCents(profile.transportVoucherCost) : null, alimonyPercent: profile ? Number(profile.alimonyPercent) : 0 },
         tables: table.tables,
       };
       const result = calculateBrPayslip(payInput);
       const warnings = [...result.warnings];
-      if (history.some(row => dayOf(row.effectiveFrom) > start)) warnings.push('SALARY_CHANGED_IN_MONTH');
+      if (changes.length && !salarySegments) warnings.push('SALARY_CHANGED_IN_MONTH');
       if (attendance && attendance.unauthorizedOvertimeDays > 0) warnings.push('UNAUTHORIZED_OVERTIME');
       if (importedWithoutAmounts.has(employee.id)) warnings.push('IMPORTED_VACATION_NO_AMOUNTS');
       totals.employees++; totals.gross += result.gross; totals.deductions += result.deductions; totals.net += result.net; totals.inss += result.inss; totals.irrf += result.irrf; totals.fgts += result.fgts;
@@ -309,7 +316,7 @@ export class BrPayrollService {
         tenantId: actor.tenantId, runId: run.id, employeeId: employee.id, employeeNo: employee.employeeNo, fullName: employee.fullName,
         gross: money(result.gross), deductions: money(result.deductions), net: money(result.net), inss: money(result.inss), irrf: money(result.irrf), fgts: money(result.fgts),
         lines: result.lines.map(line => ({ ...line, amount: money(line.amount) })) as unknown as Prisma.InputJsonValue,
-        inputs: { salary: { type: salary.salaryType, amount: salary.amount.toFixed(2), monthlyHours: salary.monthlyHours, effectiveFrom: dayOf(salary.effectiveFrom) }, ruleSetCode: attendance?.ruleSetCode ?? null, premiums: payInput.premiums, vacation: payInput.vacation, attendance: payInput.attendance, profile: payInput.profile, calendar, hourlyRate: Number((result.hourlyRate / 100).toFixed(4)), inssBase: money(result.inssBase), irrfBase: money(result.irrfBase), fgtsBase: money(result.fgtsBase) } as unknown as Prisma.InputJsonValue,
+        inputs: { salary: { type: salary.salaryType, amount: salary.amount.toFixed(2), monthlyHours: salary.monthlyHours, effectiveFrom: dayOf(salary.effectiveFrom) }, ruleSetCode: attendance?.ruleSetCode ?? null, premiums: payInput.premiums, vacation: payInput.vacation, salarySegments: salarySegments?.map(row => ({ from: row.from, amount: money(row.amount) })) ?? null, attendance: payInput.attendance, profile: payInput.profile, calendar, hourlyRate: Number((result.hourlyRate / 100).toFixed(4)), inssBase: money(result.inssBase), irrfBase: money(result.irrfBase), fgtsBase: money(result.fgtsBase) } as unknown as Prisma.InputJsonValue,
         warnings,
       });
     }
