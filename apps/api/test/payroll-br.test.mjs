@@ -154,3 +154,38 @@ test('13th for a mid-year hire with variable-pay average; IRRF on the 13th ignor
   const none=P.calculateBrThirteenth(t13());
   assert.ok(none.warnings.includes('NO_FIRST_INSTALLMENT')); assert.equal(none.net,600000-64151-38510);
 });
+const vac=(over={})=>({startDate:'2026-03-02',days:30,abonoDays:0,doubleDays:0,salary:{type:'MONTHLY',amount:300000,monthlyHours:220},variableAverage:0,profile:{irrfDependents:0,alimonyPercent:0},tables:T,...over});
+
+test('vacation entitlement by unjustified absences (CLT art. 130) and acquisition periods with leap-day admission', () => {
+  assert.deepEqual([0,5,6,14,15,23,24,32,33].map(P.vacationEntitlement),[30,30,24,24,18,18,12,12,0]);
+  const periods=P.acquisitionPeriods('2024-02-29','2026-12-17');
+  assert.deepEqual(periods.map(p=>[p.start,p.end,p.concessionEnd,p.complete]),[['2024-02-29','2025-02-27','2026-02-27',true],['2025-02-28','2026-02-27','2027-02-27',true],['2026-02-28','2027-02-27','2028-02-28',false]]);
+  assert.deepEqual(P.vacationMonths('2026-06-15',20),[{period:'2026-06',days:16,coversMonth:false},{period:'2026-07',days:4,coversMonth:false}]);
+  assert.equal(P.vacationMonths('2026-02-01',28)[0].coversMonth,true);
+});
+
+test('vacation receipt: 30 days + 1/3, INSS on the competence, IRRF exempt up to R$ 5.000, paid two days before', () => {
+  const r=P.calculateBrVacation(vac());
+  assert.equal(line(r,'FERIAS'),300000); assert.equal(line(r,'FERIAS_TERCO'),100000);
+  assert.equal(r.inss,36860); assert.equal(r.irrf,0); assert.equal(r.net,363140); assert.equal(r.fgts,32000);
+  assert.equal(r.paymentDate,'2026-02-28'); assert.equal(r.endDate,'2026-03-31'); assert.equal(r.returnDate,'2026-04-01');
+});
+
+test('vacation across two months with abono pecuniário: INSS split by competence, abono free of INSS/IRRF/FGTS', () => {
+  const r=P.calculateBrVacation(vac({startDate:'2026-06-15',days:20,abonoDays:10,salary:{type:'MONTHLY',amount:600000,monthlyHours:220}}));
+  assert.equal(line(r,'FERIAS'),400000); assert.equal(line(r,'FERIAS_TERCO'),133333); assert.equal(line(r,'ABONO_PECUNIARIO'),200000); assert.equal(line(r,'ABONO_PECUNIARIO_TERCO'),66667);
+  assert.deepEqual(r.competences,[{period:'2026-06',days:16,remuneration:426666,inss:40060},{period:'2026-07',days:4,remuneration:106667,inss:8000}]);
+  assert.equal(r.inss,48060); assert.equal(r.irrfBase,472613); assert.equal(r.irrf,39096-26851);
+  assert.equal(r.gross,800000); assert.equal(r.net,800000-48060-12245); assert.equal(r.fgts,42667,'FGTS on vacation pay and third only');
+  assert.ok(r.warnings.includes('VACATION_SPANS_MONTHS'));
+  const late=P.calculateBrVacation(vac({doubleDays:10}));
+  assert.equal(line(late,'FERIAS_DOBRO'),133333); assert.equal(late.inss,36860,'the double carries no INSS');
+});
+
+test('monthly payroll in a vacation month pays only the worked days and combines INSS with the vacation share', () => {
+  const r=P.calculateBrPayslip(base({salary:{type:'MONTHLY',amount:600000,monthlyHours:220},attendance:zero,period:{start:'2026-06-01',end:'2026-06-30'},vacation:{days:16,coversMonth:false,remuneration:426666,inss:40060}}));
+  assert.equal(line(r,'SALARIO'),280000); assert.equal(r.inss,79085-40060);
+  assert.equal(line(r,'FERIAS_NO_MES'),426666); assert.ok(r.warnings.includes('ON_VACATION'));
+  const whole=P.calculateBrPayslip(base({attendance:zero,period:{start:'2026-02-01',end:'2026-02-28'},vacation:{days:28,coversMonth:true,remuneration:400000,inss:36860}}));
+  assert.equal(line(whole,'SALARIO'),undefined,'a month entirely on vacation pays no salary'); assert.equal(whole.inss,0);
+});

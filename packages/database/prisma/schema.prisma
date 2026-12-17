@@ -352,6 +352,7 @@ model Tenant {
   payrollTaxTables PayrollTaxTable[]
   payrollRuns PayrollRun[]
   payrollRunItems PayrollRunItem[]
+  vacationGrants VacationGrant[]
   overtimeDecisions OvertimeDecision[]
   timeBankEntries TimeBankEntry[]
   costAllocationProfiles EmployeeCostAllocationProfile[]
@@ -653,6 +654,7 @@ model Employee {
   compensations EmployeeCompensation[]
   payrollProfile EmployeePayrollProfile?
   payrollRunItems PayrollRunItem[]
+  vacationGrants VacationGrant[]
   rosterDays RosterDay[]
   timeMarks TimeMark[]
   attendanceDays AttendanceDay[]
@@ -2736,6 +2738,7 @@ model PayrollBatch {
   uploadedBy       User @relation("PayrollUploader", fields: [tenantId, uploadedByUserId], references: [tenantId, id])
   payslips         Payslip[]
   runs             PayrollRun[]
+  vacationGrants   VacationGrant[]
 
   @@unique([tenantId, period, currency])
   @@unique([tenantId, id])
@@ -3675,4 +3678,44 @@ model PayrollRunItem {
   @@unique([tenantId, id])
   @@unique([runId, employeeId])
   @@index([tenantId, runId, employeeNo])
+}
+/// Brazilian vacation (férias) scheduled by HR for one acquisition period, with its receipt.
+model VacationGrant {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  acquisitionStart DateTime @db.Date
+  acquisitionEnd DateTime @db.Date
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  days Int
+  abonoDays Int @default(0)
+  unjustifiedAbsences Int @default(0)
+  double Boolean @default(false)
+  paymentDate DateTime @db.Date
+  status PayrollRunStatus @default(CALCULATED)
+  version Int @default(1)
+  gross Decimal @db.Decimal(14, 2)
+  deductions Decimal @db.Decimal(14, 2)
+  net Decimal @db.Decimal(14, 2)
+  inss Decimal @db.Decimal(14, 2)
+  irrf Decimal @db.Decimal(14, 2)
+  fgts Decimal @db.Decimal(14, 2)
+  lines Json
+  inputs Json
+  competences Json
+  warnings String[]
+  batchId String? @db.Uuid
+  leaveRequestId String? @db.Uuid
+  createdByUserId String @db.Uuid
+  approvedByUserId String? @db.Uuid
+  approvedAt DateTime?
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  batch PayrollBatch? @relation(fields: [tenantId, batchId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, startDate])
+  @@index([tenantId, startDate])
 }

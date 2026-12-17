@@ -1,11 +1,11 @@
 'use client';
 import { useState } from 'react';
-import type { CompensationImportResult, EmployeeCompensation, EmployeePayrollProfile, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
+import type { CompensationImportResult, EmployeeCompensation, EmployeePayrollProfile, EmployeeVacations, VacationGrant, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
 import { brPayrollLabel, formatBrl } from '@northstar/i18n';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
 import { useLocale } from './i18n/LocaleProvider';
 
-type Tab = 'runs' | 'employees' | 'tables';
+type Tab = 'runs' | 'vacations' | 'employees' | 'tables';
 type Label = (key: string, values?: Record<string, string | number>) => string;
 type Act = (work: () => Promise<unknown>, success?: string) => Promise<void>;
 type Shared = { api: WorkspaceApi; L: Label; act: Act; busy: boolean; revision: number };
@@ -35,10 +35,11 @@ export function PayrollBrazil({ api, canPublish }: { api: WorkspaceApi; canPubli
   const shared: Shared = { api, L, act, busy, revision };
   return <section className="budget-card" aria-label={L('title')}>
     <h3>{L('title')}</h3><p className="muted">{L('legal_note')}</p>
-    <div className="chart-toolbar" role="tablist">{(['runs', 'employees', 'tables'] as const).map(key => <button key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} disabled={busy} onClick={() => { setTab(key); setError(''); setMessage(''); }}>{L(`tab_${key}`)}</button>)}</div>
+    <div className="chart-toolbar" role="tablist">{(['runs', 'vacations', 'employees', 'tables'] as const).map(key => <button key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} disabled={busy} onClick={() => { setTab(key); setError(''); setMessage(''); }}>{L(`tab_${key}`)}</button>)}</div>
     {error && <p role="alert" className="notice">{error}</p>}
     {message && <p role="status">{message}</p>}
     {tab === 'runs' && <Runs {...shared} canPublish={canPublish} />}
+    {tab === 'vacations' && <Vacations {...shared} canPublish={canPublish} />}
     {tab === 'employees' && <Employees {...shared} />}
     {tab === 'tables' && <Tables {...shared} />}
   </section>;
@@ -135,6 +136,7 @@ function Employees({ api, L, act, busy, revision }: Shared) {
       <tbody>{list.data?.items.map(row => <tr key={row.id}><td>{row.employeeNo} · {row.fullName}</td><td>{row.hireDate ?? '—'}</td><td>{row.salary ? `${brl(row.salary.amount)} · ${L(row.salary.salaryType)}` : <span className="notice">{L('no_salary')}</span>}</td><td>{row.salary?.effectiveFrom ?? '—'}</td><td>{row.profile?.irrfDependents ?? 0}</td><td>{row.profile?.transportVoucher ? '✓' : ''}</td><td><button disabled={busy} onClick={() => setSelected(selected?.id === row.id ? null : row)}>{L('open')}</button></td></tr>)}</tbody></table></div>
     {pages > 1 && <nav className="chart-toolbar"><span>{L('page', { page, pages })}</span><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{L('previous')}</button><button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>{L('next')}</button></nav>}
     {selected && <EmployeePayroll api={api} L={L} act={act} busy={busy} revision={revision} employee={selected} />}
+    {selected && <EmployeeVacation api={api} L={L} act={act} busy={busy} revision={revision} employee={selected} />}
   </>;
 }
 
@@ -206,4 +208,55 @@ function Tables({ api, L, act, busy, revision }: Shared) {
       <label>{L('tables_json')}<textarea name="tables" rows={12} defaultValue={JSON.stringify(shown ?? defaults.tables, null, 2)} /></label>
       <button className="primary" disabled={busy}>{L('save_override')}</button></form>}
   </>;
+}
+
+type VacationPage = { items: VacationGrant[]; page: number; pageSize: number; total: number };
+/** A vacation receipt shown with the payslip layout. */
+const receipt = (grant: VacationGrant): PayrollRunItem => ({ id: grant.id, employeeId: grant.employeeId, employeeNo: grant.employeeNo ?? '', fullName: grant.fullName ?? '', gross: grant.gross, deductions: grant.deductions, net: grant.net, inss: grant.inss, irrf: grant.irrf, fgts: grant.fgts, lines: grant.lines, inputs: grant.inputs, warnings: grant.warnings });
+
+function VacationRows({ L, act, api, busy, canPublish, grants }: Pick<Shared, 'L' | 'act' | 'api' | 'busy'> & { canPublish: boolean; grants: VacationGrant[] }) {
+  const [open, setOpen] = useState<VacationGrant | null>(null);
+  const approve = (grant: VacationGrant) => { if (window.confirm(L('confirm_vacation', { name: grant.fullName ?? grant.employeeNo ?? '', start: grant.startDate, end: grant.endDate }))) void act(() => api(`/payroll/br/vacations/${grant.id}/approve`, 'POST', { expectedVersion: grant.version }), `${L('approved')}. ${L('approved_note')}`); };
+  return <>
+    <div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('acquisition')}</th><th>{L('start_date')}</th><th>{L('return_date')}</th><th>{L('days')}</th><th>{L('abono_days')}</th><th>{L('payment_date')}</th><th>{L('net')}</th><th>Status</th><th>{L('warnings')}</th><th></th></tr></thead>
+      <tbody>{grants.map(grant => <tr key={grant.id}><td>{grant.employeeNo ? `${grant.employeeNo} · ${grant.fullName}` : ''}</td><td>{grant.acquisitionStart} – {grant.acquisitionEnd}</td><td>{grant.startDate}</td><td>{grant.returnDate}</td><td>{grant.days}</td><td>{grant.abonoDays}</td><td>{grant.paymentDate}</td><td><strong>{brl(grant.net)}</strong></td><td>{L(`vacation_status_${grant.status}`)}</td><td>{grant.warnings.map(code => L(`w_${code}`)).join(', ')}</td><td>
+        <button disabled={busy} onClick={() => setOpen(open?.id === grant.id ? null : grant)}>{L('open')}</button>
+        {canPublish && grant.status === 'CALCULATED' && <button className="primary" disabled={busy} onClick={() => approve(grant)}>{L('approve_vacation')}</button>}
+        {grant.status === 'CALCULATED' && <button disabled={busy} onClick={() => void act(() => api(`/payroll/br/vacations/${grant.id}/cancel`, 'POST', { expectedVersion: grant.version }), L('cancelled'))}>{L('cancel_vacation')}</button>}
+      </td></tr>)}</tbody></table></div>
+    {open && <><Payslip L={L} item={receipt(open)} /><p className="muted">{L('competences')}: {open.competences.map(row => `${row.period} ${row.days}d ${brl(row.remuneration)} → ${brl(row.inss)}`).join(' · ')}</p></>}
+  </>;
+}
+
+function Vacations({ api, L, act, busy, revision, canPublish }: Shared & { canPublish: boolean }) {
+  const [page, setPage] = useState(1);
+  const list = useWorkspaceData<VacationPage>(api, `/payroll/br/vacations?page=${page}&pageSize=50`, revision);
+  const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
+  return <>
+    <h4>{L('upcoming')}</h4>
+    {list.error && <p className="notice">{list.error}</p>}
+    {list.data && <VacationRows L={L} act={act} api={api} busy={busy} canPublish={canPublish} grants={list.data.items} />}
+    {list.data && !list.data.items.length && <p className="muted">{L('empty')}</p>}
+    {pages > 1 && <nav className="chart-toolbar"><span>{L('page', { page, pages })}</span><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{L('previous')}</button><button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>{L('next')}</button></nav>}
+  </>;
+}
+
+function EmployeeVacation({ api, L, act, busy, revision, employee }: Shared & { employee: PayrollEmployeeRow }) {
+  const data = useWorkspaceData<EmployeeVacations>(api, `/payroll/br/employees/${employee.id}/vacations`, revision);
+  const v = data.data;
+  return <article className="budget-card" aria-label={`${employee.employeeNo} ${L('vacations')}`}>
+    <h4>{L('vacations')} · {employee.employeeNo}</h4>
+    {data.error && <p className="notice">{data.error}</p>}
+    {v && !v.employee.hireDate && <p className="notice">{L('no_hire_date')}</p>}
+    {v && v.periods.length > 0 && <table><thead><tr><th>{L('acquisition')}</th><th>{L('concession_end')}</th><th>{L('entitled')}</th><th>{L('used')}</th><th>{L('balance')}</th><th></th></tr></thead>
+      <tbody>{v.periods.map(row => <tr key={row.start}><td>{row.start} – {row.end}</td><td>{row.concessionEnd}</td><td>{row.entitled}</td><td>{row.used}</td><td>{row.balance}</td><td>{row.overdue ? <span className="notice">{L('overdue')}</span> : row.complete ? '' : L('incomplete')}</td></tr>)}</tbody></table>}
+    {v?.employee.hireDate && <form className="inline-form" aria-label={L('schedule_vacation')} onSubmit={event => { const values = formData(event); void act(async () => { const grant = await api<VacationGrant>('/payroll/br/vacations', 'POST', { employeeId: employee.id, startDate: text(values.startDate), days: Number(text(values.days) || 30), abonoDays: Number(text(values.abonoDays) || 0), ...(text(values.absences) ? { unjustifiedAbsences: Number(text(values.absences)) } : {}) }); return L('vacation_created', { net: brl(grant.net) }); }); }}>
+      <strong>{L('schedule_vacation')}</strong>
+      <label>{L('start_date')}<input type="date" name="startDate" required /></label>
+      <label>{L('days')}<input type="number" name="days" min={5} max={30} defaultValue={30} /></label>
+      <label>{L('abono_days')}<input type="number" name="abonoDays" min={0} max={10} defaultValue={0} /></label>
+      <label>{L('absences')}<input type="number" name="absences" min={0} max={366} /></label>
+      <button className="primary" disabled={busy}>{L('schedule_vacation')}</button></form>}
+    {v && v.grants.length > 0 && <VacationRows L={L} act={act} api={api} busy={busy} canPublish={false} grants={v.grants} />}
+  </article>;
 }
