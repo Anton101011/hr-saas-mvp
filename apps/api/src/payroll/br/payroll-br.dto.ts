@@ -73,6 +73,29 @@ export class VacationHistoryImportInput {
   @IsOptional() @IsBoolean() dryRun?: boolean;
 }
 
+export const TERMINATION_TYPES = ['SEM_JUSTA_CAUSA', 'PEDIDO_DEMISSAO', 'JUSTA_CAUSA', 'ACORDO', 'FIM_CONTRATO'] as const;
+export const NOTICE_TYPES = ['INDEMNIFIED', 'WORKED', 'WAIVED', 'NOT_FULFILLED', 'NONE'] as const;
+
+export class TerminationInput {
+  @IsUUID('4') employeeId!: string;
+  @IsIn(TERMINATION_TYPES) type!: typeof TERMINATION_TYPES[number];
+  @IsIn(NOTICE_TYPES) notice!: typeof NOTICE_TYPES[number];
+  /** Last day worked; with a worked notice, its last day. */
+  @IsString() @Matches(DAY) lastDay!: string;
+  /** FGTS account balance for termination purposes, from the Caixa statement (before this settlement's deposits). */
+  @IsOptional() @IsString() @Matches(MONEY) fgtsBalance?: string;
+  /** Unjustified absences in the acquisition period still running, for the proportional vacation (art. 130). */
+  @IsOptional() @IsInt() @Min(0) @Max(366) unjustifiedAbsences?: number;
+  @IsOptional() @IsString() @MaxLength(300) reason?: string;
+}
+
+export class TerminationListQuery {
+  @IsOptional() @IsString() page?: string;
+  @IsOptional() @IsString() pageSize?: string;
+  @IsOptional() @IsUUID('4') employeeId?: string;
+  @IsOptional() @IsIn(['CALCULATED', 'APPROVED', 'CANCELLED']) status?: 'CALCULATED' | 'APPROVED' | 'CANCELLED';
+}
+
 export class VacationListQuery {
   @IsOptional() @IsString() page?: string;
   @IsOptional() @IsString() pageSize?: string;

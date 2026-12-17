@@ -6,8 +6,8 @@ import { pagination } from '../../platform/list-query';
 import { PrismaService } from '../../prisma.service';
 import { TimeClockService } from '../../attendance/time-clock.service';
 import { dateRange } from '../../attendance/attendance-time';
-import { BR_DEFAULT_TABLES, VARIABLE_PAY_CODES, acquisitionPeriods, calculateBrPayslip, calculateBrThirteenth, calculateBrVacation, monthCalendar, normalizeTables, tablesFor, vacationEntitlement, vacationMonths, type BrPayInput, type BrPayrollTables, type BrPayResult, type PayLine } from './payroll-br';
-import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, VacationHistoryImportInput, VacationInput, VacationListQuery } from './payroll-br.dto';
+import { BR_DEFAULT_TABLES, NOTICE_OPTIONS, VARIABLE_PAY_CODES, acquisitionPeriods, calculateBrPayslip, calculateBrTermination, serviceYears, terminationDates, calculateBrThirteenth, calculateBrVacation, monthCalendar, normalizeTables, tablesFor, vacationEntitlement, vacationMonths, type BrPayInput, type BrPayrollTables, type BrPayResult, type PayLine } from './payroll-br';
+import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, TerminationInput, TerminationListQuery, VacationHistoryImportInput, VacationInput, VacationListQuery } from './payroll-br.dto';
 
 type Tx = Prisma.TransactionClient;
 const LIVE_STATUSES = ['ACTIVE', 'PENDING_EXIT'] as const;
@@ -25,6 +25,9 @@ export const LINE_LABELS: Record<string, string> = {
   FERIAS: 'Férias', FERIAS_MEDIAS: 'Férias — médias de variáveis', FERIAS_TERCO: '1/3 constitucional de férias', FERIAS_DOBRO: 'Dobra de férias (art. 137 CLT)',
   ABONO_PECUNIARIO: 'Abono pecuniário', ABONO_PECUNIARIO_TERCO: '1/3 sobre o abono pecuniário', INSS_FERIAS: 'INSS sobre férias', IRRF_FERIAS: 'IRRF sobre férias',
   FERIAS_NO_MES: 'Férias no mês (base do INSS)',
+  SALDO_SALARIO: 'Saldo de salário', AVISO_PREVIO_INDENIZADO: 'Aviso prévio indenizado', DECIMO_TERCEIRO_PROPORCIONAL: '13º salário proporcional',
+  FERIAS_VENCIDAS: 'Férias vencidas', FERIAS_VENCIDAS_DOBRO: 'Férias vencidas em dobro (art. 137 CLT)', FERIAS_PROPORCIONAIS: 'Férias proporcionais', FERIAS_RESCISAO_TERCO: '1/3 constitucional sobre férias indenizadas',
+  AVISO_PREVIO_DESCONTO: 'Desconto do aviso prévio não cumprido', IRRF_13_REDUCAO_LEI_15270: 'Redução IRRF sobre o 13º (Lei 15.270/2025)', FGTS_MULTA: 'Multa rescisória do FGTS (recolhida pelo empregador)',
 };
 const VACATION_LEAVE_CODE = 'FERIAS';
 const weekday = (day: string): number => dateOnly(day).getUTCDay();
@@ -241,7 +244,9 @@ export class BrPayrollService {
     if (!table) throw new ConflictException(`No statutory tables cover ${run.period}; add them under payroll tables`);
     if (run.kind !== 'MONTHLY') return this.calculateThirteenth(actor, run, input.expectedVersion, table, started);
 
-    const employees = await this.prisma.employee.findMany({ where: { tenantId: actor.tenantId, status: { in: [...LIVE_STATUSES] }, OR: [{ hireDate: null }, { hireDate: { lte: dateOnly(end) } }] }, select: { id: true, employeeNo: true, fullName: true, hireDate: true }, orderBy: { employeeNo: 'asc' } });
+    // An approved termination settles the last month's salary balance on the TRCT.
+    const employees = await this.prisma.employee.findMany({ where: { tenantId: actor.tenantId, status: { in: [...LIVE_STATUSES] }, OR: [{ hireDate: null }, { hireDate: { lte: dateOnly(end) } }], payrollTerminations: { none: { status: 'APPROVED', lastDay: { lte: dateOnly(end) } } } }, select: { id: true, employeeNo: true, fullName: true, hireDate: true }, orderBy: { employeeNo: 'asc' } });
+    const terminated = await this.prisma.payrollTermination.count({ where: { tenantId: actor.tenantId, status: 'APPROVED', lastDay: { gte: dateOnly(start), lte: dateOnly(end) } } });
     const ids = employees.map(row => row.id);
     const [compensations, profiles, holidays, vacations] = await Promise.all([
       this.prisma.employeeCompensation.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids }, effectiveFrom: { lte: dateOnly(end) } }, orderBy: { effectiveFrom: 'desc' } }),
@@ -310,7 +315,7 @@ export class BrPayrollService {
     }
     const summary = {
       employees: totals.employees, withWarnings: totals.withWarnings, gross: money(totals.gross), deductions: money(totals.deductions), net: money(totals.net), inss: money(totals.inss), irrf: money(totals.irrf), fgts: money(totals.fgts),
-      missingSalary: missingSalary.length, missingSalarySample: missingSalary.slice(0, 20), attendanceStatus, calendar, durationMs: 0,
+      missingSalary: missingSalary.length, missingSalarySample: missingSalary.slice(0, 20), attendanceStatus, calendar, terminated, durationMs: 0,
     };
     return this.persistCalculation(actor, run, input.expectedVersion, items, summary, table, started);
   }
@@ -351,7 +356,8 @@ export class BrPayrollService {
     const installment = run.kind === 'THIRTEENTH_FIRST' ? 'FIRST' as const : 'SECOND' as const;
     // The 1st installment covers employees hired by its payment month; the 2nd everyone hired during the year.
     const end = installment === 'FIRST' ? monthBounds(run.period).end : `${year}-12-31`;
-    const employees = await this.prisma.employee.findMany({ where: { tenantId: actor.tenantId, status: { in: [...LIVE_STATUSES] }, OR: [{ hireDate: null }, { hireDate: { lte: dateOnly(end) } }] }, select: { id: true, employeeNo: true, fullName: true, hireDate: true }, orderBy: { employeeNo: 'asc' } });
+    // The 13th of a year ended by an approved termination is paid on the TRCT.
+    const employees = await this.prisma.employee.findMany({ where: { tenantId: actor.tenantId, status: { in: [...LIVE_STATUSES] }, OR: [{ hireDate: null }, { hireDate: { lte: dateOnly(end) } }], payrollTerminations: { none: { status: 'APPROVED', lastDay: { lte: dateOnly(`${year}-12-31`) } } } }, select: { id: true, employeeNo: true, fullName: true, hireDate: true }, orderBy: { employeeNo: 'asc' } });
     const ids = employees.map(row => row.id);
     const firstRun = installment === 'SECOND'
       ? await this.prisma.payrollRun.findFirst({ where: { tenantId: actor.tenantId, kind: 'THIRTEENTH_FIRST', status: 'APPROVED', period: { startsWith: `${year}-` } }, select: { id: true } })
@@ -726,6 +732,140 @@ export class BrPayrollService {
       if (!claimed.count) throw new ConflictException('Only a calculated or imported vacation at the expected version can be cancelled');
       await this.audit(tx, actor, 'payroll.vacation.cancel', 'vacation_grant', id, {});
       return this.publicVacation(await tx.vacationGrant.findUniqueOrThrow({ where: { id }, include: { employee: { select: { employeeNo: true, fullName: true } } } }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  // ---------- termination (rescisão, TRCT) ----------
+  private publicTermination(row: Prisma.PayrollTerminationGetPayload<{ include: { employee: { select: { employeeNo: true; fullName: true; hireDate: true; status: true } } } }>) {
+    return {
+      id: row.id, employeeId: row.employeeId, employeeNo: row.employee.employeeNo, fullName: row.employee.fullName, hireDate: row.employee.hireDate ? dayOf(row.employee.hireDate) : null, employeeStatus: row.employee.status,
+      type: row.type, notice: row.notice, lastDay: dayOf(row.lastDay), noticeDays: row.noticeDays, indemnifiedDays: row.indemnifiedDays, projectedEnd: dayOf(row.projectedEnd), paymentDeadline: dayOf(row.paymentDeadline),
+      unjustifiedAbsences: row.unjustifiedAbsences, fgtsBalance: row.fgtsBalance.toFixed(2), fgtsFine: row.fgtsFine.toFixed(2), reason: row.reason, status: row.status, version: row.version,
+      gross: row.gross.toFixed(2), deductions: row.deductions.toFixed(2), net: row.net.toFixed(2), inss: row.inss.toFixed(2), irrf: row.irrf.toFixed(2), fgts: row.fgts.toFixed(2),
+      lines: row.lines, inputs: row.inputs, warnings: row.warnings, batchId: row.batchId, approvedAt: row.approvedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString(),
+    };
+  }
+  private readonly terminationInclude = { employee: { select: { employeeNo: true, fullName: true, hireDate: true, status: true } } } as const;
+
+  async terminations(actor: ActorContext, query: TerminationListQuery) {
+    this.tenantWide(actor, 'payroll.import');
+    const { page, pageSize, skip } = pagination(query);
+    const where: Prisma.PayrollTerminationWhereInput = { tenantId: actor.tenantId, ...(query.employeeId ? { employeeId: query.employeeId } : {}), ...(query.status ? { status: query.status } : {}) };
+    const [rows, total] = await Promise.all([
+      this.prisma.payrollTermination.findMany({ where, include: this.terminationInclude, orderBy: [{ lastDay: 'desc' }, { createdAt: 'desc' }], skip, take: pageSize }),
+      this.prisma.payrollTermination.count({ where }),
+    ]);
+    return { items: rows.map(row => this.publicTermination(row)), page, pageSize, total };
+  }
+
+  /**
+   * Calculates the termination settlement (TRCT) of one employee from the salary in force on the last day, the habitual
+   * variable average of the last twelve approved payrolls, the vacation balance at the projected end of the notice, and
+   * the 13th installments already paid. Approving it issues the TRCT as a payslip; the separation itself (status and
+   * access) stays with the separation workflow.
+   */
+  async createTermination(actor: ActorContext, input: TerminationInput) {
+    this.tenantWide(actor, 'payroll.import');
+    validDay(input.lastDay, 'lastDay');
+    if (!NOTICE_OPTIONS[input.type].includes(input.notice)) throw new BadRequestException(`Notice ${input.notice} does not apply to ${input.type}`);
+    return this.prisma.$transaction(async tx => {
+      const employee = await this.employee(tx, actor.tenantId, input.employeeId);
+      if (['PRE_ONBOARDING', 'CANCELLED'].includes(employee.status)) throw new ConflictException('This employee has no employment to terminate');
+      if (!employee.hireDate) throw new ConflictException('The employee has no admission date');
+      const hireDate = dayOf(employee.hireDate);
+      if (input.lastDay < hireDate) throw new BadRequestException('The last day is before the admission date');
+      if (await tx.payrollTermination.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id, status: { not: 'CANCELLED' } }, select: { id: true } })) throw new ConflictException('This employee already has a termination settlement; cancel it first');
+      const dates = terminationDates(input.type, input.notice, hireDate, input.lastDay);
+      const month = input.lastDay.slice(0, 7);
+      const closed = await tx.payrollRun.findFirst({ where: { tenantId: actor.tenantId, kind: 'MONTHLY', status: 'APPROVED', period: { gte: month }, items: { some: { employeeId: employee.id } } }, select: { period: true } });
+      if (closed) throw new ConflictException(`Payroll ${closed.period} already paid this employee; the salary balance would be paid twice`);
+      const grants = await tx.vacationGrant.findMany({ where: { tenantId: actor.tenantId, employeeId: employee.id, status: { not: 'CANCELLED' } } });
+      const later = grants.find(grant => dayOf(grant.endDate) > input.lastDay);
+      if (later) throw new ConflictException(`A vacation from ${dayOf(later.startDate)} runs past the last day; ${later.status === 'CALCULATED' ? 'cancel it' : 'it is already approved, so move the last day after it'} first`);
+
+      const salary = await tx.employeeCompensation.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id, effectiveFrom: { lte: dateOnly(input.lastDay) } }, orderBy: { effectiveFrom: 'desc' } });
+      if (!salary) throw new ConflictException('The employee has no salary in force on the last day');
+      const profile = await tx.employeePayrollProfile.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id } });
+      const overrides = await tx.payrollTaxTable.findMany({ where: { tenantId: actor.tenantId, country: 'BR' } });
+      const table = tablesFor(input.lastDay, overrides.map(row => ({ effectiveFrom: dayOf(row.effectiveFrom), tables: row.tables })));
+      if (!table) throw new ConflictException('No statutory tables cover the last day');
+      const from = dayOf(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 13, 1))).slice(0, 7);
+      const pay = (await this.variablePay(actor.tenantId, from, month, employee.id)).get(employee.id);
+      const variableAverage = pay && pay.months > 0 ? Math.round(pay.total / pay.months) : 0;
+
+      // Vacation at the projected end: complete periods with days left are vested; the running one is proportional.
+      const settledBefore = profile?.vacationSettledBefore ? dayOf(profile.vacationSettledBefore) : null;
+      const periods = this.vacationBalance(hireDate, dates.projectedEnd, grants, settledBefore);
+      const vestedVacations = periods.filter(row => row.complete && row.balance > 0).map(row => ({ start: row.start, days: row.balance, double: row.concessionEnd < input.lastDay }));
+      const running = periods.find(row => !row.complete);
+      const currentPeriod = running ? { start: running.start, absences: input.unjustifiedAbsences ?? running.absences ?? 0 } : null;
+
+      // 13th per calendar year reached by the projected end: settled by an approved 2nd installment, or advanced by the 1st.
+      const thirteenth: { year: number; settled: boolean; advancePaid: number }[] = [];
+      for (let year = Number(input.lastDay.slice(0, 4)); year <= Number(dates.projectedEnd.slice(0, 4)); year++) {
+        const items = await tx.payrollRunItem.findMany({ where: { tenantId: actor.tenantId, employeeId: employee.id, run: { status: 'APPROVED', kind: { in: ['THIRTEENTH_FIRST', 'THIRTEENTH_SECOND'] }, period: { startsWith: `${year}-` } } }, select: { gross: true, run: { select: { kind: true } } } });
+        thirteenth.push({ year, settled: items.some(item => item.run.kind === 'THIRTEENTH_SECOND'), advancePaid: items.filter(item => item.run.kind === 'THIRTEENTH_FIRST').reduce((sum, item) => sum + toCents(item.gross), 0) });
+      }
+      const fgtsBalance = input.fgtsBalance ? toCents(input.fgtsBalance) : 0;
+      const result = calculateBrTermination({
+        type: input.type, notice: input.notice, hireDate, lastDay: input.lastDay,
+        salary: { type: salary.salaryType, amount: toCents(salary.amount), monthlyHours: salary.monthlyHours }, variableAverage,
+        vestedVacations, currentPeriod, thirteenth, fgtsBalance,
+        profile: { irrfDependents: profile?.irrfDependents ?? 0, alimonyPercent: profile ? Number(profile.alimonyPercent) : 0 }, tables: table.tables,
+      });
+      const warnings = [...result.warnings];
+      if (result.paymentDeadline < dayOf(new Date())) warnings.push('PAYMENT_DEADLINE_PASSED');
+      if (employee.status === 'ACTIVE') warnings.push('SEPARATION_NOT_STARTED');
+      if (input.type === 'FIM_CONTRATO' && serviceYears(hireDate, input.lastDay) >= 2) warnings.push('FIXED_TERM_OVER_TWO_YEARS');
+      const row = await tx.payrollTermination.create({
+        data: {
+          tenantId: actor.tenantId, employeeId: employee.id, type: input.type, notice: input.notice, lastDay: dateOnly(input.lastDay), noticeDays: result.noticeDays, indemnifiedDays: result.indemnifiedDays,
+          projectedEnd: dateOnly(result.projectedEnd), paymentDeadline: dateOnly(result.paymentDeadline), unjustifiedAbsences: currentPeriod?.absences ?? 0, fgtsBalance: money(fgtsBalance), fgtsFine: money(result.fgtsFine),
+          reason: input.reason?.trim() || null, status: 'CALCULATED',
+          gross: money(result.gross), deductions: money(result.deductions), net: money(result.net), inss: money(result.inss), irrf: money(result.irrf), fgts: money(result.fgts),
+          lines: result.lines.map(line => ({ ...line, amount: money(line.amount) })) as unknown as Prisma.InputJsonValue,
+          inputs: { salary: { type: salary.salaryType, amount: salary.amount.toFixed(2), monthlyHours: salary.monthlyHours, effectiveFrom: dayOf(salary.effectiveFrom) }, variableAverage: money(variableAverage), monthsAveraged: pay?.months ?? 0, serviceYears: serviceYears(hireDate, input.lastDay), saldoDays: result.saldoDays, vestedVacations, currentPeriod, vacationAvos: result.vacationAvos, thirteenth, thirteenthAvos: result.thirteenthAvos, fgtsFinePercent: result.fgtsFinePercent, tables: table.effectiveFrom, inssOnIndemnifiedNotice: table.tables.inssOnIndemnifiedNotice ?? false, irrfBase: money(result.irrfBase), fgtsBase: money(result.fgtsBase), inssBase: money(result.inssBase) } as unknown as Prisma.InputJsonValue,
+          warnings, createdByUserId: actor.userId,
+        },
+        include: this.terminationInclude,
+      });
+      await this.audit(tx, actor, 'payroll.termination.create', 'payroll_termination', row.id, { employeeId: employee.id, type: input.type, notice: input.notice, lastDay: input.lastDay });
+      return this.publicTermination(row);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  /** Approval issues the TRCT as a payslip batch for publication; the monthly payroll then leaves the employee out. */
+  async approveTermination(actor: ActorContext, id: string, input: PayrollRunVersionInput) {
+    this.tenantWide(actor, 'payroll.publish');
+    return this.prisma.$transaction(async tx => {
+      const row = await tx.payrollTermination.findFirst({ where: { tenantId: actor.tenantId, id }, include: this.terminationInclude });
+      if (!row) throw new NotFoundException('Termination not found');
+      if (row.status !== 'CALCULATED' || row.version !== input.expectedVersion) throw new ConflictException('Termination status or version changed; refresh and retry');
+      if (row.net.isNegative()) throw new ConflictException('Net pay is negative; review the deductions');
+      const lastDay = dayOf(row.lastDay);
+      const closed = await tx.payrollRun.findFirst({ where: { tenantId: actor.tenantId, kind: 'MONTHLY', status: 'APPROVED', period: { gte: lastDay.slice(0, 7) }, items: { some: { employeeId: row.employeeId } } }, select: { period: true } });
+      if (closed) throw new ConflictException(`Payroll ${closed.period} already paid this employee; cancel this settlement and recalculate`);
+      const at = new Date();
+      const batch = await tx.payrollBatch.create({ data: { tenantId: actor.tenantId, period: `RESCISAO ${lastDay} ${row.employee.employeeNo}`, currency: 'BRL', status: 'IMPORTED', uploadedByUserId: actor.userId, sourceFileKey: `termination:${id}` }, select: { id: true } });
+      const lines = (row.lines as unknown as (Omit<PayLine, 'amount'> & { amount: string })[]).map((line, sortOrder): Prisma.PayslipLineUncheckedCreateWithoutPayslipInput => ({
+        itemName: `${LINE_LABELS[line.code] ?? line.code}${line.reference ? ` (${line.reference})` : ''}${line.kind === 'INFO' ? ' — informativo' : ''}`,
+        amount: new Prisma.Decimal(line.kind === 'DEDUCTION' ? `-${line.amount}` : line.amount), sortOrder, createdAt: at,
+      }));
+      await tx.payslip.create({ data: { tenantId: actor.tenantId, batchId: batch.id, employeeId: row.employeeId, netAmount: row.net, currency: 'BRL', createdAt: at, snapshotTakenAt: at, employeeNoSnapshot: row.employee.employeeNo, fullNameSnapshot: row.employee.fullName, lines: { create: lines } } });
+      const claimed = await tx.payrollTermination.updateMany({ where: { id, version: input.expectedVersion, status: 'CALCULATED' }, data: { status: 'APPROVED', version: { increment: 1 }, batchId: batch.id, approvedAt: at, approvedByUserId: actor.userId } });
+      if (!claimed.count) throw new ConflictException('Termination changed concurrently; refresh and retry');
+      await this.audit(tx, actor, 'payroll.termination.approve', 'payroll_termination', id, { employeeId: row.employeeId, lastDay, net: row.net.toFixed(2), batchId: batch.id });
+      return this.publicTermination(await tx.payrollTermination.findUniqueOrThrow({ where: { id }, include: this.terminationInclude }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async cancelTermination(actor: ActorContext, id: string, input: PayrollRunVersionInput) {
+    this.tenantWide(actor, 'payroll.import');
+    return this.prisma.$transaction(async tx => {
+      const claimed = await tx.payrollTermination.updateMany({ where: { tenantId: actor.tenantId, id, version: input.expectedVersion, status: 'CALCULATED' }, data: { status: 'CANCELLED', version: { increment: 1 } } });
+      if (!claimed.count) throw new ConflictException('Only a calculated settlement at the expected version can be cancelled');
+      await this.audit(tx, actor, 'payroll.termination.cancel', 'payroll_termination', id, {});
+      return this.publicTermination(await tx.payrollTermination.findUniqueOrThrow({ where: { id }, include: this.terminationInclude }));
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 

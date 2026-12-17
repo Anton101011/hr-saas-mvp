@@ -353,6 +353,7 @@ model Tenant {
   payrollRuns PayrollRun[]
   payrollRunItems PayrollRunItem[]
   vacationGrants VacationGrant[]
+  payrollTerminations PayrollTermination[]
   overtimeDecisions OvertimeDecision[]
   timeBankEntries TimeBankEntry[]
   costAllocationProfiles EmployeeCostAllocationProfile[]
@@ -655,6 +656,7 @@ model Employee {
   payrollProfile EmployeePayrollProfile?
   payrollRunItems PayrollRunItem[]
   vacationGrants VacationGrant[]
+  payrollTerminations PayrollTermination[]
   rosterDays RosterDay[]
   timeMarks TimeMark[]
   attendanceDays AttendanceDay[]
@@ -2739,6 +2741,7 @@ model PayrollBatch {
   payslips         Payslip[]
   runs             PayrollRun[]
   vacationGrants   VacationGrant[]
+  payrollTerminations PayrollTermination[]
 
   @@unique([tenantId, period, currency])
   @@unique([tenantId, id])
@@ -3722,4 +3725,61 @@ model VacationGrant {
   @@unique([tenantId, id])
   @@index([tenantId, employeeId, startDate])
   @@index([tenantId, startDate])
+}
+
+enum BrTerminationType {
+  SEM_JUSTA_CAUSA
+  PEDIDO_DEMISSAO
+  JUSTA_CAUSA
+  ACORDO
+  FIM_CONTRATO
+}
+
+enum BrNoticeType {
+  INDEMNIFIED
+  WORKED
+  WAIVED
+  NOT_FULFILLED
+  NONE
+}
+
+/// Brazilian termination settlement (TRCT): calculated, then approved into a payslip batch.
+model PayrollTermination {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  type BrTerminationType
+  notice BrNoticeType
+  lastDay DateTime @db.Date
+  noticeDays Int
+  indemnifiedDays Int
+  projectedEnd DateTime @db.Date
+  paymentDeadline DateTime @db.Date
+  unjustifiedAbsences Int @default(0)
+  fgtsBalance Decimal @db.Decimal(14, 2)
+  fgtsFine Decimal @db.Decimal(14, 2)
+  reason String?
+  status PayrollRunStatus @default(CALCULATED)
+  version Int @default(1)
+  gross Decimal @db.Decimal(14, 2)
+  deductions Decimal @db.Decimal(14, 2)
+  net Decimal @db.Decimal(14, 2)
+  inss Decimal @db.Decimal(14, 2)
+  irrf Decimal @db.Decimal(14, 2)
+  fgts Decimal @db.Decimal(14, 2)
+  lines Json
+  inputs Json
+  warnings String[]
+  batchId String? @db.Uuid
+  createdByUserId String @db.Uuid
+  approvedByUserId String? @db.Uuid
+  approvedAt DateTime?
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  batch PayrollBatch? @relation(fields: [tenantId, batchId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId])
+  @@index([tenantId, lastDay])
 }

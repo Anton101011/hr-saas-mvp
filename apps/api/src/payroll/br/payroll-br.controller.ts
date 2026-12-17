@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Pu
 import { ApiTags } from '@nestjs/swagger';
 import { CurrentActor, RequirePermissions } from '../../auth/auth.decorators';
 import { ActorContext } from '../../auth/auth.types';
-import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, VacationHistoryImportInput, VacationInput, VacationListQuery } from './payroll-br.dto';
+import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, TerminationInput, TerminationListQuery, VacationHistoryImportInput, VacationInput, VacationListQuery } from './payroll-br.dto';
 import { BrPayrollService } from './payroll-br.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
@@ -43,6 +43,15 @@ export class BrPayrollController {
   approve(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Body() input: PayrollRunVersionInput) { return this.payroll.approve(actor, id, input); }
   @Post('runs/:id/cancel') @HttpCode(200) @RequirePermissions('payroll.import')
   cancel(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Body() input: PayrollRunVersionInput) { return this.payroll.cancel(actor, id, input); }
+
+  @Get('terminations') @Header('Cache-Control', 'no-store') @RequirePermissions('payroll.import')
+  terminations(@CurrentActor() actor: ActorContext, @Query() query: TerminationListQuery) { return this.payroll.terminations(actor, query); }
+  @Post('terminations') @RequirePermissions('payroll.import')
+  createTermination(@CurrentActor() actor: ActorContext, @Body() input: TerminationInput) { return this.payroll.createTermination(actor, input); }
+  @Post('terminations/:id/approve') @HttpCode(200) @RequirePermissions('payroll.publish')
+  approveTermination(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Body() input: PayrollRunVersionInput) { return this.payroll.approveTermination(actor, id, input); }
+  @Post('terminations/:id/cancel') @HttpCode(200) @RequirePermissions('payroll.import')
+  cancelTermination(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Body() input: PayrollRunVersionInput) { return this.payroll.cancelTermination(actor, id, input); }
 
   @Get('vacations') @Header('Cache-Control', 'no-store') @RequirePermissions('payroll.import')
   vacations(@CurrentActor() actor: ActorContext, @Query() query: VacationListQuery) { return this.payroll.vacations(actor, query); }

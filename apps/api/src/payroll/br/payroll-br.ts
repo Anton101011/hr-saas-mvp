@@ -17,6 +17,11 @@ export type BrPayrollTables = {
   fgtsPercent: number;
   salarioFamilia: { incomeLimit: number; quota: number };
   transportVoucherPercent: number;
+  /**
+   * INSS on pay in lieu of notice. Off by default: STJ Tema 478 holds it is indemnity, and PGFN no longer contests it.
+   * A company that withholds it anyway (some eSocial setups do) turns this on in its table override.
+   */
+  inssOnIndemnifiedNotice?: boolean;
 };
 
 /** Values published for 2026: INSS by Portaria Interministerial MPS/MF 13/2026; IRRF by Lei 15.270/2025. */
@@ -60,6 +65,7 @@ export function normalizeTables(raw: unknown): BrPayrollTables {
   if (!isPercent(t!.fgtsPercent, 20)) fail('fgtsPercent');
   if (!t!.salarioFamilia || !isInt(t!.salarioFamilia.incomeLimit) || !isInt(t!.salarioFamilia.quota)) fail('salarioFamilia');
   if (!isPercent(t!.transportVoucherPercent, 6)) fail('transportVoucherPercent');
+  if (t!.inssOnIndemnifiedNotice !== undefined && typeof t!.inssOnIndemnifiedNotice !== 'boolean') fail('inssOnIndemnifiedNotice');
   return t as BrPayrollTables;
 }
 
@@ -445,4 +451,187 @@ export function tablesFor(day: string, overrides: { effectiveFrom: string; table
   ].filter(row => row.effectiveFrom <= day).sort((x, y) => y.effectiveFrom.localeCompare(x.effectiveFrom) || (x.source === 'TENANT' ? -1 : 1));
   const match = candidates[0];
   return match ? { effectiveFrom: match.effectiveFrom, tables: normalizeTables(match.raw), source: match.source } : null;
+}
+
+// ---------- termination (rescisão, TRCT) ----------
+export type BrTerminationType = 'SEM_JUSTA_CAUSA' | 'PEDIDO_DEMISSAO' | 'JUSTA_CAUSA' | 'ACORDO' | 'FIM_CONTRATO';
+export type BrNoticeType = 'INDEMNIFIED' | 'WORKED' | 'WAIVED' | 'NOT_FULFILLED' | 'NONE';
+/** Notice options per termination type: dismissal and agreement owe notice; a resignation owes it to the employer. */
+export const NOTICE_OPTIONS: Record<BrTerminationType, BrNoticeType[]> = {
+  SEM_JUSTA_CAUSA: ['INDEMNIFIED', 'WORKED'], ACORDO: ['INDEMNIFIED', 'WORKED'], PEDIDO_DEMISSAO: ['WORKED', 'WAIVED', 'NOT_FULFILLED'], JUSTA_CAUSA: ['NONE'], FIM_CONTRATO: ['NONE'],
+};
+
+const shiftMonths = (day: string, months: number): string => {
+  const [y, m, d] = day.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+};
+/** Complete years of service from admission to the last day worked. */
+export function serviceYears(hireDate: string, lastDay: string): number {
+  const next = addDays(lastDay, 1);
+  let years = Number(next.slice(0, 4)) - Number(hireDate.slice(0, 4));
+  if (next.slice(5) < hireDate.slice(5)) years--;
+  return Math.max(0, years);
+}
+/** Notice days (Lei 12.506/2011): 30, plus 3 per complete year of service, at most 90. */
+export const noticeDays = (hireDate: string, lastDay: string): number => Math.min(90, 30 + 3 * serviceYears(hireDate, lastDay));
+
+/** Twelfths of a calendar year between two dates: a month counts with at least 15 days in it (Lei 4.090/1962, art. 1º §2º). */
+export function yearAvos(year: number, from: string, to: string): number {
+  let avos = 0;
+  for (let month = 1; month <= 12; month++) {
+    const first = `${year}-${String(month).padStart(2, '0')}-01`, last = monthEnd(first);
+    const start = from > first ? from : first, end = to < last ? to : last;
+    if (start <= end && days(start, end) >= 15) avos++;
+  }
+  return avos;
+}
+/** Twelfths of an acquisition period up to a date: whole months from its start, and a remainder of 15 days or more (art. 146). */
+export function periodAvos(periodStart: string, to: string): number {
+  let avos = 0;
+  for (let i = 0; i < 12; i++) {
+    const from = shiftMonths(periodStart, i);
+    if (from > to) break;
+    const end = addDays(shiftMonths(periodStart, i + 1), -1);
+    if (end <= to) { avos++; continue; }
+    if (days(from, to) >= 15) avos++;
+    break;
+  }
+  return avos;
+}
+
+/** Notice, projection of an indemnified notice (art. 487 §1º, OJ 82/83 SDI-1) and payment deadline (art. 477 §6º, 10 days). */
+export function terminationDates(type: BrTerminationType, notice: BrNoticeType, hireDate: string, lastDay: string): { noticeDays: number; indemnifiedDays: number; projectedEnd: string; paymentDeadline: string } {
+  const full = type === 'SEM_JUSTA_CAUSA' || type === 'ACORDO' ? noticeDays(hireDate, lastDay) : 0;
+  // A worked notice is 30 days; the days added by Lei 12.506 are indemnified (MTE Nota Técnica 184/2012).
+  const indemnifiedDays = full === 0 ? 0 : notice === 'INDEMNIFIED' ? full : Math.max(0, full - 30);
+  return { noticeDays: full, indemnifiedDays, projectedEnd: addDays(lastDay, indemnifiedDays), paymentDeadline: addDays(lastDay, 10) };
+}
+
+export type BrTerminationInput = {
+  type: BrTerminationType;
+  notice: BrNoticeType;
+  hireDate: string;
+  /** Last day worked (data de desligamento); with a worked notice, its last day. */
+  lastDay: string;
+  salary: { type: 'MONTHLY' | 'HOURLY'; amount: number; monthlyHours: number };
+  /** Monthly average of habitual variable pay over the last twelve approved payrolls. */
+  variableAverage: number;
+  /** Completed acquisition periods with days left at the projected end; double when the concession deadline passed. */
+  vestedVacations: { start: string; days: number; double: boolean }[];
+  /** The acquisition period still running at the projected end, with its unjustified absences. */
+  currentPeriod: { start: string; absences: number } | null;
+  /** 13th salary state per calendar year reached by the projected end: settled years owe nothing; advances are deducted. */
+  thirteenth: { year: number; settled: boolean; advancePaid: number }[];
+  /** FGTS account balance before this termination's deposits, for the fine of art. 18 Lei 8.036 (from the Caixa statement). */
+  fgtsBalance: number;
+  profile: { irrfDependents: number; alimonyPercent: number };
+  tables: BrPayrollTables;
+};
+export type BrTerminationResult = BrPayResult & { noticeDays: number; indemnifiedDays: number; projectedEnd: string; paymentDeadline: string; saldoDays: number; fgtsFine: number; fgtsFinePercent: number; thirteenthAvos: { year: number; avos: number }[]; vacationAvos: number };
+
+/**
+ * Termination settlement (TRCT). Due by type (CLT arts. 477-487, 484-A; Lei 4.090; Súmulas 171, 261 e 305 TST):
+ * dismissal without cause and agreement pay notice (halved in an agreement), proportional 13th and vacation, both
+ * projected over the indemnified notice; resignation pays the proportional items but no notice; dismissal for cause
+ * pays only salary balance and vested vacation. Vacation paid on termination (vested, proportional, the third and the
+ * double) is indemnity: no INSS, IRRF or FGTS. Notice in lieu carries FGTS (Súmula 305) and no IRRF; INSS on it is
+ * configurable. The 13th is taxed apart from the salary balance.
+ */
+export function calculateBrTermination(input: BrTerminationInput): BrTerminationResult {
+  const { salary, tables, profile, type, notice } = input;
+  if (!NOTICE_OPTIONS[type].includes(notice)) throw new Error(`Notice ${notice} does not apply to ${type}`);
+  const warnings: string[] = [];
+  const lines: PayLine[] = [];
+  const add = (code: string, kind: PayLineKind, reference: string | null, amount: number): void => { if (amount > 0) lines.push({ code, kind, reference, amount }); };
+  const hourlyRate = salary.type === 'MONTHLY' ? salary.amount / salary.monthlyHours : salary.amount;
+  const monthlyBase = salary.type === 'MONTHLY' ? salary.amount : cents(salary.amount * salary.monthlyHours);
+  if (salary.type === 'HOURLY') warnings.push('HOURLY_TERMINATION_BASE');
+  const remuneration = monthlyBase + input.variableAverage;
+  const dates = terminationDates(type, notice, input.hireDate, input.lastDay);
+  const forCause = type === 'JUSTA_CAUSA';
+
+  // Salary balance of the last month, in commercial days (30-day month).
+  const monthStart = `${input.lastDay.slice(0, 7)}-01`;
+  const from = input.hireDate > monthStart ? input.hireDate : monthStart;
+  const endDay = input.lastDay === monthEnd(input.lastDay) ? 30 : Math.min(30, Number(input.lastDay.slice(8)));
+  const saldoDays = Math.max(0, endDay - Number(from.slice(8)) + 1);
+  const saldo = cents(monthlyBase * saldoDays / 30);
+  add('SALDO_SALARIO', 'EARNING', `${saldoDays}d`, saldo);
+
+  let aviso = cents(remuneration * dates.indemnifiedDays / 30);
+  if (type === 'ACORDO') aviso = cents(aviso / 2);
+  add('AVISO_PREVIO_INDENIZADO', 'EARNING', `${dates.indemnifiedDays}d${type === 'ACORDO' ? ' (50%, art. 484-A)' : ''}`, aviso);
+
+  const thirteenthAvos: { year: number; avos: number }[] = [];
+  let thirteenth = 0, advance = 0, inss13 = 0;
+  if (!forCause) {
+    for (const year of input.thirteenth) {
+      if (year.settled) continue;
+      const avos = yearAvos(year.year, input.hireDate > `${year.year}-01-01` ? input.hireDate : `${year.year}-01-01`, dates.projectedEnd);
+      if (!avos) continue;
+      thirteenthAvos.push({ year: year.year, avos });
+      const amount = cents(remuneration * avos / 12);
+      thirteenth += amount;
+      advance += Math.min(year.advancePaid, amount);
+      inss13 += inssContribution(amount, tables.inss);
+    }
+  }
+  add('DECIMO_TERCEIRO_PROPORCIONAL', 'EARNING', thirteenthAvos.map(row => `${row.avos}/12 ${row.year}`).join(' + ') || null, thirteenth);
+
+  const vestedDays = input.vestedVacations.reduce((sum, row) => sum + row.days, 0);
+  const vested = cents(remuneration * vestedDays / 30);
+  add('FERIAS_VENCIDAS', 'EARNING', `${vestedDays}d`, vested);
+  const doubleDays = input.vestedVacations.filter(row => row.double).reduce((sum, row) => sum + row.days, 0);
+  const doubleBase = cents(remuneration * doubleDays / 30);
+  add('FERIAS_VENCIDAS_DOBRO', 'EARNING', `${doubleDays}d art. 137`, doubleBase + cents(doubleBase / 3));
+  let vacationAvos = 0, proportional = 0;
+  if (!forCause && input.currentPeriod) {
+    vacationAvos = periodAvos(input.currentPeriod.start, dates.projectedEnd);
+    const entitled = vacationEntitlement(input.currentPeriod.absences);
+    proportional = cents(remuneration * entitled / 30 * vacationAvos / 12);
+    add('FERIAS_PROPORCIONAIS', 'EARNING', `${vacationAvos}/12`, proportional);
+  }
+  add('FERIAS_RESCISAO_TERCO', 'EARNING', '1/3', cents((vested + proportional) / 3));
+
+  // Deductions
+  add('DECIMO_TERCEIRO_ADIANTAMENTO_DESCONTO', 'DEDUCTION', null, advance);
+  const inssBase = saldo + (tables.inssOnIndemnifiedNotice ? aviso : 0);
+  const inss = inssContribution(inssBase, tables.inss);
+  add('INSS', 'DEDUCTION', inssBase > 0 ? `${(inss / Math.min(inssBase, tables.inss[tables.inss.length - 1].upTo) * 100).toFixed(2)}%` : null, inss);
+  add('INSS_13', 'DEDUCTION', null, inss13);
+  const pct = profile.alimonyPercent / 100;
+  const alimonySaldo = pct > 0 ? cents((saldo - inss) * pct) : 0, alimony13 = pct > 0 ? cents((thirteenth - inss13) * pct) : 0;
+  const ir = irrfTax({ grossTaxable: saldo, inss, dependents: profile.irrfDependents, alimony: alimonySaldo }, tables);
+  add('IRRF', 'DEDUCTION', ir.deduction === 'SIMPLIFIED' ? 'simplificado' : `${profile.irrfDependents} dep.`, ir.tax);
+  if (ir.reduction > 0) lines.push({ code: 'IRRF_REDUCAO_LEI_15270', kind: 'INFO', reference: null, amount: ir.reduction });
+  const ir13 = thirteenth > 0 ? irrfTax({ grossTaxable: thirteenth, inss: inss13, dependents: profile.irrfDependents, alimony: alimony13, allowSimplified: false }, tables) : { base: 0, tax: 0, reduction: 0 };
+  add('IRRF_13', 'DEDUCTION', `${profile.irrfDependents} dep.`, ir13.tax);
+  if (ir13.reduction > 0) lines.push({ code: 'IRRF_13_REDUCAO_LEI_15270', kind: 'INFO', reference: null, amount: ir13.reduction });
+  const exempt = aviso + vested + doubleBase + cents(doubleBase / 3) + proportional + cents((vested + proportional) / 3);
+  add('PENSAO_ALIMENTICIA', 'DEDUCTION', `${profile.alimonyPercent}%`, alimonySaldo + alimony13 + (pct > 0 ? cents(exempt * pct) : 0));
+  // A resigning employee who does not work the notice owes 30 days of salary (art. 487 §2º), up to what is left to pay.
+  if (notice === 'NOT_FULFILLED') {
+    const earned = lines.filter(line => line.kind === 'EARNING').reduce((sum, line) => sum + line.amount, 0);
+    const taken = lines.filter(line => line.kind === 'DEDUCTION').reduce((sum, line) => sum + line.amount, 0);
+    const owed = monthlyBase, deducted = Math.min(owed, Math.max(0, earned - taken));
+    add('AVISO_PREVIO_DESCONTO', 'DEDUCTION', '30d art. 487 §2º', deducted);
+    if (deducted < owed) warnings.push('NOTICE_DEDUCTION_CAPPED');
+  }
+
+  const fgtsBase = saldo + aviso + thirteenth - advance;
+  const fgts = cents(fgtsBase * tables.fgtsPercent / 100);
+  add('FGTS', 'INFO', `${tables.fgtsPercent}%`, fgts);
+  const fgtsFinePercent = type === 'SEM_JUSTA_CAUSA' ? 40 : type === 'ACORDO' ? 20 : 0;
+  const fgtsFine = cents((input.fgtsBalance + fgts) * fgtsFinePercent / 100);
+  add('FGTS_MULTA', 'INFO', `${fgtsFinePercent}%`, fgtsFine);
+  if (fgtsFinePercent > 0 && input.fgtsBalance === 0) warnings.push('FGTS_BALANCE_MISSING');
+
+  const gross = lines.filter(line => line.kind === 'EARNING').reduce((sum, line) => sum + line.amount, 0);
+  const deductions = lines.filter(line => line.kind === 'DEDUCTION').reduce((sum, line) => sum + line.amount, 0);
+  if (gross - deductions < 0) warnings.push('NEGATIVE_NET');
+  return {
+    lines, gross, deductions, net: gross - deductions, inssBase, inss: inss + inss13, irrfBase: ir.base + ir13.base, irrf: ir.tax + ir13.tax, fgtsBase, fgts, hourlyRate, warnings,
+    ...dates, saldoDays, fgtsFine, fgtsFinePercent, thirteenthAvos, vacationAvos,
+  };
 }
