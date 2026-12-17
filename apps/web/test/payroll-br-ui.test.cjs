@@ -24,7 +24,7 @@ const runs = [
 const item = { id: 'i1', employeeId: 'e1', employeeNo: 'E1', fullName: 'Ana', gross: '4327.28', deductions: '407.87', net: '3919.41', inss: '407.87', irrf: '0.00', fgts: '346.18', lines: [{ code: 'SALARIO', kind: 'EARNING', reference: '30d', amount: '4000.00' }, { code: 'HORA_EXTRA', kind: 'EARNING', reference: '10:00 @50%', amount: '272.73' }, { code: 'INSS', kind: 'DEDUCTION', reference: '9.43%', amount: '407.87' }, { code: 'FGTS', kind: 'INFO', reference: '8%', amount: '346.18' }], inputs: { hourlyRate: 18.1818, inssBase: '4327.28', irrfBase: '3720.08', fgtsBase: '4327.28', ruleSetCode: 'CCT-SP' }, warnings: ['SALARY_CHANGED_IN_MONTH'] };
 
 const vacation = { id: 'v1', employeeId: 'e1', employeeNo: 'E1', fullName: 'Ana', acquisitionStart: '2025-02-01', acquisitionEnd: '2026-01-31', startDate: '2026-03-02', endDate: '2026-03-31', returnDate: '2026-04-01', days: 30, abonoDays: 0, unjustifiedAbsences: 0, double: false, paymentDate: '2026-02-28', status: 'CALCULATED', version: 1, gross: '4000.00', deductions: '368.60', net: '3631.40', inss: '368.60', irrf: '0.00', fgts: '320.00', lines: [{ code: 'FERIAS', kind: 'EARNING', reference: '30d', amount: '3000.00' }, { code: 'FERIAS_TERCO', kind: 'EARNING', reference: '1/3', amount: '1000.00' }, { code: 'INSS_FERIAS', kind: 'DEDUCTION', reference: '2026-03', amount: '368.60' }], inputs: {}, competences: [{ period: '2026-03', days: 30, remuneration: '4000.00', inss: '368.60' }], warnings: [] };
-function setup({ canPublish = true } = {}) {
+function setup({ canPublish = true, employeeVacations = null } = {}) {
   let index = 0;
   const states = [], reads = [], writes = [];
   const hooks = { ...React, useState(initial) { const i = index++; if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial; return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; } };
@@ -34,6 +34,7 @@ function setup({ canPublish = true } = {}) {
     if (url === '/payroll/br/runs') return { data: runs, error: '', loading: false };
     if (url.startsWith('/payroll/br/runs/r1')) return { data: { run: runs[0], items: [item], page: 1, pageSize: 50, total: 1 }, error: '', loading: false };
     if (url.startsWith('/payroll/br/vacations?')) return { data: { items: [vacation], page: 1, pageSize: 50, total: 1 }, error: '', loading: false };
+    if (url.endsWith('/vacations') && employeeVacations) return { data: employeeVacations, error: '', loading: false };
     if (url.endsWith('/vacations')) return { data: { employee: { id: 'e1', employeeNo: 'E1', fullName: 'Ana', hireDate: '2024-02-01' }, periods: [{ start: '2025-02-01', end: '2026-01-31', concessionEnd: '2027-01-31', complete: true, entitled: 30, used: 0, balance: 30, abonoUsed: 0, fractions: 0, longestFraction: 0, absences: null, overdue: false }], grants: [] }, error: '', loading: false };
     if (url.startsWith('/payroll/br/employees?')) return { data: { items: [{ id: 'e1', employeeNo: 'E1', fullName: 'Ana', hireDate: '2024-02-01', salary: null, profile: null }], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
     return { data: null, error: '', loading: false };
@@ -130,4 +131,43 @@ test('vacations: upcoming list approves with the loaded version; employee panel 
   form.props.onSubmit({ values: { startDate: '2026-03-02', days: '30', abonoDays: '0', absences: '' } });
   await flush();
   assert.deepEqual(g.writes.at(-1), ['/payroll/br/vacations', 'POST', { employeeId: 'e1', startDate: '2026-03-02', days: 30, abonoDays: 0 }]);
+});
+test('vacation history import: settlement rows and vacation rows parse, dry run before saving', async () => {
+  const f = setup();
+  const rows = f.mod.parseVacationRows('matrícula;aquisitivo;início;dias\nE1;2024-11-16\nE1;2024-11-16;2025-12-01;20;10;0;4.933,33;446,14\nE2\t2023-05-01\t2024-06-03\t30');
+  assert.deepEqual(rows, [
+    { employeeNo: 'E1', acquisitionStart: '2024-11-16' },
+    { employeeNo: 'E1', acquisitionStart: '2024-11-16', startDate: '2025-12-01', days: 20, abonoDays: 10, unjustifiedAbsences: 0, remuneration: '4933.33', inss: '446.14' },
+    { employeeNo: 'E2', acquisitionStart: '2023-05-01', startDate: '2024-06-03', days: 30 },
+  ]);
+  f.states[0] = 'vacations';
+  let tree = f.render();
+  const area = nodes(tree).find(n => n.type === 'textarea' && n.props['aria-label'] === L('import_vacations'));
+  assert.ok(area, 'import panel on the vacations tab');
+  area.props.onChange({ target: { value: 'E1;2024-11-16' } });
+  tree = f.render();
+  assert.equal(button(tree, L('import_apply'))[0].props.disabled, true, 'saving needs a successful validation first');
+  tree = f.render();
+  button(tree, L('validate'))[0].props.onClick();
+  await flush();
+  assert.deepEqual(f.writes.at(-1), ['/payroll/br/vacations/import', 'POST', { rows: [{ employeeNo: 'E1', acquisitionStart: '2024-11-16' }], dryRun: true }]);
+});
+
+test('employee vacation panel marks settled periods and lets an imported row be withdrawn', async () => {
+  const employeeVacations = { employee: { id: 'e1', employeeNo: 'E1', fullName: 'Ana', hireDate: '2020-02-01' }, settledBefore: '2024-02-01', periods: [{ start: '2023-02-01', end: '2024-01-31', concessionEnd: '2025-01-31', complete: true, entitled: 30, used: 30, balance: 0, abonoUsed: 0, fractions: 3, longestFraction: 0, absences: null, overdue: false, settled: true }], grants: [{ ...vacation, id: 'v9', imported: true, status: 'APPROVED', version: 4 }] };
+  const g = setup({ employeeVacations }); g.states[0] = 'employees';
+  let tree = g.render();
+  button(tree, L('open'))[0].props.onClick();
+  tree = g.render();
+  const panel = nodes(tree).find(n => n.type === 'article' && n.props['aria-label'] === `E1 ${L('vacations')}`);
+  const body = text(panel);
+  assert.ok(body.includes(L('settled')) && !body.includes(L('overdue')), 'settled period is not overdue');
+  assert.ok(body.includes(L('settled_before', { date: '2024-02-01' })));
+  assert.ok(body.includes(L('imported')), 'imported row is marked');
+  tree = g.render();
+  const p = nodes(tree).find(n => n.type === 'article' && n.props['aria-label'] === `E1 ${L('vacations')}`);
+  assert.equal(button(p, L('open')).length, 0, 'an imported row has no receipt to open');
+  button(p, L('cancel_vacation'))[0].props.onClick();
+  await flush();
+  assert.deepEqual(g.writes.at(-1), ['/payroll/br/vacations/v9/cancel', 'POST', { expectedVersion: 4 }]);
 });

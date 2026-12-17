@@ -30,7 +30,8 @@ const labels: Record<UiLocale, Record<string, string>> = {
     acquisition: 'Período aquisitivo', concession_end: 'Conceder até', entitled: 'Direito', used: 'Usados', balance: 'Saldo', overdue: 'Vencidas', incomplete: 'Em aquisição', payment_date: 'Pagamento até', return_date: 'Retorno',
     vacation_status_CALCULATED: 'Calculada', vacation_status_APPROVED: 'Aprovada', vacation_status_CANCELLED: 'Cancelada', approve_vacation: 'Aprovar e gerar recibo', cancel_vacation: 'Cancelar',
     confirm_vacation: 'Aprovar as férias de {name} ({start} a {end})? O recibo será gerado e os dias entram no ponto como férias.', vacation_created: 'Férias calculadas: líquido {net}', no_hire_date: 'Sem data de admissão: não é possível calcular férias.', upcoming: 'Próximas férias', competences: 'INSS por competência',
-    w_ON_VACATION: 'férias no mês', w_HOURLY_VACATION_BASE: 'horista: base = valor hora × horas/mês', w_VACATION_SPANS_MONTHS: 'férias em dois meses', w_PAYMENT_DATE_PASSED: 'prazo de pagamento vencido', w_DOUBLE_PAY: 'em dobro (fora do prazo)', w_OVERLAPS_LEAVE: 'sobrepõe licença',
+    w_ON_VACATION: 'férias no mês', w_HOURLY_VACATION_BASE: 'horista: base = valor hora × horas/mês', w_VACATION_SPANS_MONTHS: 'férias em dois meses', w_PAYMENT_DATE_PASSED: 'prazo de pagamento vencido', w_DOUBLE_PAY: 'em dobro (fora do prazo)', w_OVERLAPS_LEAVE: 'sobrepõe licença', w_IMPORTED_VACATION_NO_AMOUNTS: 'férias importadas sem valores (confira o INSS)',
+    import_vacations: 'Carga do histórico de férias', import_vacations_hint: 'Uma linha por registro: matrícula; início do período aquisitivo; início das férias; dias; dias vendidos; faltas; remuneração; INSS (os quatro últimos opcionais). Só matrícula e período aquisitivo = todos os períodos anteriores já quitados no sistema anterior.', import_vacations_done: '{settlements} quitação(ões) e {vacations} férias gravadas', settled: 'Quitado (sistema anterior)', imported: 'Importada', settled_before: 'Quitados antes de {date}',
     l_FERIAS: 'Férias', l_FERIAS_MEDIAS: 'Férias — médias', l_FERIAS_TERCO: '1/3 de férias', l_FERIAS_DOBRO: 'Dobra de férias', l_ABONO_PECUNIARIO: 'Abono pecuniário', l_ABONO_PECUNIARIO_TERCO: '1/3 do abono', l_INSS_FERIAS: 'INSS sobre férias', l_IRRF_FERIAS: 'IRRF sobre férias', l_FERIAS_NO_MES: 'Férias no mês (base INSS)',
   },
   'zh-CN': {
@@ -62,7 +63,8 @@ const labels: Record<UiLocale, Record<string, string>> = {
     acquisition: '累积期', concession_end: '最晚休假日', entitled: '应得', used: '已用', balance: '剩余', overdue: '已逾期', incomplete: '累积中', payment_date: '最晚付款日', return_date: '返岗日',
     vacation_status_CALCULATED: '已计算', vacation_status_APPROVED: '已审批', vacation_status_CANCELLED: '已作废', approve_vacation: '审批并生成休假工资单', cancel_vacation: '作废',
     confirm_vacation: '确认审批 {name} 的休假（{start} 至 {end}）？将生成休假工资单，考勤中这些天记为休假。', vacation_created: '休假工资已计算：实发 {net}', no_hire_date: '没有入职日期，无法计算休假。', upcoming: '即将休假', competences: 'INSS 按月份分摊',
-    w_ON_VACATION: '当月有休假', w_HOURLY_VACATION_BASE: '时薪工：按时薪×月工时估算', w_VACATION_SPANS_MONTHS: '休假跨月', w_PAYMENT_DATE_PASSED: '已过最晚付款日', w_DOUBLE_PAY: '逾期双倍支付', w_OVERLAPS_LEAVE: '与请假重叠',
+    w_ON_VACATION: '当月有休假', w_HOURLY_VACATION_BASE: '时薪工：按时薪×月工时估算', w_VACATION_SPANS_MONTHS: '休假跨月', w_PAYMENT_DATE_PASSED: '已过最晚付款日', w_DOUBLE_PAY: '逾期双倍支付', w_OVERLAPS_LEAVE: '与请假重叠', w_IMPORTED_VACATION_NO_AMOUNTS: '导入的休假没有金额（请核对 INSS）',
+    import_vacations: '导入历史休假', import_vacations_hint: '每行一条：工号；累积期开始日；休假开始日；天数；卖假天数；无故缺勤；休假工资；INSS（后四项可省略）。只填工号和累积期开始日 = 此前所有累积期已在旧系统结清。', import_vacations_done: '已写入 {settlements} 条结清、{vacations} 条休假', settled: '已结清（旧系统）', imported: '导入', settled_before: '{date} 之前的累积期已结清',
     l_FERIAS: '休假工资', l_FERIAS_MEDIAS: '休假工资（加班夜班平均）', l_FERIAS_TERCO: '休假 1/3 补贴', l_FERIAS_DOBRO: '逾期休假双倍', l_ABONO_PECUNIARIO: '卖假折现', l_ABONO_PECUNIARIO_TERCO: '卖假 1/3 补贴', l_INSS_FERIAS: '休假 INSS', l_IRRF_FERIAS: '休假 IRRF', l_FERIAS_NO_MES: '当月休假工资（INSS 基数）',
   },
 };

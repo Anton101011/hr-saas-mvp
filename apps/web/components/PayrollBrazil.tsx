@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import type { CompensationImportResult, EmployeeCompensation, EmployeePayrollProfile, EmployeeVacations, VacationGrant, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
+import type { CompensationImportResult, EmployeeCompensation, EmployeePayrollProfile, EmployeeVacations, VacationGrant, VacationHistoryImportResult, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
 import { brPayrollLabel, formatBrl } from '@northstar/i18n';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
 import { useLocale } from './i18n/LocaleProvider';
@@ -219,10 +219,10 @@ function VacationRows({ L, act, api, busy, canPublish, grants }: Pick<Shared, 'L
   const approve = (grant: VacationGrant) => { if (window.confirm(L('confirm_vacation', { name: grant.fullName ?? grant.employeeNo ?? '', start: grant.startDate, end: grant.endDate }))) void act(() => api(`/payroll/br/vacations/${grant.id}/approve`, 'POST', { expectedVersion: grant.version }), `${L('approved')}. ${L('approved_note')}`); };
   return <>
     <div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('acquisition')}</th><th>{L('start_date')}</th><th>{L('return_date')}</th><th>{L('days')}</th><th>{L('abono_days')}</th><th>{L('payment_date')}</th><th>{L('net')}</th><th>Status</th><th>{L('warnings')}</th><th></th></tr></thead>
-      <tbody>{grants.map(grant => <tr key={grant.id}><td>{grant.employeeNo ? `${grant.employeeNo} · ${grant.fullName}` : ''}</td><td>{grant.acquisitionStart} – {grant.acquisitionEnd}</td><td>{grant.startDate}</td><td>{grant.returnDate}</td><td>{grant.days}</td><td>{grant.abonoDays}</td><td>{grant.paymentDate}</td><td><strong>{brl(grant.net)}</strong></td><td>{L(`vacation_status_${grant.status}`)}</td><td>{grant.warnings.map(code => L(`w_${code}`)).join(', ')}</td><td>
-        <button disabled={busy} onClick={() => setOpen(open?.id === grant.id ? null : grant)}>{L('open')}</button>
+      <tbody>{grants.map(grant => <tr key={grant.id}><td>{grant.employeeNo ? `${grant.employeeNo} · ${grant.fullName}` : ''}</td><td>{grant.acquisitionStart} – {grant.acquisitionEnd}</td><td>{grant.startDate}</td><td>{grant.returnDate}</td><td>{grant.days}</td><td>{grant.abonoDays}</td><td>{grant.paymentDate}</td><td><strong>{brl(grant.net)}</strong></td><td>{grant.imported && grant.status !== 'CANCELLED' ? L('imported') : L(`vacation_status_${grant.status}`)}</td><td>{grant.warnings.map(code => L(`w_${code}`)).join(', ')}</td><td>
+        {!grant.imported && <button disabled={busy} onClick={() => setOpen(open?.id === grant.id ? null : grant)}>{L('open')}</button>}
         {canPublish && grant.status === 'CALCULATED' && <button className="primary" disabled={busy} onClick={() => approve(grant)}>{L('approve_vacation')}</button>}
-        {grant.status === 'CALCULATED' && <button disabled={busy} onClick={() => void act(() => api(`/payroll/br/vacations/${grant.id}/cancel`, 'POST', { expectedVersion: grant.version }), L('cancelled'))}>{L('cancel_vacation')}</button>}
+        {(grant.status === 'CALCULATED' || (grant.imported && grant.status === 'APPROVED')) && <button disabled={busy} onClick={() => void act(() => api(`/payroll/br/vacations/${grant.id}/cancel`, 'POST', { expectedVersion: grant.version }), L('cancelled'))}>{L('cancel_vacation')}</button>}
       </td></tr>)}</tbody></table></div>
     {open && <><Payslip L={L} item={receipt(open)} /><p className="muted">{L('competences')}: {open.competences.map(row => `${row.period} ${row.days}d ${brl(row.remuneration)} → ${brl(row.inss)}`).join(' · ')}</p></>}
   </>;
@@ -233,12 +233,51 @@ function Vacations({ api, L, act, busy, revision, canPublish }: Shared & { canPu
   const list = useWorkspaceData<VacationPage>(api, `/payroll/br/vacations?page=${page}&pageSize=50`, revision);
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
   return <>
+    <VacationImport api={api} L={L} act={act} busy={busy} revision={revision} />
     <h4>{L('upcoming')}</h4>
     {list.error && <p className="notice">{list.error}</p>}
     {list.data && <VacationRows L={L} act={act} api={api} busy={busy} canPublish={canPublish} grants={list.data.items} />}
     {list.data && !list.data.items.length && <p className="muted">{L('empty')}</p>}
     {pages > 1 && <nav className="chart-toolbar"><span>{L('page', { page, pages })}</span><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{L('previous')}</button><button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>{L('next')}</button></nav>}
   </>;
+}
+
+type VacationHistoryRow = { employeeNo: string; acquisitionStart: string; startDate?: string; days?: number; abonoDays?: number; unjustifiedAbsences?: number; remuneration?: string; inss?: string };
+const decimal = (value: string): string => value.includes(',') ? value.replace(/\./g, '').replace(',', '.') : value;
+
+/** Parses pasted vacation history; a row with only employee number and acquisition start settles the earlier periods. */
+export function parseVacationRows(input: string): VacationHistoryRow[] {
+  const lines = input.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (lines.length && /^(employee|matr[ií]cula|工号)/i.test(lines[0])) lines.shift();
+  return lines.map(line => {
+    const [employeeNo = '', acquisitionStart = '', startDate = '', days = '', abonoDays = '', absences = '', remuneration = '', inss = ''] = line.split(/\t|;/).map(cell => cell.trim());
+    return {
+      employeeNo, acquisitionStart,
+      ...(startDate ? { startDate } : {}), ...(days ? { days: Number(days) } : {}), ...(abonoDays ? { abonoDays: Number(abonoDays) } : {}),
+      ...(absences ? { unjustifiedAbsences: Number(absences) } : {}), ...(remuneration ? { remuneration: decimal(remuneration) } : {}), ...(inss ? { inss: decimal(inss) } : {}),
+    };
+  });
+}
+
+function VacationImport({ api, L, act, busy }: Shared) {
+  const [source, setSource] = useState('');
+  const [result, setResult] = useState<VacationHistoryImportResult | null>(null);
+  const run = (dryRun: boolean): Promise<void> => act(async () => {
+    const rows = parseVacationRows(source);
+    if (!rows.length) return L('empty');
+    const outcome = await api<VacationHistoryImportResult>('/payroll/br/vacations/import', 'POST', { rows, dryRun });
+    setResult(outcome);
+    if (!outcome.valid) return L('import_errors');
+    if (dryRun) return L('import_valid', { rows: outcome.rows });
+    setSource('');
+    return L('import_vacations_done', { settlements: outcome.settlements, vacations: outcome.vacations });
+  });
+  return <details className="budget-card"><summary>{L('import_vacations')}</summary>
+    <p className="muted">{L('import_vacations_hint')}</p>
+    <textarea aria-label={L('import_vacations')} rows={6} value={source} onChange={event => { setSource(event.target.value); setResult(null); }} placeholder={'E000213;2024-11-16\nE000213;2024-11-16;2025-12-01;20;10;0;4933,33;446,14'} />
+    <div className="inline-form"><button type="button" disabled={busy || !source.trim()} onClick={() => void run(true)}>{L('validate')}</button><button type="button" className="primary" disabled={busy || !result?.valid || !result.dryRun} onClick={() => void run(false)}>{L('import_apply')}</button></div>
+    {result && result.errors.length > 0 && <table><thead><tr><th>{L('row')}</th><th>{L('employee')}</th><th>{L('reason')}</th></tr></thead><tbody>{result.errors.map(item => <tr key={`${item.row}-${item.employeeNo}-${item.error}`}><td>{item.row || ''}</td><td>{item.employeeNo}</td><td>{item.error}</td></tr>)}</tbody></table>}
+  </details>;
 }
 
 function EmployeeVacation({ api, L, act, busy, revision, employee }: Shared & { employee: PayrollEmployeeRow }) {
@@ -249,7 +288,8 @@ function EmployeeVacation({ api, L, act, busy, revision, employee }: Shared & { 
     {data.error && <p className="notice">{data.error}</p>}
     {v && !v.employee.hireDate && <p className="notice">{L('no_hire_date')}</p>}
     {v && v.periods.length > 0 && <table><thead><tr><th>{L('acquisition')}</th><th>{L('concession_end')}</th><th>{L('entitled')}</th><th>{L('used')}</th><th>{L('balance')}</th><th></th></tr></thead>
-      <tbody>{v.periods.map(row => <tr key={row.start}><td>{row.start} – {row.end}</td><td>{row.concessionEnd}</td><td>{row.entitled}</td><td>{row.used}</td><td>{row.balance}</td><td>{row.overdue ? <span className="notice">{L('overdue')}</span> : row.complete ? '' : L('incomplete')}</td></tr>)}</tbody></table>}
+      <tbody>{v.periods.map(row => <tr key={row.start}><td>{row.start} – {row.end}</td><td>{row.concessionEnd}</td><td>{row.entitled}</td><td>{row.used}</td><td>{row.balance}</td><td>{row.settled ? L('settled') : row.overdue ? <span className="notice">{L('overdue')}</span> : row.complete ? '' : L('incomplete')}</td></tr>)}</tbody></table>}
+    {v?.settledBefore && <p className="muted">{L('settled_before', { date: v.settledBefore })}</p>}
     {v?.employee.hireDate && <form className="inline-form" aria-label={L('schedule_vacation')} onSubmit={event => { const values = formData(event); void act(async () => { const grant = await api<VacationGrant>('/payroll/br/vacations', 'POST', { employeeId: employee.id, startDate: text(values.startDate), days: Number(text(values.days) || 30), abonoDays: Number(text(values.abonoDays) || 0), ...(text(values.absences) ? { unjustifiedAbsences: Number(text(values.absences)) } : {}) }); return L('vacation_created', { net: brl(grant.net) }); }); }}>
       <strong>{L('schedule_vacation')}</strong>
       <label>{L('start_date')}<input type="date" name="startDate" required /></label>

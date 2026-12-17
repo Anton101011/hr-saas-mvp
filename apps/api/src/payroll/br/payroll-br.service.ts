@@ -7,7 +7,7 @@ import { PrismaService } from '../../prisma.service';
 import { TimeClockService } from '../../attendance/time-clock.service';
 import { dateRange } from '../../attendance/attendance-time';
 import { BR_DEFAULT_TABLES, VARIABLE_PAY_CODES, acquisitionPeriods, calculateBrPayslip, calculateBrThirteenth, calculateBrVacation, monthCalendar, normalizeTables, tablesFor, vacationEntitlement, vacationMonths, type BrPayInput, type BrPayrollTables, type BrPayResult, type PayLine } from './payroll-br';
-import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, VacationInput, VacationListQuery } from './payroll-br.dto';
+import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, VacationHistoryImportInput, VacationInput, VacationListQuery } from './payroll-br.dto';
 
 type Tx = Prisma.TransactionClient;
 const LIVE_STATUSES = ['ACTIVE', 'PENDING_EXIT'] as const;
@@ -247,14 +247,16 @@ export class BrPayrollService {
       this.prisma.employeeCompensation.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids }, effectiveFrom: { lte: dateOnly(end) } }, orderBy: { effectiveFrom: 'desc' } }),
       this.prisma.employeePayrollProfile.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids } } }),
       this.prisma.publicHoliday.findMany({ where: { tenantId: actor.tenantId, optional: false, stateCode: '', cityCode: '', date: { gte: dateOnly(start), lte: dateOnly(end) } }, select: { date: true } }),
-      this.prisma.vacationGrant.findMany({ where: { tenantId: actor.tenantId, status: 'APPROVED', startDate: { lte: dateOnly(end) }, endDate: { gte: dateOnly(start) } }, select: { employeeId: true, startDate: true, days: true, competences: true } }),
+      this.prisma.vacationGrant.findMany({ where: { tenantId: actor.tenantId, status: 'APPROVED', startDate: { lte: dateOnly(end) }, endDate: { gte: dateOnly(start) } }, select: { employeeId: true, startDate: true, days: true, competences: true, imported: true } }),
     ]);
     // Vacation days and INSS competence share of this month, per employee.
     const vacationBy = new Map<string, NonNullable<BrPayInput['vacation']>>();
+    const importedWithoutAmounts = new Set<string>();
     for (const grant of vacations) {
       const month = vacationMonths(dayOf(grant.startDate), grant.days).find(row => row.period === run.period);
       const share = (grant.competences as unknown as { period: string; remuneration: number; inss: number }[]).find(row => row.period === run.period);
       if (!month) continue;
+      if (grant.imported && !share?.remuneration) importedWithoutAmounts.add(grant.employeeId);
       const current = vacationBy.get(grant.employeeId) ?? { days: 0, coversMonth: false, remuneration: 0, inss: 0 };
       vacationBy.set(grant.employeeId, { days: current.days + month.days, coversMonth: current.coversMonth || month.coversMonth, remuneration: current.remuneration + (share?.remuneration ?? 0), inss: current.inss + (share?.inss ?? 0) });
     }
@@ -295,6 +297,7 @@ export class BrPayrollService {
       const warnings = [...result.warnings];
       if (history.some(row => dayOf(row.effectiveFrom) > start)) warnings.push('SALARY_CHANGED_IN_MONTH');
       if (attendance && attendance.unauthorizedOvertimeDays > 0) warnings.push('UNAUTHORIZED_OVERTIME');
+      if (importedWithoutAmounts.has(employee.id)) warnings.push('IMPORTED_VACATION_NO_AMOUNTS');
       totals.employees++; totals.gross += result.gross; totals.deductions += result.deductions; totals.net += result.net; totals.inss += result.inss; totals.irrf += result.irrf; totals.fgts += result.fgts;
       if (warnings.length) totals.withWarnings++;
       items.push({
@@ -455,25 +458,33 @@ export class BrPayrollService {
   }
 
   // ---------- vacation (férias) ----------
-  private publicVacation(row: { id: string; employeeId: string; acquisitionStart: Date; acquisitionEnd: Date; startDate: Date; endDate: Date; days: number; abonoDays: number; unjustifiedAbsences: number; double: boolean; paymentDate: Date; status: string; version: number; gross: Prisma.Decimal; deductions: Prisma.Decimal; net: Prisma.Decimal; inss: Prisma.Decimal; irrf: Prisma.Decimal; fgts: Prisma.Decimal; lines: Prisma.JsonValue; inputs: Prisma.JsonValue; competences: Prisma.JsonValue; warnings: string[]; batchId: string | null; approvedAt: Date | null; createdAt: Date; employee?: { employeeNo: string; fullName: string } }) {
+  private publicVacation(row: { id: string; employeeId: string; acquisitionStart: Date; acquisitionEnd: Date; startDate: Date; endDate: Date; days: number; abonoDays: number; unjustifiedAbsences: number; double: boolean; imported: boolean; paymentDate: Date; status: string; version: number; gross: Prisma.Decimal; deductions: Prisma.Decimal; net: Prisma.Decimal; inss: Prisma.Decimal; irrf: Prisma.Decimal; fgts: Prisma.Decimal; lines: Prisma.JsonValue; inputs: Prisma.JsonValue; competences: Prisma.JsonValue; warnings: string[]; batchId: string | null; approvedAt: Date | null; createdAt: Date; employee?: { employeeNo: string; fullName: string } }) {
     return {
       id: row.id, employeeId: row.employeeId, employeeNo: row.employee?.employeeNo ?? null, fullName: row.employee?.fullName ?? null,
       acquisitionStart: dayOf(row.acquisitionStart), acquisitionEnd: dayOf(row.acquisitionEnd), startDate: dayOf(row.startDate), endDate: dayOf(row.endDate), returnDate: plusDays(dayOf(row.endDate), 1),
-      days: row.days, abonoDays: row.abonoDays, unjustifiedAbsences: row.unjustifiedAbsences, double: row.double, paymentDate: dayOf(row.paymentDate), status: row.status, version: row.version,
+      days: row.days, abonoDays: row.abonoDays, unjustifiedAbsences: row.unjustifiedAbsences, double: row.double, imported: row.imported, paymentDate: dayOf(row.paymentDate), status: row.status, version: row.version,
       gross: row.gross.toFixed(2), deductions: row.deductions.toFixed(2), net: row.net.toFixed(2), inss: row.inss.toFixed(2), irrf: row.irrf.toFixed(2), fgts: row.fgts.toFixed(2),
       lines: row.lines, inputs: row.inputs, competences: (row.competences as unknown as { period: string; days: number; remuneration: number; inss: number }[]).map(c => ({ period: c.period, days: c.days, remuneration: money(c.remuneration), inss: money(c.inss) })),
       warnings: row.warnings, batchId: row.batchId, approvedAt: row.approvedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString(),
     };
   }
 
-  /** Acquisition periods with entitlement, days used (enjoyed plus sold) and concession deadline, from the admission date. */
-  private vacationBalance(hireDate: string, asOf: string, grants: { acquisitionStart: Date; days: number; abonoDays: number; unjustifiedAbsences: number }[]) {
+  /**
+   * Acquisition periods with entitlement, days used (enjoyed plus sold) and concession deadline, from the admission date.
+   * Periods starting before settledBefore were settled under the previous payroll system and have nothing left.
+   */
+  private vacationBalance(hireDate: string, asOf: string, grants: { acquisitionStart: Date; days: number; abonoDays: number; unjustifiedAbsences: number }[], settledBefore: string | null = null) {
     return acquisitionPeriods(hireDate, asOf).map(period => {
       const own = grants.filter(grant => dayOf(grant.acquisitionStart) === period.start);
       const entitled = vacationEntitlement(own[0]?.unjustifiedAbsences ?? 0);
-      const used = own.reduce((sum, grant) => sum + grant.days + grant.abonoDays, 0);
-      return { ...period, entitled, used, balance: Math.max(0, entitled - used), abonoUsed: own.reduce((sum, grant) => sum + grant.abonoDays, 0), fractions: own.length, longestFraction: Math.max(0, ...own.map(grant => grant.days)), absences: own[0]?.unjustifiedAbsences ?? null, overdue: period.complete && entitled - used > 0 && period.concessionEnd < asOf };
+      const settled = settledBefore !== null && period.start < settledBefore;
+      const used = settled ? entitled : own.reduce((sum, grant) => sum + grant.days + grant.abonoDays, 0);
+      return { ...period, entitled, used, settled, balance: Math.max(0, entitled - used), abonoUsed: own.reduce((sum, grant) => sum + grant.abonoDays, 0), fractions: settled ? 3 : own.length, longestFraction: Math.max(0, ...own.map(grant => grant.days)), absences: own[0]?.unjustifiedAbsences ?? null, overdue: !settled && period.complete && entitled - used > 0 && period.concessionEnd < asOf };
     });
+  }
+  private async settledBefore(tx: Tx | PrismaService, tenantId: string, employeeId: string): Promise<string | null> {
+    const profile = await tx.employeePayrollProfile.findFirst({ where: { tenantId, employeeId }, select: { vacationSettledBefore: true } });
+    return profile?.vacationSettledBefore ? dayOf(profile.vacationSettledBefore) : null;
   }
 
   /** One employee's acquisition periods and vacation receipts. */
@@ -482,9 +493,11 @@ export class BrPayrollService {
     const employee = await this.employee(this.prisma, actor.tenantId, employeeId);
     const grants = await this.prisma.vacationGrant.findMany({ where: { tenantId: actor.tenantId, employeeId }, orderBy: { startDate: 'desc' } });
     const live = grants.filter(grant => grant.status !== 'CANCELLED');
+    const settledBefore = await this.settledBefore(this.prisma, actor.tenantId, employeeId);
     return {
       employee: { id: employee.id, employeeNo: employee.employeeNo, fullName: employee.fullName, hireDate: employee.hireDate ? dayOf(employee.hireDate) : null },
-      periods: employee.hireDate ? this.vacationBalance(dayOf(employee.hireDate), dayOf(new Date()), live).reverse() : [],
+      settledBefore,
+      periods: employee.hireDate ? this.vacationBalance(dayOf(employee.hireDate), dayOf(new Date()), live, settledBefore).reverse() : [],
       grants: grants.map(grant => this.publicVacation(grant)),
     };
   }
@@ -518,7 +531,7 @@ export class BrPayrollService {
       if (!employee.hireDate) throw new ConflictException('The employee has no admission date');
       const grants = await tx.vacationGrant.findMany({ where: { tenantId: actor.tenantId, employeeId: employee.id, status: { not: 'CANCELLED' } } });
       if (grants.some(grant => dayOf(grant.startDate) <= endDate && dayOf(grant.endDate) >= input.startDate)) throw new ConflictException('The dates overlap another vacation of this employee');
-      const periods = this.vacationBalance(dayOf(employee.hireDate), input.startDate, grants);
+      const periods = this.vacationBalance(dayOf(employee.hireDate), input.startDate, grants, await this.settledBefore(tx, actor.tenantId, employee.id));
       const period = periods.find(row => row.complete && row.balance > 0);
       if (!period) throw new ConflictException('No completed acquisition period with vacation days left before this date');
       const absences = period.absences ?? input.unjustifiedAbsences ?? 0;
@@ -599,11 +612,118 @@ export class BrPayrollService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
+  /**
+   * Go-live load of the vacation history kept by the previous payroll system, all or nothing; dryRun only validates.
+   * A row without startDate settles every acquisition period starting before acquisitionStart; a row with it is one
+   * vacation taken (a fraction or an abono) and counts toward its period's balance, fractions and absences. Imported
+   * vacations carry no receipt here: their legacy amounts only feed the INSS of a month still open in this system.
+   */
+  async importVacationHistory(actor: ActorContext, input: VacationHistoryImportInput) {
+    this.tenantWide(actor, 'payroll.import');
+    const today = dayOf(new Date());
+    const numbers = [...new Set(input.rows.map(row => row.employeeNo))];
+    const employees = await this.prisma.employee.findMany({ where: { tenantId: actor.tenantId, employeeNo: { in: numbers } }, select: { id: true, employeeNo: true, hireDate: true } });
+    const byNo = new Map(employees.map(row => [row.employeeNo, row]));
+    const ids = employees.map(row => row.id);
+    const [existing, profiles, approvedRuns] = await Promise.all([
+      this.prisma.vacationGrant.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids }, status: { not: 'CANCELLED' } }, select: { employeeId: true, acquisitionStart: true, startDate: true, endDate: true, days: true, abonoDays: true, unjustifiedAbsences: true } }),
+      this.prisma.employeePayrollProfile.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids } }, select: { employeeId: true, vacationSettledBefore: true } }),
+      this.prisma.payrollRun.findMany({ where: { tenantId: actor.tenantId, kind: 'MONTHLY', status: 'APPROVED' }, select: { period: true } }),
+    ]);
+    const closedMonths = new Set(approvedRuns.map(run => run.period));
+    const grantsBy = new Map<string, { acquisitionStart: Date; startDate: string; endDate: string; days: number; abonoDays: number; unjustifiedAbsences: number }[]>();
+    for (const grant of existing) {
+      const list = grantsBy.get(grant.employeeId) ?? [];
+      list.push({ acquisitionStart: grant.acquisitionStart, startDate: dayOf(grant.startDate), endDate: dayOf(grant.endDate), days: grant.days, abonoDays: grant.abonoDays, unjustifiedAbsences: grant.unjustifiedAbsences });
+      grantsBy.set(grant.employeeId, list);
+    }
+    const settledBy = new Map(profiles.map(row => [row.employeeId, row.vacationSettledBefore ? dayOf(row.vacationSettledBefore) : null]));
+    const errors: { row: number; employeeNo: string; error: string }[] = [];
+    const settlements = new Map<string, string>();
+    const grants: Prisma.VacationGrantCreateManyInput[] = [];
+    const at = new Date();
+    // Settlement rows first, wherever they sit in the file, so vacation rows see them.
+    const order = input.rows.map((row, index) => ({ row, index })).sort((a, b) => Number(a.row.startDate !== undefined) - Number(b.row.startDate !== undefined) || a.index - b.index);
+    order.forEach(({ row, index }) => {
+      const n = index + 1, fail = (error: string) => errors.push({ row: n, employeeNo: row.employeeNo, error });
+      const employee = byNo.get(row.employeeNo);
+      if (!employee) return fail('Unknown employee number');
+      if (!employee.hireDate) return fail('The employee has no admission date');
+      for (const [field, value] of [['acquisitionStart', row.acquisitionStart], ['startDate', row.startDate]] as const) {
+        if (value !== undefined && dayOf(dateOnly(value)) !== value) return fail(`${field} is not a valid date`);
+      }
+      const periods = acquisitionPeriods(dayOf(employee.hireDate), today);
+      const period = periods.find(item => item.start === row.acquisitionStart);
+      if (!period) return fail(`${row.acquisitionStart} is not the start of an acquisition period of this employee (admission ${dayOf(employee.hireDate)})`);
+      if ((row.startDate === undefined) !== (row.days === undefined)) return fail('Give startDate and days together, or neither to settle the earlier periods');
+      if (row.startDate === undefined || row.days === undefined) {
+        if (settlements.has(employee.id)) return fail('Only one settlement row per employee');
+        settlements.set(employee.id, row.acquisitionStart);
+        return;
+      }
+      const startDate: string = row.startDate, days: number = row.days;
+      const abonoDays = row.abonoDays ?? 0;
+      const endDate = plusDays(startDate, days - 1);
+      const settledAlready = settledBy.get(employee.id) ?? null;
+      if (settledAlready && period.start < settledAlready && !settlements.has(employee.id)) return fail(`Acquisition periods before ${settledAlready} are already settled`);
+      if (!period.complete || row.startDate <= period.end) return fail(`The vacation must start after the acquisition period ends (${period.end})`);
+      if (endDate >= today) return fail('Only vacations already ended can be imported; schedule the others here');
+      const own = grantsBy.get(employee.id) ?? [];
+      if (own.some(grant => grant.startDate <= endDate && grant.endDate >= startDate)) return fail('The dates overlap another vacation of this employee');
+      const sameperiod = own.filter(grant => dayOf(grant.acquisitionStart) === period.start);
+      const absences = row.unjustifiedAbsences ?? sameperiod[0]?.unjustifiedAbsences ?? 0;
+      if (sameperiod.length && sameperiod[0].unjustifiedAbsences !== absences) return fail(`Absences for this acquisition period were already recorded as ${sameperiod[0].unjustifiedAbsences}`);
+      const entitled = vacationEntitlement(absences);
+      const used = sameperiod.reduce((sum, grant) => sum + grant.days + grant.abonoDays, 0);
+      if (used + row.days + abonoDays > entitled) return fail(`Only ${Math.max(0, entitled - used)} day(s) left in the acquisition period ${period.start} to ${period.end}`);
+      if (sameperiod.reduce((sum, grant) => sum + grant.abonoDays, 0) + abonoDays > Math.floor(entitled / 3)) return fail(`At most ${Math.floor(entitled / 3)} day(s) can be sold (abono pecuniário)`);
+      if (sameperiod.length >= 3) return fail('Vacation can be split into at most three periods');
+      // Spread the legacy amounts over the competence months by days; the last month takes the rounding remainder.
+      const months = vacationMonths(row.startDate, row.days);
+      const paidHere = months.find(month => closedMonths.has(month.period));
+      if (paidHere) return fail(`Payroll ${paidHere.period} was already approved in this system; vacations of months run here must be scheduled here`);
+      const remuneration = row.remuneration ? toCents(row.remuneration) : 0, inss = row.inss ? toCents(row.inss) : 0;
+      let restR = remuneration, restI = inss;
+      const competences = months.map((month, i) => {
+        const last = i === months.length - 1;
+        const r = last ? restR : Math.round(remuneration * month.days / days), s = last ? restI : Math.round(inss * month.days / days);
+        restR -= r; restI -= s;
+        return { period: month.period, days: month.days, remuneration: r, inss: s };
+      });
+      own.push({ acquisitionStart: dateOnly(period.start), startDate: row.startDate, endDate, days: row.days, abonoDays, unjustifiedAbsences: absences });
+      grantsBy.set(employee.id, own);
+      grants.push({
+        tenantId: actor.tenantId, employeeId: employee.id, acquisitionStart: dateOnly(period.start), acquisitionEnd: dateOnly(period.end), startDate: dateOnly(row.startDate), endDate: dateOnly(endDate),
+        days: row.days, abonoDays, unjustifiedAbsences: absences, double: endDate > period.concessionEnd, imported: true, paymentDate: dateOnly(plusDays(row.startDate, -2)), status: 'APPROVED',
+        gross: money(remuneration), deductions: money(inss), net: money(remuneration - inss), inss: money(inss), irrf: '0.00', fgts: '0.00',
+        lines: [], inputs: { source: 'IMPORT', remuneration: row.remuneration ?? null, inss: row.inss ?? null } as Prisma.InputJsonValue, competences: competences as unknown as Prisma.InputJsonValue,
+        warnings: [], createdByUserId: actor.userId, approvedByUserId: actor.userId, approvedAt: at,
+      });
+    });
+    // A settlement may not hide a vacation recorded for a period it settles.
+    for (const [employeeId, before] of settlements) {
+      const clash = (grantsBy.get(employeeId) ?? []).find(grant => dayOf(grant.acquisitionStart) < before);
+      const employeeNo = employees.find(row => row.id === employeeId)!.employeeNo;
+      if (clash) errors.push({ row: 0, employeeNo, error: `A vacation of the acquisition period ${dayOf(clash.acquisitionStart)} is recorded; settle from that period on, or drop its rows` });
+    }
+    const summary = { rows: input.rows.length, settlements: settlements.size, vacations: grants.length };
+    if (errors.length || input.dryRun) return { valid: errors.length === 0, dryRun: !!input.dryRun, ...summary, saved: 0, errors: errors.slice(0, 500) };
+    await this.prisma.$transaction(async tx => {
+      for (const [employeeId, before] of settlements) {
+        await tx.employeePayrollProfile.upsert({ where: { tenantId_employeeId: { tenantId: actor.tenantId, employeeId } }, create: { tenantId: actor.tenantId, employeeId, vacationSettledBefore: dateOnly(before) }, update: { vacationSettledBefore: dateOnly(before), version: { increment: 1 } } });
+      }
+      for (let i = 0; i < grants.length; i += ITEM_CHUNK) await tx.vacationGrant.createMany({ data: grants.slice(i, i + ITEM_CHUNK) });
+      await this.audit(tx, actor, 'payroll.vacation.import', 'vacation_grant', actor.tenantId, summary);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 300_000 });
+    return { valid: true, dryRun: false, ...summary, saved: settlements.size + grants.length, errors: [] };
+  }
+
+  /** Cancels a calculated receipt, or withdraws an imported history row entered by mistake. */
   async cancelVacation(actor: ActorContext, id: string, input: PayrollRunVersionInput) {
     this.tenantWide(actor, 'payroll.import');
     return this.prisma.$transaction(async tx => {
-      const claimed = await tx.vacationGrant.updateMany({ where: { tenantId: actor.tenantId, id, version: input.expectedVersion, status: 'CALCULATED' }, data: { status: 'CANCELLED', version: { increment: 1 } } });
-      if (!claimed.count) throw new ConflictException('Only a calculated vacation at the expected version can be cancelled');
+      const claimed = await tx.vacationGrant.updateMany({ where: { tenantId: actor.tenantId, id, version: input.expectedVersion, OR: [{ status: 'CALCULATED' }, { status: 'APPROVED', imported: true }] }, data: { status: 'CANCELLED', version: { increment: 1 } } });
+      if (!claimed.count) throw new ConflictException('Only a calculated or imported vacation at the expected version can be cancelled');
       await this.audit(tx, actor, 'payroll.vacation.cancel', 'vacation_grant', id, {});
       return this.publicVacation(await tx.vacationGrant.findUniqueOrThrow({ where: { id }, include: { employee: { select: { employeeNo: true, fullName: true } } } }));
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
