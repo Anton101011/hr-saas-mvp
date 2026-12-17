@@ -1,11 +1,11 @@
 'use client';
 import { useState } from 'react';
-import type { BrNoticeType, BrTerminationType, CompensationImportResult, EmployeeCompensation, PayrollTermination, EmployeePayrollProfile, EmployeeVacations, VacationGrant, VacationHistoryImportResult, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
+import type { BankFilePlan, BankReturnResult, EmployeeBankAccountView, PayableBatch, PayeeMethod, PayrollBankConfig, PayrollBankFile, PayrollBankPayment, BrNoticeType, BrTerminationType, CompensationImportResult, EmployeeCompensation, PayrollTermination, EmployeePayrollProfile, EmployeeVacations, VacationGrant, VacationHistoryImportResult, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
 import { brPayrollLabel, formatBrl } from '@northstar/i18n';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
 import { useLocale } from './i18n/LocaleProvider';
 
-type Tab = 'runs' | 'vacations' | 'terminations' | 'employees' | 'tables';
+type Tab = 'runs' | 'vacations' | 'terminations' | 'bank' | 'employees' | 'tables';
 type Label = (key: string, values?: Record<string, string | number>) => string;
 type Act = (work: () => Promise<unknown>, success?: string) => Promise<void>;
 type Shared = { api: WorkspaceApi; L: Label; act: Act; busy: boolean; revision: number };
@@ -35,12 +35,13 @@ export function PayrollBrazil({ api, canPublish }: { api: WorkspaceApi; canPubli
   const shared: Shared = { api, L, act, busy, revision };
   return <section className="budget-card" aria-label={L('title')}>
     <h3>{L('title')}</h3><p className="muted">{L('legal_note')}</p>
-    <div className="chart-toolbar" role="tablist">{(['runs', 'vacations', 'terminations', 'employees', 'tables'] as const).map(key => <button key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} disabled={busy} onClick={() => { setTab(key); setError(''); setMessage(''); }}>{L(`tab_${key}`)}</button>)}</div>
+    <div className="chart-toolbar" role="tablist">{(['runs', 'vacations', 'terminations', ...(canPublish ? ['bank'] as const : []), 'employees', 'tables'] as const).map(key => <button key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} disabled={busy} onClick={() => { setTab(key); setError(''); setMessage(''); }}>{L(`tab_${key}`)}</button>)}</div>
     {error && <p role="alert" className="notice">{error}</p>}
     {message && <p role="status">{message}</p>}
     {tab === 'runs' && <Runs {...shared} canPublish={canPublish} />}
     {tab === 'vacations' && <Vacations {...shared} canPublish={canPublish} />}
     {tab === 'terminations' && <Terminations {...shared} canPublish={canPublish} />}
+    {tab === 'bank' && canPublish && <BankPayments {...shared} />}
     {tab === 'employees' && <Employees {...shared} />}
     {tab === 'tables' && <Tables {...shared} />}
   </section>;
@@ -131,6 +132,7 @@ function Employees({ api, L, act, busy, revision }: Shared) {
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
   return <>
     <SalaryImport api={api} L={L} act={act} busy={busy} revision={revision} />
+    <BankAccountImport api={api} L={L} act={act} busy={busy} revision={revision} />
     <form className="inline-form" onSubmit={event => { const values = formData(event); setFilter({ search: text(values.search), missing: values.missing === 'on' }); setPage(1); }}>
       <label>{L('employee')}<input name="search" defaultValue={filter.search} maxLength={100} /></label><label><input type="checkbox" name="missing" defaultChecked={filter.missing} /> {L('only_missing')}</label><button>{L('search')}</button></form>
     {list.error && <p className="notice">{list.error}</p>}
@@ -138,6 +140,7 @@ function Employees({ api, L, act, busy, revision }: Shared) {
       <tbody>{list.data?.items.map(row => <tr key={row.id}><td>{row.employeeNo} · {row.fullName}</td><td>{row.hireDate ?? '—'}</td><td>{row.salary ? `${brl(row.salary.amount)} · ${L(row.salary.salaryType)}` : <span className="notice">{L('no_salary')}</span>}</td><td>{row.salary?.effectiveFrom ?? '—'}</td><td>{row.profile?.irrfDependents ?? 0}</td><td>{row.profile?.transportVoucher ? '✓' : ''}</td><td><button disabled={busy} onClick={() => setSelected(selected?.id === row.id ? null : row)}>{L('open')}</button></td></tr>)}</tbody></table></div>
     {pages > 1 && <nav className="chart-toolbar"><span>{L('page', { page, pages })}</span><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{L('previous')}</button><button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>{L('next')}</button></nav>}
     {selected && <EmployeePayroll api={api} L={L} act={act} busy={busy} revision={revision} employee={selected} />}
+    {selected && <EmployeeBank api={api} L={L} act={act} busy={busy} revision={revision} employee={selected} />}
     {selected && <EmployeeVacation api={api} L={L} act={act} busy={busy} revision={revision} employee={selected} />}
     {selected && <TerminationForm api={api} L={L} act={act} busy={busy} revision={revision} employee={selected} />}
   </>;
@@ -354,4 +357,217 @@ function TerminationForm({ api, L, act, busy, revision, employee }: Shared & { e
       <button className="primary" disabled={busy}>{L('new_termination')}</button></form>
     {existing.data && existing.data.items.length > 0 && <TerminationRows L={L} act={act} api={api} busy={busy} canPublish={false} rows={existing.data.items} />}
   </article>;
+}
+
+// ---------- Itaú salary payments (SISPAG CNAB 240) ----------
+type BankFilePage = { items: PayrollBankFile[]; page: number; pageSize: number; total: number };
+type BankPaymentPage = { file: PayrollBankFile; items: PayrollBankPayment[]; page: number; pageSize: number; total: number };
+type BankRow = { employeeNo: string; method: PayeeMethod; bankCode?: string; branch?: string; account?: string; accountDigit?: string; accountType?: string; ispb?: string; pixKeyType?: string; pixKey?: string };
+const pad2 = (value: number): string => String(value).padStart(2, '0');
+/** Next Monday-to-Friday day: banks do not process salary credits on weekends. */
+export const nextBusinessDay = (from: Date = new Date()): string => { const at = new Date(from); do { at.setDate(at.getDate() + 1); } while (at.getDay() === 0 || at.getDay() === 6); return `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())}`; };
+const sumMoney = (values: string[]): string => (values.reduce((total, value) => total + Math.round(Number(value) * 100), 0) / 100).toFixed(2);
+
+/**
+ * Parses pasted bank accounts: "matrícula; banco; agência; conta; dígito; tipo; ISPB" or "matrícula; PIX; tipo da chave; chave".
+ * An account written "12345-6" with no separate digit is split at the dash. A header line is skipped.
+ */
+export function parseBankRows(input: string): BankRow[] {
+  const lines = input.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (lines.length && /^(employee|matr[ií]cula|工号)/i.test(lines[0])) lines.shift();
+  return lines.map(line => {
+    const cells = line.split(/\t|;/).map(cell => cell.trim());
+    if ((cells[1] ?? '').toUpperCase() === 'PIX') return { employeeNo: cells[0] ?? '', method: 'PIX', pixKeyType: (cells[2] ?? '').toUpperCase(), pixKey: cells[3] ?? '' };
+    let account = (cells[3] ?? '').replace(/[.\s]/g, ''), digit = cells[4] ?? '';
+    if (!digit && account.includes('-')) [account, digit] = account.split('-');
+    const row: BankRow = { employeeNo: cells[0] ?? '', method: 'ACCOUNT', bankCode: (cells[1] ?? '').replace(/\D/g, '').padStart(3, '0'), branch: (cells[2] ?? '').replace(/\D/g, ''), account: account.replace(/\D/g, ''), accountType: (cells[5] || 'CHECKING').toUpperCase() };
+    if (digit) row.accountDigit = digit.toUpperCase();
+    if (cells[6]) row.ispb = cells[6];
+    return row;
+  });
+}
+
+function BankAccountImport({ api, L, act, busy }: Shared) {
+  const [source, setSource] = useState('');
+  const [result, setResult] = useState<CompensationImportResult | null>(null);
+  const run = (dryRun: boolean): Promise<void> => act(async () => {
+    const rows = parseBankRows(source);
+    if (!rows.length) return L('empty');
+    const outcome = await api<CompensationImportResult>('/payroll/br/bank-accounts/import', 'POST', { rows, dryRun });
+    setResult(outcome);
+    if (!outcome.valid) return L('import_errors');
+    if (dryRun) return L('import_valid', { rows: outcome.rows });
+    setSource('');
+    return L('bk_import_done', { saved: outcome.saved });
+  });
+  return <details className="budget-card"><summary>{L('bk_import')}</summary>
+    <p className="muted">{L('bk_import_hint')}</p>
+    <textarea aria-label={L('bk_import')} rows={6} value={source} onChange={event => { setSource(event.target.value); setResult(null); }} placeholder={'E000213;341;0057;72192;2;CHECKING\nE000214;PIX;CPF_CNPJ;52998224725'} />
+    <div className="inline-form"><button type="button" disabled={busy || !source.trim()} onClick={() => void run(true)}>{L('validate')}</button><button type="button" className="primary" disabled={busy || !result?.valid || !result.dryRun} onClick={() => void run(false)}>{L('import_apply')}</button></div>
+    {result && result.errors.length > 0 && <table><thead><tr><th>{L('row')}</th><th>{L('employee')}</th><th>{L('reason')}</th></tr></thead><tbody>{result.errors.map(item => <tr key={`${item.row}-${item.error}`}><td>{item.row}</td><td>{item.employeeNo}</td><td>{item.error}</td></tr>)}</tbody></table>}
+  </details>;
+}
+
+function EmployeeBank({ api, L, act, busy, revision, employee }: Shared & { employee: PayrollEmployeeRow }) {
+  const view = useWorkspaceData<EmployeeBankAccountView>(api, `/payroll/br/employees/${employee.id}/bank-account`, revision);
+  const [method, setMethod] = useState<PayeeMethod | null>(null);
+  const current = view.data?.account ?? null, shown: PayeeMethod = method ?? current?.method ?? 'ACCOUNT';
+  return <article className="budget-card" aria-label={`${employee.employeeNo} ${L('bk_bank_account')}`}>
+    <h4>{L('bk_bank_account')} · {employee.employeeNo}</h4>
+    {view.error && <p className="notice">{view.error}</p>}
+    {view.data && !view.data.cpf && <p className="notice">{L('bk_no_cpf')}</p>}
+    {view.data?.cpf && <p className="muted">{L('bk_cpf')} {view.data.cpf}{current ? ` · ${L('bk_changed_at', { date: current.changedAt.slice(0, 10) })}` : ''}</p>}
+    {!!view.data?.openPayments && <p className="notice">{L('bk_open_payments', { count: view.data.openPayments })}</p>}
+    {view.data && <form className="inline-form" key={`${current?.version ?? 0}-${shown}`} aria-label={L('bk_bank_account')} onSubmit={event => { const values = formData(event); void act(() => api(`/payroll/br/employees/${employee.id}/bank-account`, 'PUT', shown === 'PIX'
+      ? { method: 'PIX', pixKeyType: text(values.pixKeyType), pixKey: text(values.pixKey), ...(current ? { expectedVersion: current.version } : {}) }
+      : { method: 'ACCOUNT', bankCode: text(values.bankCode).padStart(3, '0'), branch: text(values.branch), account: text(values.account), ...(text(values.accountDigit) ? { accountDigit: text(values.accountDigit) } : {}), accountType: text(values.accountType), ...(text(values.ispb) ? { ispb: text(values.ispb) } : {}), ...(current ? { expectedVersion: current.version } : {}) })); }}>
+      <label>{L('bk_payee')}<select name="method" value={shown} onChange={event => setMethod(event.target.value as PayeeMethod)}>{(['ACCOUNT', 'PIX'] as const).map(value => <option key={value} value={value}>{L(`bk_method_${value}`)}</option>)}</select></label>
+      {shown === 'ACCOUNT' ? <>
+        <label>{L('bk_bank_code')}<input name="bankCode" required pattern="\d{1,3}" defaultValue={current?.bankCode ?? '341'} /></label>
+        <label>{L('bk_branch')}<input name="branch" required pattern="\d{1,5}" defaultValue={current?.branch ?? ''} /></label>
+        <label>{L('bk_account')}<input name="account" required pattern="\d{1,20}" defaultValue={current?.account ?? ''} /></label>
+        <label>{L('bk_digit')}<input name="accountDigit" pattern="[0-9A-Za-z]{1,2}" defaultValue={current?.accountDigit ?? ''} /></label>
+        <label>{L('bk_account_type')}<select name="accountType" defaultValue={current?.accountType ?? 'CHECKING'}>{(['CHECKING', 'SAVINGS', 'PAYMENT'] as const).map(value => <option key={value} value={value}>{L(`bk_at_${value}`)}</option>)}</select></label>
+        <label>{L('bk_ispb')}<input name="ispb" pattern="\d{8}" defaultValue={current?.ispb ?? ''} /></label>
+      </> : <>
+        <label>{L('bk_pix_key_type')}<select name="pixKeyType" defaultValue={current?.pixKeyType ?? 'CPF_CNPJ'}>{(['CPF_CNPJ', 'PHONE', 'EMAIL', 'RANDOM'] as const).map(value => <option key={value} value={value}>{L(`bk_pk_${value}`)}</option>)}</select></label>
+        <label>{L('bk_pix_key')}<input name="pixKey" required maxLength={77} defaultValue={current?.pixKey ?? ''} /></label>
+      </>}
+      <button className="primary" disabled={busy}>{L('bk_save_account')}</button></form>}
+  </article>;
+}
+
+function BankPayments({ api, L, act, busy, revision }: Shared) {
+  const config = useWorkspaceData<PayrollBankConfig | null>(api, '/payroll/br/bank/config', revision);
+  const batches = useWorkspaceData<PayableBatch[]>(api, '/payroll/br/bank/batches', revision);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [paymentDate, setPaymentDate] = useState(nextBusinessDay());
+  const [plan, setPlan] = useState<BankFilePlan | null>(null);
+  const c = config.data ?? null;
+  const generate = (dryRun: boolean): Promise<void> => act(async () => {
+    const result = await api<BankFilePlan>('/payroll/br/bank/files', 'POST', { batchIds: selected, paymentDate, dryRun });
+    setPlan(result);
+    if (!result.files.length) return L('bk_none_to_pay');
+    if (dryRun) return L('bk_plan', { payments: result.files.reduce((sum, file) => sum + file.payments, 0), total: brl(sumMoney(result.files.map(file => file.total))) });
+    setSelected([]);
+    return L('bk_created', { files: result.created.map(file => file.fileName).join(', ') });
+  });
+  const toggle = (id: string) => setSelected(selected.includes(id) ? selected.filter(value => value !== id) : [...selected, id]);
+  return <>
+    <h4>{L('bk_title')}</h4>
+    <p className="muted">{L('bk_validator_hint')}</p>
+    {config.error && <p className="notice">{config.error}</p>}
+    {!config.loading && !config.error && <details className="budget-card" open={!c}><summary>{L('bk_config')}{c ? ` · ${c.branch}/${c.account}-${c.accountDigit} · ${L('bk_last_sequence', { sequence: c.lastSequence })}` : ''}</summary>
+      {!c && <p className="notice">{L('bk_no_config')}</p>}
+      <form className="inline-form" key={c?.version ?? 0} aria-label={L('bk_config')} onSubmit={event => { const v = formData(event); void act(() => api('/payroll/br/bank/config', 'PUT', {
+        companyDocument: text(v.companyDocument), companyName: text(v.companyName), branch: text(v.branch), account: text(v.account), accountDigit: text(v.accountDigit),
+        street: text(v.street) || null, addressNumber: text(v.addressNumber) || null, complement: text(v.complement) || null, city: text(v.city) || null, zip: text(v.zip).replace(/\D/g, '') || null, state: text(v.state) || null,
+        itauPaymentType: text(v.itauPaymentType), tedPaymentType: text(v.tedPaymentType), pixPaymentType: text(v.pixPaymentType), otherBanksVia: text(v.otherBanksVia), statementHistory: v.statementHistory === 'on', ...(c ? { expectedVersion: c.version } : {}),
+      })); }}>
+        <label>{L('bk_company_document')}<input name="companyDocument" required maxLength={18} defaultValue={c?.companyDocument ?? ''} /></label>
+        <label>{L('bk_company_name')}<input name="companyName" required maxLength={100} defaultValue={c?.companyName ?? ''} /></label>
+        <label>{L('bk_branch')}<input name="branch" required pattern="\d{4}" defaultValue={c?.branch ?? ''} /></label>
+        <label>{L('bk_account')}<input name="account" required pattern="\d{1,5}" defaultValue={c?.account ?? ''} /></label>
+        <label>{L('bk_digit')}<input name="accountDigit" required pattern="\d" defaultValue={c?.accountDigit ?? ''} /></label>
+        <label>{L('bk_street')}<input name="street" maxLength={100} defaultValue={c?.street ?? ''} /></label>
+        <label>{L('bk_number')}<input name="addressNumber" pattern="\d{0,5}" defaultValue={c?.addressNumber ?? ''} /></label>
+        <label>{L('bk_complement')}<input name="complement" maxLength={50} defaultValue={c?.complement ?? ''} /></label>
+        <label>{L('bk_city')}<input name="city" maxLength={50} defaultValue={c?.city ?? ''} /></label>
+        <label>{L('bk_zip')}<input name="zip" pattern="\d{5}-?\d{3}" defaultValue={c?.zip ?? ''} /></label>
+        <label>{L('bk_state')}<input name="state" pattern="[A-Za-z]{2}" defaultValue={c?.state ?? ''} /></label>
+        {(['itauPaymentType', 'tedPaymentType', 'pixPaymentType'] as const).map(field => <label key={field}>{L(field === 'itauPaymentType' ? 'bk_itau_type' : field === 'tedPaymentType' ? 'bk_ted_type' : 'bk_pix_type')}<select name={field} defaultValue={c?.[field] ?? (field === 'pixPaymentType' ? '98' : '30')}>{['30', '20', '98'].map(value => <option key={value} value={value}>{L(`bk_type_${value}`)}</option>)}</select></label>)}
+        <label>{L('bk_other_via')}<select name="otherBanksVia" defaultValue={c?.otherBanksVia ?? 'TED'}><option value="TED">{L('bk_via_TED')}</option><option value="PIX">{L('bk_via_PIX')}</option></select></label>
+        <label><input type="checkbox" name="statementHistory" defaultChecked={c?.statementHistory ?? false} /> {L('bk_history')}</label>
+        <button className="primary" disabled={busy}>{L('bk_save_config')}</button></form>
+    </details>}
+    {c && <>
+      <h4>{L('bk_batches')}</h4>
+      {batches.error && <p className="notice">{batches.error}</p>}
+      <div className="table-scroll"><table><thead><tr><th></th><th>{L('bk_batch')}</th><th>Status</th><th>{L('bk_payslips')}</th><th>{L('bk_total')}</th><th>{L('bk_queued')}</th><th>{L('bk_paid')}</th><th>{L('bk_pending')}</th></tr></thead>
+        <tbody>{batches.data?.map(row => <tr key={row.id}><td><input type="checkbox" aria-label={row.period} checked={selected.includes(row.id)} disabled={busy || row.pending <= 0} onChange={() => toggle(row.id)} /></td><td>{row.period}</td><td>{row.status}</td><td>{row.payslips}</td><td>{brl(row.total)}</td><td>{row.queued}</td><td>{row.paid}</td><td>{row.pending}</td></tr>)}</tbody></table></div>
+      {batches.data && !batches.data.length && <p className="muted">{L('empty')}</p>}
+      <div className="inline-form">
+        <label>{L('bk_payment_date')}<input type="date" value={paymentDate} onChange={event => { setPaymentDate(event.target.value); setPlan(null); }} /></label>
+        <button type="button" disabled={busy || !selected.length || !paymentDate} onClick={() => void generate(true)}>{L('bk_preview')}</button>
+        <button type="button" className="primary" disabled={busy || !plan?.dryRun || !plan.files.length} onClick={() => void generate(false)}>{L('bk_generate')}</button>
+      </div>
+      {plan && <BankPlan L={L} plan={plan} />}
+      <BankFiles api={api} L={L} act={act} busy={busy} revision={revision} />
+      <BankReturn api={api} L={L} act={act} busy={busy} revision={revision} />
+    </>}
+  </>;
+}
+
+function BankPlan({ L, plan }: { L: Label; plan: BankFilePlan }) {
+  return <article className="budget-card" aria-label={L('bk_preview')}>
+    {plan.warnings.filter(code => code.startsWith('PAYMENT_AFTER_DEADLINE:')).map(code => { const [, period, date] = code.split(':'); return <p key={code} role="alert" className="notice">{L('bk_deadline', { period, date })}</p>; })}
+    {plan.recentBankChange.length > 0 && <p role="alert" className="notice">{L('bk_recent', { count: plan.recentBankChange.length, list: plan.recentBankChange.slice(0, 20).join(', ') })}</p>}
+    {plan.files.map(file => <table key={file.channel}><thead><tr><th>{L(`bk_channel_${file.channel}`)}</th><th>{L('bk_payslips')}</th><th>{L('bk_total')}</th></tr></thead>
+      <tbody>{file.lots.map(lot => <tr key={lot.form}><td>{L(`bk_form_${lot.form}`)} · {L(`bk_type_${lot.paymentType}`)}</td><td>{lot.payments}</td><td>{brl(lot.total)}</td></tr>)}
+        <tr><td><strong>{L('bk_total')}</strong></td><td>{file.payments}</td><td><strong>{brl(file.total)}</strong></td></tr></tbody></table>)}
+    {plan.noAccount.length > 0 && <p className="notice">{L('bk_no_account', { count: plan.noAccount.length })}: {plan.noAccount.slice(0, 20).map(row => `${row.employeeNo} (${brl(row.amount)})`).join(', ')}</p>}
+    {plan.invalid.length > 0 && <p className="notice">{L('bk_invalid', { count: plan.invalid.length })}: {plan.invalid.slice(0, 20).map(row => `${row.employeeNo} — ${row.error}`).join('; ')}</p>}
+    {(plan.alreadyQueued > 0 || plan.zeroNet > 0) && <p className="muted">{[plan.alreadyQueued ? L('bk_already', { count: plan.alreadyQueued }) : '', plan.zeroNet ? L('bk_zero', { count: plan.zeroNet }) : ''].filter(Boolean).join(' · ')}</p>}
+  </article>;
+}
+
+function BankFiles({ api, L, act, busy, revision }: Shared) {
+  const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState('');
+  const list = useWorkspaceData<BankFilePage>(api, `/payroll/br/bank/files?page=${page}&pageSize=20`, revision);
+  const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
+  const download = (file: PayrollBankFile): Promise<void> => act(async () => {
+    const result = await api<{ fileName: string; content: string }>(`/payroll/br/bank/files/${file.id}/download`);
+    const url = URL.createObjectURL(new Blob([result.content], { type: 'text/plain' }));
+    const link = document.createElement('a');
+    link.href = url; link.download = result.fileName; link.click();
+    URL.revokeObjectURL(url);
+    return result.fileName;
+  });
+  const cancel = (file: PayrollBankFile) => { if (window.confirm(L('bk_confirm_cancel', { sequence: file.sequence }))) void act(() => api(`/payroll/br/bank/files/${file.id}/cancel`, 'POST', { expectedVersion: file.version }), L('bk_file_cancelled')); };
+  return <>
+    <h4>{L('bk_files')}</h4>
+    {list.error && <p className="notice">{list.error}</p>}
+    <div className="table-scroll"><table><thead><tr><th>{L('bk_sequence')}</th><th>{L('bk_payment_date')}</th><th>{L('bk_payee')}</th><th>{L('bk_payslips')}</th><th>{L('bk_total')}</th><th>Status</th><th>{L('bk_paid')}</th><th></th></tr></thead>
+      <tbody>{list.data?.items.map(file => <tr key={file.id}><td>{file.sequence}</td><td>{file.paymentDate}</td><td>{L(`bk_channel_${file.channel}`)}</td><td>{file.payments}</td><td>{brl(file.total)}</td><td>{L(`bk_file_${file.status}`)}</td><td>{file.counts.PAID ?? 0}{file.counts.REJECTED || file.counts.RETURNED ? <span className="notice"> · {L('bk_pay_REJECTED')} {(file.counts.REJECTED ?? 0) + (file.counts.RETURNED ?? 0)}</span> : ''}</td><td>
+        <button disabled={busy} onClick={() => setOpenId(openId === file.id ? '' : file.id)}>{L('open')}</button>
+        {file.status !== 'CANCELLED' && <button className="primary" disabled={busy} onClick={() => void download(file)}>{L('bk_download')}</button>}
+        {file.status === 'GENERATED' && <button disabled={busy} onClick={() => cancel(file)}>{L('bk_cancel_file')}</button>}
+      </td></tr>)}</tbody></table></div>
+    {list.data && !list.data.items.length && <p className="muted">{L('empty')}</p>}
+    {pages > 1 && <nav className="chart-toolbar"><span>{L('page', { page, pages })}</span><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{L('previous')}</button><button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>{L('next')}</button></nav>}
+    {openId && <BankFilePayments api={api} L={L} act={act} busy={busy} revision={revision} id={openId} />}
+  </>;
+}
+
+function BankFilePayments({ api, L, revision, id }: Shared & { id: string }) {
+  const [page, setPage] = useState(1);
+  const data = useWorkspaceData<BankPaymentPage>(api, `/payroll/br/bank/files/${id}?page=${page}&pageSize=50`, revision);
+  const pages = data.data ? Math.max(1, Math.ceil(data.data.total / data.data.pageSize)) : 1;
+  const payee = (row: PayrollBankPayment): string => { const p = row.payee as { method?: string; bankCode?: string; branch?: string; account?: string; pixKeyType?: string; pixKey?: string }; return p.method === 'PIX' ? `PIX ${L(`bk_pk_${p.pixKeyType ?? ''}`)} ${p.pixKey ?? ''}` : `${p.bankCode ?? ''} · ${p.branch ?? ''} · ${p.account ?? ''}`; };
+  return <article className="budget-card" aria-label={data.data?.file.fileName ?? ''}>
+    {data.error && <p className="notice">{data.error}</p>}
+    {data.data && <h4>{data.data.file.fileName} · SHA-256 {data.data.file.sha256.slice(0, 12)}…</h4>}
+    <div className="table-scroll"><table><thead><tr><th>Ref.</th><th>{L('employee')}</th><th>{L('bk_payee')}</th><th>{L('amount')}</th><th>Status</th><th>{L('bk_effective')}</th><th>{L('bk_occurrences')}</th></tr></thead>
+      <tbody>{data.data?.items.map(row => <tr key={row.id}><td>{row.ref}</td><td>{row.employeeNo} · {row.fullName}</td><td>{L(`bk_form_${row.form}`)} · {payee(row)}</td><td>{brl(row.amount)}</td><td>{L(`bk_pay_${row.status}`)}</td><td>{row.effectiveDate ?? ''}</td><td>{row.occurrences.map(item => `${item.code}${item.text ? ` ${item.text}` : ''}`).join('; ')}</td></tr>)}</tbody></table></div>
+    {pages > 1 && <nav className="chart-toolbar"><span>{L('page', { page, pages })}</span><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{L('previous')}</button><button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>{L('next')}</button></nav>}
+  </article>;
+}
+
+function BankReturn({ api, L, act, busy }: Shared) {
+  const [result, setResult] = useState<BankReturnResult | null>(null);
+  const load = (file: File): Promise<void> => act(async () => {
+    const outcome = await api<BankReturnResult>('/payroll/br/bank/returns', 'POST', { content: await file.text() });
+    setResult(outcome);
+    return L('bk_return_done', { paid: outcome.PAID, scheduled: outcome.SCHEDULED, rejected: outcome.REJECTED, returned: outcome.RETURNED });
+  });
+  return <details className="budget-card"><summary>{L('bk_return')}</summary>
+    <p className="muted">{L('bk_return_hint')}</p>
+    <input type="file" aria-label={L('bk_return')} accept=".ret,.RET,.txt,.TXT" disabled={busy} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void load(file); }} />
+    {result && result.unknown > 0 && <p className="notice">{L('bk_unknown', { count: result.unknown })}</p>}
+    {result && result.amountMismatch > 0 && <p className="notice">{L('bk_amount_mismatch', { count: result.amountMismatch })}</p>}
+    {result && result.lotErrors.length > 0 && <p className="notice">{L('bk_lot_errors')}: {result.lotErrors.map(item => `${item.lot}: ${item.occurrences.map(o => `${o.code}${o.text ? ` ${o.text}` : ''}`).join(', ')}`).join('; ')}</p>}
+    {result && result.problems.length > 0 && <table><thead><tr><th>{L('bk_problems')}</th><th>Status</th><th>{L('bk_occurrences')}</th></tr></thead>
+      <tbody>{result.problems.map(item => <tr key={item.ref}><td>{item.employeeNo ?? ''} · {item.fullName ?? ''}</td><td>{L(`bk_pay_${item.status}`)}</td><td>{item.note?.startsWith('DOUBLE_PAYMENT_RISK:') ? <span className="notice">{L('bk_double_risk', { ref: item.note.split(':')[1] })}</span> : item.occurrences.map(o => `${o.code}${o.text ? ` ${o.text}` : ''}`).join('; ')}</td></tr>)}</tbody></table>}
+  </details>;
 }

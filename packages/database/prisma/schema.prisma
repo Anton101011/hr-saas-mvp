@@ -354,6 +354,10 @@ model Tenant {
   payrollRunItems PayrollRunItem[]
   vacationGrants VacationGrant[]
   payrollTerminations PayrollTermination[]
+  employeeBankAccounts EmployeeBankAccount[]
+  payrollBankConfigs PayrollBankConfig[]
+  payrollBankFiles PayrollBankFile[]
+  payrollBankPayments PayrollBankPayment[]
   overtimeDecisions OvertimeDecision[]
   timeBankEntries TimeBankEntry[]
   costAllocationProfiles EmployeeCostAllocationProfile[]
@@ -657,6 +661,8 @@ model Employee {
   payrollRunItems PayrollRunItem[]
   vacationGrants VacationGrant[]
   payrollTerminations PayrollTermination[]
+  bankAccount EmployeeBankAccount?
+  bankPayments PayrollBankPayment[]
   rosterDays RosterDay[]
   timeMarks TimeMark[]
   attendanceDays AttendanceDay[]
@@ -2742,6 +2748,7 @@ model PayrollBatch {
   runs             PayrollRun[]
   vacationGrants   VacationGrant[]
   payrollTerminations PayrollTermination[]
+  bankPayments     PayrollBankPayment[]
 
   @@unique([tenantId, period, currency])
   @@unique([tenantId, id])
@@ -2790,6 +2797,7 @@ model Payslip {
   lines       PayslipLine[]
   certificateRequests CertificateRequest[] @relation("CertificateRequestPayslip")
   certificateIssues CertificateIssue[] @relation("CertificateIssuePayslip")
+  bankPayments PayrollBankPayment[]
 
   @@unique([tenantId, employeeId, batchId])
   @@unique([tenantId, id])
@@ -3782,4 +3790,151 @@ model PayrollTermination {
   @@unique([tenantId, id])
   @@index([tenantId, employeeId])
   @@index([tenantId, lastDay])
+}
+
+enum PayeePaymentMethod {
+  ACCOUNT
+  PIX
+}
+
+enum PayeeAccountType {
+  CHECKING
+  SAVINGS
+  PAYMENT
+}
+
+enum PixKeyType {
+  PHONE
+  EMAIL
+  CPF_CNPJ
+  RANDOM
+}
+
+enum BankFileStatus {
+  GENERATED
+  PROCESSED
+  CANCELLED
+}
+
+enum BankPaymentStatus {
+  GENERATED
+  SCHEDULED
+  PAID
+  REJECTED
+  RETURNED
+  CANCELLED
+}
+
+/// Where the employee's net pay is credited: a bank account, or a PIX key. Changes are audited and flagged in the next bank file.
+model EmployeeBankAccount {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employeeId String @db.Uuid
+  method PayeePaymentMethod @default(ACCOUNT)
+  bankCode String? @db.Char(3)
+  ispb String? @db.Char(8)
+  branch String? @db.VarChar(5)
+  account String? @db.VarChar(20)
+  accountDigit String? @db.VarChar(2)
+  accountType PayeeAccountType?
+  pixKeyType PixKeyType?
+  pixKey String? @db.VarChar(77)
+  version Int @default(1)
+  changedAt DateTime @default(now())
+  changedByUserId String @db.Uuid
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, employeeId])
+}
+
+/// The company's debit account at the paying bank and its SISPAG options (Itaú, CNAB 240).
+model PayrollBankConfig {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  bankCode String @default("341") @db.Char(3)
+  companyDocument String @db.VarChar(14)
+  companyName String @db.VarChar(100)
+  branch String @db.VarChar(4)
+  account String @db.VarChar(5)
+  accountDigit String @db.Char(1)
+  street String? @db.VarChar(100)
+  addressNumber String? @db.VarChar(5)
+  complement String? @db.VarChar(50)
+  city String? @db.VarChar(50)
+  zip String? @db.Char(8)
+  state String? @db.Char(2)
+  /// SISPAG tipo de pagamento per channel (30 salários; TED and PIX for salaries depend on the contract with the bank).
+  itauPaymentType String @default("30") @db.Char(2)
+  tedPaymentType String @default("30") @db.Char(2)
+  pixPaymentType String @default("98") @db.Char(2)
+  /// TED or PIX (by account data) for employees whose account is at another bank.
+  otherBanksVia String @default("TED") @db.VarChar(3)
+  statementHistory Boolean @default(false)
+  lastSequence Int @default(0)
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, bankCode])
+}
+
+/// One remittance file sent to the bank. Its content is kept so it can be downloaded again; a return file updates its payments.
+model PayrollBankFile {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  bankCode String @db.Char(3)
+  sequence Int
+  channel String @db.VarChar(7)
+  paymentDate DateTime @db.Date
+  status BankFileStatus @default(GENERATED)
+  version Int @default(1)
+  fileName String
+  content String
+  sha256 String @db.Char(64)
+  payments Int
+  total Decimal @db.Decimal(14, 2)
+  warnings String[]
+  returnImportedAt DateTime?
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  rows PayrollBankPayment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, bankCode, sequence])
+  @@index([tenantId, createdAt])
+}
+
+/// One credit of a payslip's net pay inside a bank file. "live" payments block the payslip from any other file.
+model PayrollBankPayment {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  fileId String @db.Uuid
+  payslipId String @db.Uuid
+  employeeId String @db.Uuid
+  batchId String @db.Uuid
+  ref String @db.VarChar(20)
+  form String @db.Char(2)
+  amount Decimal @db.Decimal(14, 2)
+  payee Json
+  status BankPaymentStatus @default(GENERATED)
+  live Boolean @default(true)
+  occurrences String[]
+  bankRef String?
+  effectiveDate DateTime? @db.Date
+  updatedAt DateTime @updatedAt
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  file PayrollBankFile @relation(fields: [tenantId, fileId], references: [tenantId, id])
+  payslip Payslip @relation(fields: [tenantId, payslipId], references: [tenantId, id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  batch PayrollBatch @relation(fields: [tenantId, batchId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, ref])
+  @@index([tenantId, fileId])
+  @@index([tenantId, payslipId])
+  @@index([tenantId, batchId])
 }
