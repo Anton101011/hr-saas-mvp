@@ -1,11 +1,11 @@
 'use client';
 import { useState } from 'react';
-import type { CompensationImportResult, EmployeeCompensation, EmployeePayrollProfile, EmployeeVacations, VacationGrant, VacationHistoryImportResult, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
+import type { BrNoticeType, BrTerminationType, CompensationImportResult, EmployeeCompensation, PayrollTermination, EmployeePayrollProfile, EmployeeVacations, VacationGrant, VacationHistoryImportResult, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
 import { brPayrollLabel, formatBrl } from '@northstar/i18n';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
 import { useLocale } from './i18n/LocaleProvider';
 
-type Tab = 'runs' | 'vacations' | 'employees' | 'tables';
+type Tab = 'runs' | 'vacations' | 'terminations' | 'employees' | 'tables';
 type Label = (key: string, values?: Record<string, string | number>) => string;
 type Act = (work: () => Promise<unknown>, success?: string) => Promise<void>;
 type Shared = { api: WorkspaceApi; L: Label; act: Act; busy: boolean; revision: number };
@@ -35,11 +35,12 @@ export function PayrollBrazil({ api, canPublish }: { api: WorkspaceApi; canPubli
   const shared: Shared = { api, L, act, busy, revision };
   return <section className="budget-card" aria-label={L('title')}>
     <h3>{L('title')}</h3><p className="muted">{L('legal_note')}</p>
-    <div className="chart-toolbar" role="tablist">{(['runs', 'vacations', 'employees', 'tables'] as const).map(key => <button key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} disabled={busy} onClick={() => { setTab(key); setError(''); setMessage(''); }}>{L(`tab_${key}`)}</button>)}</div>
+    <div className="chart-toolbar" role="tablist">{(['runs', 'vacations', 'terminations', 'employees', 'tables'] as const).map(key => <button key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} disabled={busy} onClick={() => { setTab(key); setError(''); setMessage(''); }}>{L(`tab_${key}`)}</button>)}</div>
     {error && <p role="alert" className="notice">{error}</p>}
     {message && <p role="status">{message}</p>}
     {tab === 'runs' && <Runs {...shared} canPublish={canPublish} />}
     {tab === 'vacations' && <Vacations {...shared} canPublish={canPublish} />}
+    {tab === 'terminations' && <Terminations {...shared} canPublish={canPublish} />}
     {tab === 'employees' && <Employees {...shared} />}
     {tab === 'tables' && <Tables {...shared} />}
   </section>;
@@ -84,6 +85,7 @@ function RunDetail({ api, L, revision, id }: Shared & { id: string }) {
     {totals && totals.missingSalary > 0 && <p role="alert" className="notice">{L('missing_salary', { count: totals.missingSalary, list: totals.missingSalarySample.join(', ') })}</p>}
     {run && run.kind === 'MONTHLY' && !run.attendancePeriodId && <p className="notice">{L('no_attendance_period')}</p>}
     {run && run.kind === 'THIRTEENTH_SECOND' && totals && !totals.firstInstallmentRunId && <p className="notice">{L('no_first_installment')}</p>}
+    {!!totals?.terminated && <p className="muted">{L('terminated_skipped', { count: totals.terminated })}</p>}
     {totals?.attendanceStatus && <p className="muted">{L('attendance_status', { status: totals.attendanceStatus })}{totals.calendar ? ` · ${totals.calendar.businessDays}/${totals.calendar.restDays}` : ''}</p>}
     <form className="inline-form" onSubmit={event => { const values = formData(event); setFilter({ search: text(values.search), warningsOnly: values.warningsOnly === 'on' }); setPage(1); }}>
       <label>{L('employee')}<input name="search" defaultValue={filter.search} maxLength={100} /></label><label><input type="checkbox" name="warningsOnly" defaultChecked={filter.warningsOnly} /> {L('warnings_only')}</label><button>{L('search')}</button></form>
@@ -137,6 +139,7 @@ function Employees({ api, L, act, busy, revision }: Shared) {
     {pages > 1 && <nav className="chart-toolbar"><span>{L('page', { page, pages })}</span><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{L('previous')}</button><button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>{L('next')}</button></nav>}
     {selected && <EmployeePayroll api={api} L={L} act={act} busy={busy} revision={revision} employee={selected} />}
     {selected && <EmployeeVacation api={api} L={L} act={act} busy={busy} revision={revision} employee={selected} />}
+    {selected && <TerminationForm api={api} L={L} act={act} busy={busy} revision={revision} employee={selected} />}
   </>;
 }
 
@@ -298,5 +301,57 @@ function EmployeeVacation({ api, L, act, busy, revision, employee }: Shared & { 
       <label>{L('absences')}<input type="number" name="absences" min={0} max={366} /></label>
       <button className="primary" disabled={busy}>{L('schedule_vacation')}</button></form>}
     {v && v.grants.length > 0 && <VacationRows L={L} act={act} api={api} busy={busy} canPublish={false} grants={v.grants} />}
+  </article>;
+}
+
+const TERMINATION_TYPES: BrTerminationType[] = ['SEM_JUSTA_CAUSA', 'PEDIDO_DEMISSAO', 'JUSTA_CAUSA', 'ACORDO', 'FIM_CONTRATO'];
+/** Notice options per termination type, as the API enforces them. */
+export const NOTICE_BY_TYPE: Record<BrTerminationType, BrNoticeType[]> = {
+  SEM_JUSTA_CAUSA: ['INDEMNIFIED', 'WORKED'], ACORDO: ['INDEMNIFIED', 'WORKED'], PEDIDO_DEMISSAO: ['WORKED', 'WAIVED', 'NOT_FULFILLED'], JUSTA_CAUSA: ['NONE'], FIM_CONTRATO: ['NONE'],
+};
+type TerminationPage = { items: PayrollTermination[]; page: number; pageSize: number; total: number };
+const trct = (row: PayrollTermination): PayrollRunItem => ({ id: row.id, employeeId: row.employeeId, employeeNo: row.employeeNo, fullName: row.fullName, gross: row.gross, deductions: row.deductions, net: row.net, inss: row.inss, irrf: row.irrf, fgts: row.fgts, lines: row.lines, inputs: row.inputs, warnings: row.warnings });
+
+function TerminationRows({ L, act, api, busy, canPublish, rows }: Pick<Shared, 'L' | 'act' | 'api' | 'busy'> & { canPublish: boolean; rows: PayrollTermination[] }) {
+  const [open, setOpen] = useState<PayrollTermination | null>(null);
+  const approve = (row: PayrollTermination) => { if (window.confirm(L('confirm_termination', { name: row.fullName, day: row.lastDay }))) void act(() => api(`/payroll/br/terminations/${row.id}/approve`, 'POST', { expectedVersion: row.version }), `${L('approved')}. ${L('approved_note')}`); };
+  return <>
+    <div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('termination_type')}</th><th>{L('notice')}</th><th>{L('last_day')}</th><th>{L('projected_end')}</th><th>{L('payment_deadline')}</th><th>{L('net')}</th><th>{L('fgts_fine')}</th><th>Status</th><th>{L('warnings')}</th><th></th></tr></thead>
+      <tbody>{rows.map(row => <tr key={row.id}><td>{row.employeeNo} · {row.fullName}</td><td>{L(`type_${row.type}`)}</td><td>{L(`notice_${row.notice}`)}{row.noticeDays ? ` · ${row.noticeDays}d` : ''}</td><td>{row.lastDay}</td><td>{row.projectedEnd}</td><td>{row.paymentDeadline}</td><td><strong>{brl(row.net)}</strong></td><td>{brl(row.fgtsFine)}</td><td>{L(`vacation_status_${row.status}`)}</td><td>{row.warnings.map(code => L(`w_${code}`)).join(', ')}</td><td>
+        <button disabled={busy} onClick={() => setOpen(open?.id === row.id ? null : row)}>{L('open')}</button>
+        {canPublish && row.status === 'CALCULATED' && <button className="primary" disabled={busy} onClick={() => approve(row)}>{L('approve_termination')}</button>}
+        {row.status === 'CALCULATED' && <button disabled={busy} onClick={() => void act(() => api(`/payroll/br/terminations/${row.id}/cancel`, 'POST', { expectedVersion: row.version }), L('cancelled'))}>{L('cancel_termination')}</button>}
+      </td></tr>)}</tbody></table></div>
+    {open && <Payslip L={L} item={trct(open)} />}
+  </>;
+}
+
+function Terminations({ api, L, act, busy, revision, canPublish }: Shared & { canPublish: boolean }) {
+  const [page, setPage] = useState(1);
+  const list = useWorkspaceData<TerminationPage>(api, `/payroll/br/terminations?page=${page}&pageSize=50`, revision);
+  const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
+  return <>
+    {list.error && <p className="notice">{list.error}</p>}
+    {list.data && <TerminationRows L={L} act={act} api={api} busy={busy} canPublish={canPublish} rows={list.data.items} />}
+    {list.data && !list.data.items.length && <p className="muted">{L('empty')}</p>}
+    {pages > 1 && <nav className="chart-toolbar"><span>{L('page', { page, pages })}</span><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{L('previous')}</button><button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>{L('next')}</button></nav>}
+  </>;
+}
+
+function TerminationForm({ api, L, act, busy, revision, employee }: Shared & { employee: PayrollEmployeeRow }) {
+  const [type, setType] = useState<BrTerminationType>('SEM_JUSTA_CAUSA');
+  const existing = useWorkspaceData<TerminationPage>(api, `/payroll/br/terminations?employeeId=${employee.id}&pageSize=5`, revision);
+  return <article className="budget-card" aria-label={`${employee.employeeNo} ${L('terminations')}`}>
+    <h4>{L('terminations')} · {employee.employeeNo}</h4>
+    <form className="inline-form" aria-label={L('new_termination')} onSubmit={event => { const values = formData(event); void act(async () => { const row = await api<PayrollTermination>('/payroll/br/terminations', 'POST', { employeeId: employee.id, type: text(values.type), notice: text(values.notice), lastDay: text(values.lastDay), ...(text(values.fgtsBalance) ? { fgtsBalance: decimal(text(values.fgtsBalance)) } : {}), ...(text(values.absences) ? { unjustifiedAbsences: Number(text(values.absences)) } : {}), ...(text(values.reason) ? { reason: text(values.reason) } : {}) }); return L('termination_created', { net: brl(row.net) }); }); }}>
+      <strong>{L('new_termination')}</strong>
+      <label>{L('termination_type')}<select name="type" value={type} onChange={event => setType(event.target.value as BrTerminationType)}>{TERMINATION_TYPES.map(value => <option key={value} value={value}>{L(`type_${value}`)}</option>)}</select></label>
+      <label>{L('notice')}<select name="notice" key={type} defaultValue={NOTICE_BY_TYPE[type][0]}>{NOTICE_BY_TYPE[type].map(value => <option key={value} value={value}>{L(`notice_${value}`)}</option>)}</select></label>
+      <label>{L('last_day')}<input type="date" name="lastDay" required /></label>
+      <label>{L('fgts_balance')}<input name="fgtsBalance" inputMode="decimal" pattern="[\d.]{1,15}(,\d{1,2})?|\d{1,12}(\.\d{1,2})?" /></label>
+      <label>{L('absences_current')}<input type="number" name="absences" min={0} max={366} /></label>
+      <label>{L('reason')}<input name="reason" maxLength={300} /></label>
+      <button className="primary" disabled={busy}>{L('new_termination')}</button></form>
+    {existing.data && existing.data.items.length > 0 && <TerminationRows L={L} act={act} api={api} busy={busy} canPublish={false} rows={existing.data.items} />}
   </article>;
 }

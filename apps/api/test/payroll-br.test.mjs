@@ -189,3 +189,68 @@ test('monthly payroll in a vacation month pays only the worked days and combines
   const whole=P.calculateBrPayslip(base({attendance:zero,period:{start:'2026-02-01',end:'2026-02-28'},vacation:{days:28,coversMonth:true,remuneration:400000,inss:36860}}));
   assert.equal(line(whole,'SALARIO'),undefined,'a month entirely on vacation pays no salary'); assert.equal(whole.inss,0);
 });
+const term=(over={})=>({type:'SEM_JUSTA_CAUSA',notice:'INDEMNIFIED',hireDate:'2022-03-01',lastDay:'2026-06-15',salary:{type:'MONTHLY',amount:300000,monthlyHours:220},variableAverage:0,vestedVacations:[{start:'2025-03-01',days:30,double:false}],currentPeriod:{start:'2026-03-01',absences:0},thirteenth:[{year:2026,settled:false,advancePaid:0}],fgtsBalance:1000000,profile:{irrfDependents:0,alimonyPercent:0},tables:T,...over});
+
+test('termination: notice of 30 + 3 days per complete year (Lei 12.506), capped at 90; worked notice indemnifies only the extra days', () => {
+  assert.equal(P.noticeDays('2022-03-01','2026-06-15'),42);
+  assert.equal(P.noticeDays('2025-03-10','2026-03-08'),30,'one day short of a year');
+  assert.equal(P.noticeDays('2025-03-10','2026-03-09'),33,'the last day completes the year');
+  assert.equal(P.noticeDays('2000-01-01','2026-06-15'),90);
+  assert.deepEqual(P.terminationDates('SEM_JUSTA_CAUSA','WORKED','2016-01-01','2026-06-30'),{noticeDays:60,indemnifiedDays:30,projectedEnd:'2026-07-30',paymentDeadline:'2026-07-10'});
+  assert.equal(P.terminationDates('PEDIDO_DEMISSAO','WORKED','2016-01-01','2026-06-30').indemnifiedDays,0);
+  assert.equal(P.yearAvos(2026,'2026-02-10','2026-05-31'),4,'February from the 10th has 19 days');
+  assert.equal(P.yearAvos(2026,'2026-01-01','2026-07-14'),6,'14 days in July do not count');
+  assert.equal(P.periodAvos('2026-02-10','2026-05-31'),4);
+  assert.equal(P.periodAvos('2026-03-01','2026-03-14'),0);
+  assert.throws(()=>P.calculateBrTermination(term({type:'JUSTA_CAUSA',notice:'INDEMNIFIED'})),/does not apply/);
+});
+
+test('termination without cause, indemnified notice: projection over 42 days into July, 40% FGTS fine', () => {
+  const r=P.calculateBrTermination(term());
+  assert.equal(r.projectedEnd,'2026-07-27'); assert.equal(r.paymentDeadline,'2026-06-25');
+  assert.equal(line(r,'SALDO_SALARIO'),150000);
+  assert.equal(line(r,'AVISO_PREVIO_INDENIZADO'),420000);
+  assert.equal(line(r,'DECIMO_TERCEIRO_PROPORCIONAL'),175000,'7/12: July has 27 projected days');
+  assert.equal(line(r,'FERIAS_VENCIDAS'),300000);
+  assert.equal(line(r,'FERIAS_PROPORCIONAIS'),125000,'5/12 of the period from March');
+  assert.equal(line(r,'FERIAS_RESCISAO_TERCO'),141667);
+  assert.equal(line(r,'INSS'),11250,'INSS on the salary balance only, not on the notice');
+  assert.equal(line(r,'INSS_13'),13319);
+  assert.equal(line(r,'IRRF'),undefined); assert.equal(line(r,'IRRF_13'),undefined);
+  assert.equal(line(r,'FGTS'),59600,'FGTS on balance, notice (Súmula 305) and 13th; not on vacation');
+  assert.equal(r.fgtsFine,423840);
+  assert.equal(r.gross,1311667); assert.equal(r.deductions,24569); assert.equal(r.net,1287098);
+  const withNoticeInss=P.calculateBrTermination(term({tables:{...T,inssOnIndemnifiedNotice:true}}));
+  assert.equal(line(withNoticeInss,'INSS'),P.inssContribution(570000,T.inss),'configurable INSS on the notice');
+});
+
+test('resignation without working the notice: no notice pay, 30 days deducted, proportional items from a 2026 admission', () => {
+  const r=P.calculateBrTermination(term({type:'PEDIDO_DEMISSAO',notice:'NOT_FULFILLED',hireDate:'2026-02-10',lastDay:'2026-05-31',vestedVacations:[],currentPeriod:{start:'2026-02-10',absences:0}}));
+  assert.equal(r.projectedEnd,'2026-05-31');
+  assert.equal(line(r,'SALDO_SALARIO'),300000,'a month ending on its last day is 30 commercial days');
+  assert.equal(line(r,'AVISO_PREVIO_INDENIZADO'),undefined);
+  assert.equal(line(r,'DECIMO_TERCEIRO_PROPORCIONAL'),100000);
+  assert.equal(line(r,'FERIAS_PROPORCIONAIS'),100000);
+  assert.equal(line(r,'FERIAS_RESCISAO_TERCO'),33333);
+  assert.equal(line(r,'INSS'),24860); assert.equal(line(r,'INSS_13'),7500);
+  assert.equal(line(r,'AVISO_PREVIO_DESCONTO'),300000);
+  assert.equal(r.fgtsFine,0); assert.equal(line(r,'FGTS'),32000);
+  assert.equal(r.net,533333-332360);
+});
+
+test('dismissal for cause pays salary balance and vested vacation (double when overdue) only; agreement halves the notice and the fine', () => {
+  const r=P.calculateBrTermination(term({type:'JUSTA_CAUSA',notice:'NONE',hireDate:'2020-01-10',lastDay:'2026-03-10',vestedVacations:[{start:'2024-01-10',days:30,double:true}]}));
+  assert.deepEqual(r.lines.filter(l=>l.kind==='EARNING').map(l=>[l.code,l.amount]),[['SALDO_SALARIO',100000],['FERIAS_VENCIDAS',300000],['FERIAS_VENCIDAS_DOBRO',400000],['FERIAS_RESCISAO_TERCO',100000]]);
+  assert.equal(r.net,900000-7500); assert.equal(r.fgtsFine,0);
+  const a=P.calculateBrTermination(term({type:'ACORDO',hireDate:'2025-01-02',lastDay:'2026-01-31',vestedVacations:[],currentPeriod:{start:'2026-01-02',absences:0}}));
+  assert.equal(a.noticeDays,33); assert.equal(a.projectedEnd,'2026-03-05');
+  assert.equal(line(a,'AVISO_PREVIO_INDENIZADO'),165000);
+  assert.equal(a.fgtsFinePercent,20);
+  const settled=P.calculateBrTermination(term({thirteenth:[{year:2026,settled:true,advancePaid:0}]}));
+  assert.equal(line(settled,'DECIMO_TERCEIRO_PROPORCIONAL'),undefined,'a settled 13th is not paid again');
+  const advanced=P.calculateBrTermination(term({thirteenth:[{year:2026,settled:false,advancePaid:150000}]}));
+  assert.equal(line(advanced,'DECIMO_TERCEIRO_ADIANTAMENTO_DESCONTO'),150000);
+  assert.equal(line(advanced,'FGTS'),P.calculateBrTermination(term()).lines.find(l=>l.code==='FGTS').amount-12000,'FGTS of the advance was already deposited');
+  const missing=P.calculateBrTermination(term({fgtsBalance:0}));
+  assert.ok(missing.warnings.includes('FGTS_BALANCE_MISSING'));
+});

@@ -24,6 +24,7 @@ const runs = [
 const item = { id: 'i1', employeeId: 'e1', employeeNo: 'E1', fullName: 'Ana', gross: '4327.28', deductions: '407.87', net: '3919.41', inss: '407.87', irrf: '0.00', fgts: '346.18', lines: [{ code: 'SALARIO', kind: 'EARNING', reference: '30d', amount: '4000.00' }, { code: 'HORA_EXTRA', kind: 'EARNING', reference: '10:00 @50%', amount: '272.73' }, { code: 'INSS', kind: 'DEDUCTION', reference: '9.43%', amount: '407.87' }, { code: 'FGTS', kind: 'INFO', reference: '8%', amount: '346.18' }], inputs: { hourlyRate: 18.1818, inssBase: '4327.28', irrfBase: '3720.08', fgtsBase: '4327.28', ruleSetCode: 'CCT-SP' }, warnings: ['SALARY_CHANGED_IN_MONTH'] };
 
 const vacation = { id: 'v1', employeeId: 'e1', employeeNo: 'E1', fullName: 'Ana', acquisitionStart: '2025-02-01', acquisitionEnd: '2026-01-31', startDate: '2026-03-02', endDate: '2026-03-31', returnDate: '2026-04-01', days: 30, abonoDays: 0, unjustifiedAbsences: 0, double: false, paymentDate: '2026-02-28', status: 'CALCULATED', version: 1, gross: '4000.00', deductions: '368.60', net: '3631.40', inss: '368.60', irrf: '0.00', fgts: '320.00', lines: [{ code: 'FERIAS', kind: 'EARNING', reference: '30d', amount: '3000.00' }, { code: 'FERIAS_TERCO', kind: 'EARNING', reference: '1/3', amount: '1000.00' }, { code: 'INSS_FERIAS', kind: 'DEDUCTION', reference: '2026-03', amount: '368.60' }], inputs: {}, competences: [{ period: '2026-03', days: 30, remuneration: '4000.00', inss: '368.60' }], warnings: [] };
+const termination = { id: 't1', employeeId: 'e1', employeeNo: 'E1', fullName: 'Ana', hireDate: '2022-03-01', employeeStatus: 'ACTIVE', type: 'SEM_JUSTA_CAUSA', notice: 'INDEMNIFIED', lastDay: '2026-06-15', noticeDays: 42, indemnifiedDays: 42, projectedEnd: '2026-07-27', paymentDeadline: '2026-06-25', unjustifiedAbsences: 0, fgtsBalance: '10000.00', fgtsFine: '4238.40', reason: null, status: 'CALCULATED', version: 1, gross: '13116.67', deductions: '245.69', net: '12870.98', inss: '245.69', irrf: '0.00', fgts: '596.00', lines: [{ code: 'SALDO_SALARIO', kind: 'EARNING', reference: '15d', amount: '1500.00' }, { code: 'AVISO_PREVIO_INDENIZADO', kind: 'EARNING', reference: '42d', amount: '4200.00' }, { code: 'FGTS_MULTA', kind: 'INFO', reference: '40%', amount: '4238.40' }], inputs: {}, warnings: ['SEPARATION_NOT_STARTED'], batchId: null, approvedAt: null, createdAt: '2026-06-16T00:00:00Z' };
 function setup({ canPublish = true, employeeVacations = null } = {}) {
   let index = 0;
   const states = [], reads = [], writes = [];
@@ -33,6 +34,7 @@ function setup({ canPublish = true, employeeVacations = null } = {}) {
     if (!url) return { data: null, error: '', loading: false };
     if (url === '/payroll/br/runs') return { data: runs, error: '', loading: false };
     if (url.startsWith('/payroll/br/runs/r1')) return { data: { run: runs[0], items: [item], page: 1, pageSize: 50, total: 1 }, error: '', loading: false };
+    if (url.startsWith('/payroll/br/terminations?')) return { data: { items: [termination], page: 1, pageSize: 50, total: 1 }, error: '', loading: false };
     if (url.startsWith('/payroll/br/vacations?')) return { data: { items: [vacation], page: 1, pageSize: 50, total: 1 }, error: '', loading: false };
     if (url.endsWith('/vacations') && employeeVacations) return { data: employeeVacations, error: '', loading: false };
     if (url.endsWith('/vacations')) return { data: { employee: { id: 'e1', employeeNo: 'E1', fullName: 'Ana', hireDate: '2024-02-01' }, periods: [{ start: '2025-02-01', end: '2026-01-31', concessionEnd: '2027-01-31', complete: true, entitled: 30, used: 0, balance: 30, abonoUsed: 0, fractions: 0, longestFraction: 0, absences: null, overdue: false }], grants: [] }, error: '', loading: false };
@@ -42,6 +44,7 @@ function setup({ canPublish = true, employeeVacations = null } = {}) {
   const api = async (...args) => {
     writes.push(args);
     if (args[0] === '/payroll/br/vacations') return { ...vacation, net: '3631.40' };
+    if (args[0] === '/payroll/br/terminations') return termination;
     if (args[0].endsWith('/calculate')) return { ...runs[0], version: 3, totals };
     if (args[0] === '/payroll/br/compensation/import') return { valid: true, dryRun: args[2].dryRun, rows: args[2].rows.length, saved: args[2].dryRun ? 0 : args[2].rows.length, errors: [] };
     return {};
@@ -170,4 +173,40 @@ test('employee vacation panel marks settled periods and lets an imported row be 
   button(p, L('cancel_vacation'))[0].props.onClick();
   await flush();
   assert.deepEqual(g.writes.at(-1), ['/payroll/br/vacations/v9/cancel', 'POST', { expectedVersion: 4 }]);
+});
+
+test('terminations: list shows notice projection and FGTS fine, approves with the loaded version only with publish permission', async () => {
+  const f = setup();
+  const confirm = global.window; global.window = { confirm: () => true };
+  try {
+    f.states[0] = 'terminations';
+    let tree = f.render();
+    const body = text(tree);
+    assert.ok(body.includes(L('type_SEM_JUSTA_CAUSA')) && body.includes('42d') && body.includes('2026-07-27') && body.includes('4.238,40'), 'type, notice days, projected end and fine');
+    assert.ok(body.includes(L('w_SEPARATION_NOT_STARTED')));
+    tree = f.render();
+    button(tree, L('approve_termination'))[0].props.onClick();
+    await flush();
+    assert.deepEqual(f.writes.at(-1), ['/payroll/br/terminations/t1/approve', 'POST', { expectedVersion: 1 }]);
+    const noPublish = setup({ canPublish: false }); noPublish.states[0] = 'terminations';
+    assert.equal(button(noPublish.render(), L('approve_termination')).length, 0);
+  } finally { global.window = confirm; }
+});
+
+test('termination form offers the notice options of the chosen type and sends Brazilian decimals as numbers', async () => {
+  const g = setup(); g.states[0] = 'employees';
+  let tree = g.render();
+  button(tree, L('open'))[0].props.onClick();
+  tree = g.render();
+  let form = nodes(tree).find(n => n.type === 'form' && n.props['aria-label'] === L('new_termination'));
+  assert.ok(form, 'termination form in the employee panel');
+  const notices = f => nodes(f).find(n => n.type === 'select' && n.props.name === 'notice');
+  assert.deepEqual(nodes(notices(form)).filter(n => n.type === 'option').map(n => n.props.value), ['INDEMNIFIED', 'WORKED']);
+  nodes(form).find(n => n.type === 'select' && n.props.name === 'type').props.onChange({ target: { value: 'PEDIDO_DEMISSAO' } });
+  tree = g.render();
+  form = nodes(tree).find(n => n.type === 'form' && n.props['aria-label'] === L('new_termination'));
+  assert.deepEqual(nodes(notices(form)).filter(n => n.type === 'option').map(n => n.props.value), ['WORKED', 'WAIVED', 'NOT_FULFILLED']);
+  form.props.onSubmit({ values: { type: 'PEDIDO_DEMISSAO', notice: 'NOT_FULFILLED', lastDay: '2026-05-31', fgtsBalance: '12.345,67', absences: '', reason: '' } });
+  await flush();
+  assert.deepEqual(g.writes.at(-1), ['/payroll/br/terminations', 'POST', { employeeId: 'e1', type: 'PEDIDO_DEMISSAO', notice: 'NOT_FULFILLED', lastDay: '2026-05-31', fgtsBalance: '12345.67' }]);
 });
