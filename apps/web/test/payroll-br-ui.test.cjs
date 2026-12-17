@@ -25,6 +25,10 @@ const item = { id: 'i1', employeeId: 'e1', employeeNo: 'E1', fullName: 'Ana', gr
 
 const vacation = { id: 'v1', employeeId: 'e1', employeeNo: 'E1', fullName: 'Ana', acquisitionStart: '2025-02-01', acquisitionEnd: '2026-01-31', startDate: '2026-03-02', endDate: '2026-03-31', returnDate: '2026-04-01', days: 30, abonoDays: 0, unjustifiedAbsences: 0, double: false, paymentDate: '2026-02-28', status: 'CALCULATED', version: 1, gross: '4000.00', deductions: '368.60', net: '3631.40', inss: '368.60', irrf: '0.00', fgts: '320.00', lines: [{ code: 'FERIAS', kind: 'EARNING', reference: '30d', amount: '3000.00' }, { code: 'FERIAS_TERCO', kind: 'EARNING', reference: '1/3', amount: '1000.00' }, { code: 'INSS_FERIAS', kind: 'DEDUCTION', reference: '2026-03', amount: '368.60' }], inputs: {}, competences: [{ period: '2026-03', days: 30, remuneration: '4000.00', inss: '368.60' }], warnings: [] };
 const termination = { id: 't1', employeeId: 'e1', employeeNo: 'E1', fullName: 'Ana', hireDate: '2022-03-01', employeeStatus: 'ACTIVE', type: 'SEM_JUSTA_CAUSA', notice: 'INDEMNIFIED', lastDay: '2026-06-15', noticeDays: 42, indemnifiedDays: 42, projectedEnd: '2026-07-27', paymentDeadline: '2026-06-25', unjustifiedAbsences: 0, fgtsBalance: '10000.00', fgtsFine: '4238.40', reason: null, status: 'CALCULATED', version: 1, gross: '13116.67', deductions: '245.69', net: '12870.98', inss: '245.69', irrf: '0.00', fgts: '596.00', lines: [{ code: 'SALDO_SALARIO', kind: 'EARNING', reference: '15d', amount: '1500.00' }, { code: 'AVISO_PREVIO_INDENIZADO', kind: 'EARNING', reference: '42d', amount: '4200.00' }, { code: 'FGTS_MULTA', kind: 'INFO', reference: '40%', amount: '4238.40' }], inputs: {}, warnings: ['SEPARATION_NOT_STARTED'], batchId: null, approvedAt: null, createdAt: '2026-06-16T00:00:00Z' };
+const bankConfig = { bankCode: '341', companyDocument: '11222333000181', companyName: 'Transportes', branch: '0057', account: '72192', accountDigit: '2', street: null, addressNumber: null, complement: null, city: null, zip: null, state: null, itauPaymentType: '30', tedPaymentType: '30', pixPaymentType: '98', otherBanksVia: 'TED', statementHistory: false, lastSequence: 7, version: 3 };
+const bankFile = { id: 'f1', sequence: 7, channel: 'ACCOUNT', paymentDate: '2026-12-04', status: 'GENERATED', version: 1, fileName: 'ITAU_SISPAG_000007_20261204.txt', sha256: 'a'.repeat(64), payments: 1, total: '3000.00', warnings: [], returnImportedAt: null, createdAt: '2026-12-03T00:00:00Z', counts: { GENERATED: 1 } };
+const bankPlan = { paymentDate: '2027-01-06', warnings: ['PAYMENT_AFTER_DEADLINE:2026-11:2026-12-05', 'RECENT_BANK_CHANGE:1'], recentBankChange: ['E2'], noAccount: [{ employeeNo: 'E3', fullName: 'Caio', amount: '3000.00' }], invalid: [], zeroNet: 0, alreadyQueued: 1,
+  files: [{ channel: 'ACCOUNT', payments: 2, total: '6000.00', lots: [{ form: '01', paymentType: '30', payments: 1, total: '3000.00' }, { form: '41', paymentType: '30', payments: 1, total: '3000.00' }] }] };
 function setup({ canPublish = true, employeeVacations = null } = {}) {
   let index = 0;
   const states = [], reads = [], writes = [];
@@ -39,6 +43,10 @@ function setup({ canPublish = true, employeeVacations = null } = {}) {
     if (url.endsWith('/vacations') && employeeVacations) return { data: employeeVacations, error: '', loading: false };
     if (url.endsWith('/vacations')) return { data: { employee: { id: 'e1', employeeNo: 'E1', fullName: 'Ana', hireDate: '2024-02-01' }, periods: [{ start: '2025-02-01', end: '2026-01-31', concessionEnd: '2027-01-31', complete: true, entitled: 30, used: 0, balance: 30, abonoUsed: 0, fractions: 0, longestFraction: 0, absences: null, overdue: false }], grants: [] }, error: '', loading: false };
     if (url.startsWith('/payroll/br/employees?')) return { data: { items: [{ id: 'e1', employeeNo: 'E1', fullName: 'Ana', hireDate: '2024-02-01', salary: null, profile: null }], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
+    if (url === '/payroll/br/bank/config') return { data: bankConfig, error: '', loading: false };
+    if (url === '/payroll/br/bank/batches') return { data: [{ id: 'b1', period: '2026-11', status: 'PUBLISHED', createdAt: '2026-12-01T00:00:00Z', payslips: 3, total: '9000.00', queued: 1, paid: 0, pending: 2 }], error: '', loading: false };
+    if (url.startsWith('/payroll/br/bank/files?')) return { data: { items: [bankFile], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
+    if (url.endsWith('/bank-account')) return { data: { employeeId: 'e1', cpf: '*********25', account: null, openPayments: 0 }, error: '', loading: false };
     return { data: null, error: '', loading: false };
   };
   const api = async (...args) => {
@@ -46,6 +54,7 @@ function setup({ canPublish = true, employeeVacations = null } = {}) {
     if (args[0] === '/payroll/br/vacations') return { ...vacation, net: '3631.40' };
     if (args[0] === '/payroll/br/terminations') return termination;
     if (args[0].endsWith('/calculate')) return { ...runs[0], version: 3, totals };
+    if (args[0] === '/payroll/br/bank/files') return { ...bankPlan, dryRun: args[2].dryRun, created: args[2].dryRun ? [] : [{ id: 'f2', sequence: 8, fileName: 'ITAU_SISPAG_000008_20270106.txt', channel: 'ACCOUNT', payments: 2, total: '6000.00' }] };
     if (args[0] === '/payroll/br/compensation/import') return { valid: true, dryRun: args[2].dryRun, rows: args[2].rows.length, saved: args[2].dryRun ? 0 : args[2].rows.length, errors: [] };
     return {};
   };
@@ -209,4 +218,67 @@ test('termination form offers the notice options of the chosen type and sends Br
   form.props.onSubmit({ values: { type: 'PEDIDO_DEMISSAO', notice: 'NOT_FULFILLED', lastDay: '2026-05-31', fgtsBalance: '12.345,67', absences: '', reason: '' } });
   await flush();
   assert.deepEqual(g.writes.at(-1), ['/payroll/br/terminations', 'POST', { employeeId: 'e1', type: 'PEDIDO_DEMISSAO', notice: 'NOT_FULFILLED', lastDay: '2026-05-31', fgtsBalance: '12345.67' }]);
+});
+
+test('Itaú payments: tab needs publish permission; preview then generate posts the selected batches and payment date', async () => {
+  assert.equal(nodes(setup({ canPublish: false }).render()).filter(n => n.type === 'button' && text(n) === L('tab_bank')).length, 0, 'no bank tab without payroll.publish');
+  const f = setup();
+  f.states[0] = 'bank';
+  let all = nodes(f.render());
+  assert.ok(all.some(n => n.type === 'button' && text(n) === L('tab_bank')));
+  assert.ok(text(f.render()).includes(L('bk_last_sequence', { sequence: 7 })), 'debit account summary shown');
+  all = nodes(f.render());
+  const box = all.find(n => n.type === 'input' && n.props.type === 'checkbox' && n.props['aria-label'] === '2026-11');
+  assert.ok(box && !box.props.disabled, 'batch with pending payslips can be selected');
+  box.props.onChange();
+  all = nodes(f.render());
+  const preview = all.find(n => n.type === 'button' && text(n) === L('bk_preview'));
+  const generate = all.find(n => n.type === 'button' && text(n) === L('bk_generate'));
+  assert.ok(generate.props.disabled, 'generation needs a preview first');
+  preview.props.onClick();
+  await flush();
+  const [path, method, payload] = f.writes.at(-1);
+  assert.equal(path, '/payroll/br/bank/files'); assert.equal(method, 'POST');
+  assert.deepEqual(payload.batchIds, ['b1']); assert.equal(payload.dryRun, true); assert.match(payload.paymentDate, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(![0, 6].includes(new Date(`${payload.paymentDate}T12:00:00`).getDay()), 'default payment date is a weekday');
+  let shown = text(f.render());
+  assert.ok(shown.includes(L('bk_deadline', { period: '2026-11', date: '2026-12-05' })), 'late payment is flagged');
+  assert.ok(shown.includes(L('bk_recent', { count: 1, list: 'E2' })), 'recent bank account change is flagged');
+  assert.ok(shown.includes(L('bk_no_account', { count: 1 })) && shown.includes('E3'), 'employees without an account are listed');
+  assert.ok(shown.includes(L('bk_form_41')) && shown.includes(L('bk_already', { count: 1 })));
+  all = nodes(f.render());
+  all.find(n => n.type === 'button' && text(n) === L('bk_generate')).props.onClick();
+  await flush();
+  assert.equal(f.writes.at(-1)[2].dryRun, false);
+  assert.ok(text(f.render()).includes(L('bk_created', { files: 'ITAU_SISPAG_000008_20270106.txt' })));
+});
+
+test('Itaú payments: files list downloads and cancels only a generated file', async () => {
+  const f = setup();
+  f.states[0] = 'bank';
+  const all = nodes(f.render());
+  const row = all.filter(n => n.type === 'tr').find(n => text(n).startsWith('72026-12-04'));
+  assert.ok(row && text(row).includes(L('bk_file_GENERATED')), 'file row listed with its status');
+  assert.ok(all.some(n => n.type === 'button' && text(n) === L('bk_download')));
+  const cancel = all.find(n => n.type === 'button' && text(n) === L('bk_cancel_file'));
+  const confirm = global.window; global.window = { confirm: () => true };
+  try { cancel.props.onClick(); await flush(); } finally { global.window = confirm; }
+  assert.deepEqual(f.writes.at(-1), ['/payroll/br/bank/files/f1/cancel', 'POST', { expectedVersion: 1 }]);
+});
+
+test('bank accounts: pasted rows parse accounts and PIX keys; employee panel saves the account', async () => {
+  const f = setup();
+  assert.deepEqual(f.mod.parseBankRows('matrícula;banco;agência;conta\nE1;341;0057;72192;2;checking\nE2\t237\t3456\t12.345-x\nE3;PIX;cpf_cnpj;529.982.247-25\nE4;260;1;987654;;PAYMENT;18236120'), [
+    { employeeNo: 'E1', method: 'ACCOUNT', bankCode: '341', branch: '0057', account: '72192', accountType: 'CHECKING', accountDigit: '2' },
+    { employeeNo: 'E2', method: 'ACCOUNT', bankCode: '237', branch: '3456', account: '12345', accountType: 'CHECKING', accountDigit: 'X' },
+    { employeeNo: 'E3', method: 'PIX', pixKeyType: 'CPF_CNPJ', pixKey: '529.982.247-25' },
+    { employeeNo: 'E4', method: 'ACCOUNT', bankCode: '260', branch: '1', account: '987654', accountType: 'PAYMENT', ispb: '18236120' },
+  ]);
+  const g = setup(); g.states[0] = 'employees';
+  nodes(g.render()).find(n => n.type === 'button' && text(n) === L('open')).props.onClick();
+  const form = nodes(g.render()).find(n => n.type === 'form' && n.props['aria-label'] === L('bk_bank_account'));
+  assert.ok(form, 'bank account form in the employee panel');
+  form.props.onSubmit({ values: { method: 'ACCOUNT', bankCode: '341', branch: '0057', account: '72192', accountDigit: '2', accountType: 'CHECKING', ispb: '' } });
+  await flush();
+  assert.deepEqual(g.writes.at(-1), ['/payroll/br/employees/e1/bank-account', 'PUT', { method: 'ACCOUNT', bankCode: '341', branch: '0057', account: '72192', accountDigit: '2', accountType: 'CHECKING' }]);
 });

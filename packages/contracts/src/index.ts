@@ -251,3 +251,20 @@ export type BrTerminationType = 'SEM_JUSTA_CAUSA' | 'PEDIDO_DEMISSAO' | 'JUSTA_C
 export type BrNoticeType = 'INDEMNIFIED' | 'WORKED' | 'WAIVED' | 'NOT_FULFILLED' | 'NONE';
 export type PayrollTermination = { id: UUID; employeeId: UUID; employeeNo: string; fullName: string; hireDate: string | null; employeeStatus: string; type: BrTerminationType; notice: BrNoticeType; lastDay: string; noticeDays: number; indemnifiedDays: number; projectedEnd: string; paymentDeadline: string; unjustifiedAbsences: number; fgtsBalance: string; fgtsFine: string; reason: string | null; status: 'CALCULATED' | 'APPROVED' | 'CANCELLED'; version: number; gross: string; deductions: string; net: string; inss: string; irrf: string; fgts: string; lines: PayrollLine[]; inputs: Record<string, unknown>; warnings: string[]; batchId: UUID | null; approvedAt: string | null; createdAt: string };
 export type CompensationImportResult = { valid: boolean; dryRun: boolean; rows: number; saved: number; errors: { row: number; employeeNo: string; error: string }[] };
+export type PayeeMethod = 'ACCOUNT' | 'PIX';
+export type PayeeAccountType = 'CHECKING' | 'SAVINGS' | 'PAYMENT';
+export type PixKeyType = 'PHONE' | 'EMAIL' | 'CPF_CNPJ' | 'RANDOM';
+export type EmployeeBankAccount = { method: PayeeMethod; bankCode: string | null; ispb: string | null; branch: string | null; account: string | null; accountDigit: string | null; accountType: PayeeAccountType | null; pixKeyType: PixKeyType | null; pixKey: string | null; version: number; changedAt: string };
+export type EmployeeBankAccountView = { employeeId: UUID; cpf: string | null; account: EmployeeBankAccount | null; openPayments: number };
+export type PayrollBankConfig = { bankCode: string; companyDocument: string; companyName: string; branch: string; account: string; accountDigit: string; street: string | null; addressNumber: string | null; complement: string | null; city: string | null; zip: string | null; state: string | null; itauPaymentType: string; tedPaymentType: string; pixPaymentType: string; otherBanksVia: 'TED' | 'PIX'; statementHistory: boolean; lastSequence: number; version: number };
+export type PayableBatch = { id: UUID; period: string; status: string; createdAt: string; payslips: number; total: string; queued: number; paid: number; pending: number };
+export type BankPaymentStatus = 'GENERATED' | 'SCHEDULED' | 'PAID' | 'REJECTED' | 'RETURNED' | 'CANCELLED';
+export type BankFilePlan = {
+  dryRun: boolean; paymentDate: string; warnings: string[]; recentBankChange: string[]; noAccount: { employeeNo: string; fullName: string; amount: string }[]; invalid: { employeeNo: string; error: string }[]; zeroNet: number; alreadyQueued: number;
+  files: { channel: 'ACCOUNT' | 'PIX'; payments: number; total: string; lots: { form: string; paymentType: string; payments: number; total: string }[] }[];
+  created: { id: UUID; sequence: number; fileName: string; channel: string; payments: number; total: string }[];
+};
+export type PayrollBankFile = { id: UUID; sequence: number; channel: 'ACCOUNT' | 'PIX'; paymentDate: string; status: 'GENERATED' | 'PROCESSED' | 'CANCELLED'; version: number; fileName: string; sha256: string; payments: number; total: string; warnings: string[]; returnImportedAt: string | null; createdAt: string; counts: Partial<Record<BankPaymentStatus, number>> };
+export type BankOccurrence = { code: string; text: string | null };
+export type PayrollBankPayment = { id: UUID; ref: string; form: string; amount: string; payee: Record<string, unknown>; status: BankPaymentStatus; occurrences: BankOccurrence[]; bankRef: string | null; effectiveDate: string | null; employeeNo: string; fullName: string };
+export type BankReturnResult = { payments: number; matched: number; unchanged: number; PAID: number; SCHEDULED: number; REJECTED: number; RETURNED: number; CANCELLED: number; unknown: number; amountMismatch: number; problems: { ref: string; employeeNo: string | null; fullName: string | null; status: string; occurrences: BankOccurrence[]; note?: string }[]; unknownRefs: string[]; lotErrors: { lot: number; occurrences: BankOccurrence[] }[] };
