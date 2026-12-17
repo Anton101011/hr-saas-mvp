@@ -52,6 +52,27 @@ export class VacationInput {
   @IsOptional() @IsInt() @Min(0) @Max(366) unjustifiedAbsences?: number;
 }
 
+/**
+ * Vacation history from the previous payroll system. A row without startDate and days settles every acquisition
+ * period that starts before acquisitionStart. A row with them is one vacation taken; its amounts come from the legacy
+ * receipt and are used only for the INSS of a month still open here.
+ */
+export class VacationHistoryRow {
+  @IsString() @Matches(/^\S{1,100}$/) employeeNo!: string;
+  @IsString() @Matches(DAY) acquisitionStart!: string;
+  @IsOptional() @IsString() @Matches(DAY) startDate?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(30) days?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(10) abonoDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(366) unjustifiedAbsences?: number;
+  @IsOptional() @IsString() @Matches(MONEY) remuneration?: string;
+  @IsOptional() @IsString() @Matches(MONEY) inss?: string;
+}
+
+export class VacationHistoryImportInput {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20000) @ValidateNested({ each: true }) @Type(() => VacationHistoryRow) rows!: VacationHistoryRow[];
+  @IsOptional() @IsBoolean() dryRun?: boolean;
+}
+
 export class VacationListQuery {
   @IsOptional() @IsString() page?: string;
   @IsOptional() @IsString() pageSize?: string;

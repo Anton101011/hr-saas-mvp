@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Pu
 import { ApiTags } from '@nestjs/swagger';
 import { CurrentActor, RequirePermissions } from '../../auth/auth.decorators';
 import { ActorContext } from '../../auth/auth.types';
-import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, VacationInput, VacationListQuery } from './payroll-br.dto';
+import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, VacationHistoryImportInput, VacationInput, VacationListQuery } from './payroll-br.dto';
 import { BrPayrollService } from './payroll-br.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
@@ -50,6 +50,8 @@ export class BrPayrollController {
   employeeVacations(@CurrentActor() actor: ActorContext, @Param('employeeId', uuid) employeeId: string) { return this.payroll.employeeVacations(actor, employeeId); }
   @Post('vacations') @RequirePermissions('payroll.import')
   createVacation(@CurrentActor() actor: ActorContext, @Body() input: VacationInput) { return this.payroll.createVacation(actor, input); }
+  @Post('vacations/import') @HttpCode(200) @RequirePermissions('payroll.import')
+  importVacationHistory(@CurrentActor() actor: ActorContext, @Body() input: VacationHistoryImportInput) { return this.payroll.importVacationHistory(actor, input); }
   @Post('vacations/:id/approve') @HttpCode(200) @RequirePermissions('payroll.publish')
   approveVacation(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Body() input: PayrollRunVersionInput) { return this.payroll.approveVacation(actor, id, input); }
   @Post('vacations/:id/cancel') @HttpCode(200) @RequirePermissions('payroll.import')

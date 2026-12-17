@@ -3603,6 +3603,8 @@ model EmployeePayrollProfile {
   transportVoucher Boolean @default(false)
   transportVoucherCost Decimal? @db.Decimal(14, 2)
   alimonyPercent Decimal @default(0) @db.Decimal(5, 2)
+  /// Go-live vacation load: every acquisition period starting before this date was settled under the previous system.
+  vacationSettledBefore DateTime? @db.Date
   version Int @default(1)
   updatedAt DateTime @updatedAt
   tenant Tenant @relation(fields: [tenantId], references: [id])
@@ -3692,6 +3694,8 @@ model VacationGrant {
   abonoDays Int @default(0)
   unjustifiedAbsences Int @default(0)
   double Boolean @default(false)
+  /// Taken under the previous payroll system and loaded at go-live: counts toward balance, has no receipt here.
+  imported Boolean @default(false)
   paymentDate DateTime @db.Date
   status PayrollRunStatus @default(CALCULATED)
   version Int @default(1)
