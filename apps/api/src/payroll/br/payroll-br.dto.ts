@@ -44,6 +44,21 @@ export class PayrollRunInput {
   @IsOptional() @IsUUID('4') attendancePeriodId?: string;
 }
 
+export class VacationInput {
+  @IsUUID('4') employeeId!: string;
+  @IsString() @Matches(DAY) startDate!: string;
+  @IsInt() @Min(5) @Max(30) days!: number;
+  @IsOptional() @IsInt() @Min(0) @Max(10) abonoDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(366) unjustifiedAbsences?: number;
+}
+
+export class VacationListQuery {
+  @IsOptional() @IsString() page?: string;
+  @IsOptional() @IsString() pageSize?: string;
+  @IsOptional() @IsString() @Matches(DAY) from?: string;
+  @IsOptional() @IsIn(['CALCULATED', 'APPROVED', 'CANCELLED']) status?: 'CALCULATED' | 'APPROVED' | 'CANCELLED';
+}
+
 export class PayrollRunVersionInput {
   @IsInt() @Min(1) expectedVersion!: number;
 }

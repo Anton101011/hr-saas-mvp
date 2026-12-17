@@ -5,8 +5,9 @@ import { rolesForPermission } from '../../platform/authorization-policy';
 import { pagination } from '../../platform/list-query';
 import { PrismaService } from '../../prisma.service';
 import { TimeClockService } from '../../attendance/time-clock.service';
-import { BR_DEFAULT_TABLES, VARIABLE_PAY_CODES, calculateBrPayslip, calculateBrThirteenth, monthCalendar, normalizeTables, tablesFor, type BrPayInput, type BrPayrollTables, type BrPayResult, type PayLine } from './payroll-br';
-import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput } from './payroll-br.dto';
+import { dateRange } from '../../attendance/attendance-time';
+import { BR_DEFAULT_TABLES, VARIABLE_PAY_CODES, acquisitionPeriods, calculateBrPayslip, calculateBrThirteenth, calculateBrVacation, monthCalendar, normalizeTables, tablesFor, vacationEntitlement, vacationMonths, type BrPayInput, type BrPayrollTables, type BrPayResult, type PayLine } from './payroll-br';
+import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, VacationInput, VacationListQuery } from './payroll-br.dto';
 
 type Tx = Prisma.TransactionClient;
 const LIVE_STATUSES = ['ACTIVE', 'PENDING_EXIT'] as const;
@@ -21,7 +22,13 @@ export const LINE_LABELS: Record<string, string> = {
   DECIMO_TERCEIRO: '13º salário', DECIMO_TERCEIRO_MEDIAS: '13º salário — médias de horas extras e adicional noturno',
   DECIMO_TERCEIRO_ADIANTAMENTO: '13º salário — 1ª parcela', DECIMO_TERCEIRO_MEDIAS_ADIANTAMENTO: '13º salário — médias (1ª parcela)',
   DECIMO_TERCEIRO_ADIANTAMENTO_DESCONTO: 'Desconto da 1ª parcela do 13º', INSS_13: 'INSS sobre o 13º', IRRF_13: 'IRRF sobre o 13º (tributação exclusiva)',
+  FERIAS: 'Férias', FERIAS_MEDIAS: 'Férias — médias de variáveis', FERIAS_TERCO: '1/3 constitucional de férias', FERIAS_DOBRO: 'Dobra de férias (art. 137 CLT)',
+  ABONO_PECUNIARIO: 'Abono pecuniário', ABONO_PECUNIARIO_TERCO: '1/3 sobre o abono pecuniário', INSS_FERIAS: 'INSS sobre férias', IRRF_FERIAS: 'IRRF sobre férias',
+  FERIAS_NO_MES: 'Férias no mês (base do INSS)',
 };
+const VACATION_LEAVE_CODE = 'FERIAS';
+const weekday = (day: string): number => dateOnly(day).getUTCDay();
+const plusDays = (day: string, count: number): string => dayOf(new Date(dateOnly(day).getTime() + count * 86_400_000));
 
 type RunKind = 'MONTHLY' | 'THIRTEENTH_FIRST' | 'THIRTEENTH_SECOND';
 /** The payslip batch label: the month for monthly payroll, a year-scoped label for each 13th installment. */
@@ -236,11 +243,21 @@ export class BrPayrollService {
 
     const employees = await this.prisma.employee.findMany({ where: { tenantId: actor.tenantId, status: { in: [...LIVE_STATUSES] }, OR: [{ hireDate: null }, { hireDate: { lte: dateOnly(end) } }] }, select: { id: true, employeeNo: true, fullName: true, hireDate: true }, orderBy: { employeeNo: 'asc' } });
     const ids = employees.map(row => row.id);
-    const [compensations, profiles, holidays] = await Promise.all([
+    const [compensations, profiles, holidays, vacations] = await Promise.all([
       this.prisma.employeeCompensation.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids }, effectiveFrom: { lte: dateOnly(end) } }, orderBy: { effectiveFrom: 'desc' } }),
       this.prisma.employeePayrollProfile.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids } } }),
       this.prisma.publicHoliday.findMany({ where: { tenantId: actor.tenantId, optional: false, stateCode: '', cityCode: '', date: { gte: dateOnly(start), lte: dateOnly(end) } }, select: { date: true } }),
+      this.prisma.vacationGrant.findMany({ where: { tenantId: actor.tenantId, status: 'APPROVED', startDate: { lte: dateOnly(end) }, endDate: { gte: dateOnly(start) } }, select: { employeeId: true, startDate: true, days: true, competences: true } }),
     ]);
+    // Vacation days and INSS competence share of this month, per employee.
+    const vacationBy = new Map<string, NonNullable<BrPayInput['vacation']>>();
+    for (const grant of vacations) {
+      const month = vacationMonths(dayOf(grant.startDate), grant.days).find(row => row.period === run.period);
+      const share = (grant.competences as unknown as { period: string; remuneration: number; inss: number }[]).find(row => row.period === run.period);
+      if (!month) continue;
+      const current = vacationBy.get(grant.employeeId) ?? { days: 0, coversMonth: false, remuneration: 0, inss: 0 };
+      vacationBy.set(grant.employeeId, { days: current.days + month.days, coversMonth: current.coversMonth || month.coversMonth, remuneration: current.remuneration + (share?.remuneration ?? 0), inss: current.inss + (share?.inss ?? 0) });
+    }
     const compensationBy = new Map<string, typeof compensations>();
     for (const row of compensations) { const list = compensationBy.get(row.employeeId); if (list) list.push(row); else compensationBy.set(row.employeeId, [row]); }
     const profileBy = new Map(profiles.map(row => [row.employeeId, row]));
@@ -270,6 +287,7 @@ export class BrPayrollService {
         calendar,
         attendance: attendance ? { workedMinutes: attendance.workedMinutes, overtimeMinutes: attendance.overtimeMinutes, restDayWorkMinutes: attendance.restDayWorkMinutes, nightReducedMinutes: attendance.nightReducedMinutes, payOvertimeMinutes: attendance.payOvertimeMinutes, payOvertimeTier2Minutes: attendance.payOvertimeTier2Minutes, payRestDayMinutes: attendance.payRestDayMinutes, unpaidShortfallMinutes: attendance.unpaidShortfallMinutes, dsrLossWeeks: attendance.dsrLossWeeks } : null,
         premiums: attendance ? { overtime: attendance.premiums.overtime, overtimeTier2: attendance.premiums.overtimeTier2, restDay: attendance.premiums.restDay, night: attendance.premiums.night } : { overtime: 50, overtimeTier2: 50, restDay: 100, night: 20 },
+        vacation: vacationBy.get(employee.id) ?? null,
         profile: { irrfDependents: profile?.irrfDependents ?? 0, salarioFamiliaChildren: profile?.salarioFamiliaChildren ?? 0, transportVoucher: profile?.transportVoucher ?? false, transportVoucherCost: profile?.transportVoucherCost ? toCents(profile.transportVoucherCost) : null, alimonyPercent: profile ? Number(profile.alimonyPercent) : 0 },
         tables: table.tables,
       };
@@ -283,7 +301,7 @@ export class BrPayrollService {
         tenantId: actor.tenantId, runId: run.id, employeeId: employee.id, employeeNo: employee.employeeNo, fullName: employee.fullName,
         gross: money(result.gross), deductions: money(result.deductions), net: money(result.net), inss: money(result.inss), irrf: money(result.irrf), fgts: money(result.fgts),
         lines: result.lines.map(line => ({ ...line, amount: money(line.amount) })) as unknown as Prisma.InputJsonValue,
-        inputs: { salary: { type: salary.salaryType, amount: salary.amount.toFixed(2), monthlyHours: salary.monthlyHours, effectiveFrom: dayOf(salary.effectiveFrom) }, ruleSetCode: attendance?.ruleSetCode ?? null, premiums: payInput.premiums, attendance: payInput.attendance, profile: payInput.profile, calendar, hourlyRate: Number((result.hourlyRate / 100).toFixed(4)), inssBase: money(result.inssBase), irrfBase: money(result.irrfBase), fgtsBase: money(result.fgtsBase) } as unknown as Prisma.InputJsonValue,
+        inputs: { salary: { type: salary.salaryType, amount: salary.amount.toFixed(2), monthlyHours: salary.monthlyHours, effectiveFrom: dayOf(salary.effectiveFrom) }, ruleSetCode: attendance?.ruleSetCode ?? null, premiums: payInput.premiums, vacation: payInput.vacation, attendance: payInput.attendance, profile: payInput.profile, calendar, hourlyRate: Number((result.hourlyRate / 100).toFixed(4)), inssBase: money(result.inssBase), irrfBase: money(result.irrfBase), fgtsBase: money(result.fgtsBase) } as unknown as Prisma.InputJsonValue,
         warnings,
       });
     }
@@ -309,8 +327,8 @@ export class BrPayrollService {
     return this.publicRun(saved);
   }
 
-  /** Per employee: approved monthly payrolls of the year before `beforePeriod`, and their habitual variable pay. */
-  private async variablePay(tenantId: string, year: string, beforePeriod: string): Promise<Map<string, { months: number; total: number }>> {
+  /** Per employee: approved monthly payrolls from `fromPeriod` up to (not including) `beforePeriod`, and their habitual variable pay. */
+  private async variablePay(tenantId: string, fromPeriod: string, beforePeriod: string, employeeId?: string): Promise<Map<string, { months: number; total: number }>> {
     const rows = await this.prisma.$queryRaw<{ employeeId: string; months: number; total: string }[]>`
       SELECT i."employeeId" AS "employeeId", COUNT(DISTINCT i.id)::int AS months,
              COALESCE(SUM((l->>'amount')::numeric) FILTER (WHERE l->>'code' = ANY(${[...VARIABLE_PAY_CODES]}::text[])), 0)::text AS total
@@ -318,7 +336,8 @@ export class BrPayrollService {
       JOIN "PayrollRun" r ON r.id = i."runId" AND r."tenantId" = i."tenantId"
       LEFT JOIN LATERAL jsonb_array_elements(i.lines::jsonb) l ON true
       WHERE r."tenantId" = ${tenantId}::uuid AND r.status = 'APPROVED' AND r.kind = 'MONTHLY'
-        AND r.period >= ${`${year}-01`} AND r.period < ${beforePeriod}
+        AND r.period >= ${fromPeriod} AND r.period < ${beforePeriod}
+        AND (${employeeId ?? null}::uuid IS NULL OR i."employeeId" = ${employeeId ?? null}::uuid)
       GROUP BY i."employeeId"`;
     return new Map(rows.map(row => [row.employeeId, { months: row.months, total: toCents(row.total) }]));
   }
@@ -337,7 +356,7 @@ export class BrPayrollService {
     const [compensations, profiles, variable, firstItems] = await Promise.all([
       this.prisma.employeeCompensation.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids }, effectiveFrom: { lte: dateOnly(end) } }, orderBy: { effectiveFrom: 'desc' } }),
       this.prisma.employeePayrollProfile.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids } } }),
-      this.variablePay(actor.tenantId, year, run.period),
+      this.variablePay(actor.tenantId, `${year}-01`, run.period),
       firstRun ? this.prisma.payrollRunItem.findMany({ where: { tenantId: actor.tenantId, runId: firstRun.id }, select: { employeeId: true, gross: true } }) : Promise.resolve([]),
     ]);
     const salaryBy = new Map<string, (typeof compensations)[number]>();
@@ -433,6 +452,161 @@ export class BrPayrollService {
       await this.audit(tx, actor, 'payroll.run.approve', 'payroll_run', id, { period: run.period, kind: run.kind, payslips: items.length, batchId: batch.id });
       return this.publicRun(await tx.payrollRun.findUniqueOrThrow({ where: { id } }));
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 300_000 });
+  }
+
+  // ---------- vacation (férias) ----------
+  private publicVacation(row: { id: string; employeeId: string; acquisitionStart: Date; acquisitionEnd: Date; startDate: Date; endDate: Date; days: number; abonoDays: number; unjustifiedAbsences: number; double: boolean; paymentDate: Date; status: string; version: number; gross: Prisma.Decimal; deductions: Prisma.Decimal; net: Prisma.Decimal; inss: Prisma.Decimal; irrf: Prisma.Decimal; fgts: Prisma.Decimal; lines: Prisma.JsonValue; inputs: Prisma.JsonValue; competences: Prisma.JsonValue; warnings: string[]; batchId: string | null; approvedAt: Date | null; createdAt: Date; employee?: { employeeNo: string; fullName: string } }) {
+    return {
+      id: row.id, employeeId: row.employeeId, employeeNo: row.employee?.employeeNo ?? null, fullName: row.employee?.fullName ?? null,
+      acquisitionStart: dayOf(row.acquisitionStart), acquisitionEnd: dayOf(row.acquisitionEnd), startDate: dayOf(row.startDate), endDate: dayOf(row.endDate), returnDate: plusDays(dayOf(row.endDate), 1),
+      days: row.days, abonoDays: row.abonoDays, unjustifiedAbsences: row.unjustifiedAbsences, double: row.double, paymentDate: dayOf(row.paymentDate), status: row.status, version: row.version,
+      gross: row.gross.toFixed(2), deductions: row.deductions.toFixed(2), net: row.net.toFixed(2), inss: row.inss.toFixed(2), irrf: row.irrf.toFixed(2), fgts: row.fgts.toFixed(2),
+      lines: row.lines, inputs: row.inputs, competences: (row.competences as unknown as { period: string; days: number; remuneration: number; inss: number }[]).map(c => ({ period: c.period, days: c.days, remuneration: money(c.remuneration), inss: money(c.inss) })),
+      warnings: row.warnings, batchId: row.batchId, approvedAt: row.approvedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  /** Acquisition periods with entitlement, days used (enjoyed plus sold) and concession deadline, from the admission date. */
+  private vacationBalance(hireDate: string, asOf: string, grants: { acquisitionStart: Date; days: number; abonoDays: number; unjustifiedAbsences: number }[]) {
+    return acquisitionPeriods(hireDate, asOf).map(period => {
+      const own = grants.filter(grant => dayOf(grant.acquisitionStart) === period.start);
+      const entitled = vacationEntitlement(own[0]?.unjustifiedAbsences ?? 0);
+      const used = own.reduce((sum, grant) => sum + grant.days + grant.abonoDays, 0);
+      return { ...period, entitled, used, balance: Math.max(0, entitled - used), abonoUsed: own.reduce((sum, grant) => sum + grant.abonoDays, 0), fractions: own.length, longestFraction: Math.max(0, ...own.map(grant => grant.days)), absences: own[0]?.unjustifiedAbsences ?? null, overdue: period.complete && entitled - used > 0 && period.concessionEnd < asOf };
+    });
+  }
+
+  /** One employee's acquisition periods and vacation receipts. */
+  async employeeVacations(actor: ActorContext, employeeId: string) {
+    this.tenantWide(actor, 'payroll.import');
+    const employee = await this.employee(this.prisma, actor.tenantId, employeeId);
+    const grants = await this.prisma.vacationGrant.findMany({ where: { tenantId: actor.tenantId, employeeId }, orderBy: { startDate: 'desc' } });
+    const live = grants.filter(grant => grant.status !== 'CANCELLED');
+    return {
+      employee: { id: employee.id, employeeNo: employee.employeeNo, fullName: employee.fullName, hireDate: employee.hireDate ? dayOf(employee.hireDate) : null },
+      periods: employee.hireDate ? this.vacationBalance(dayOf(employee.hireDate), dayOf(new Date()), live).reverse() : [],
+      grants: grants.map(grant => this.publicVacation(grant)),
+    };
+  }
+
+  /** Vacations of the tenant from a date on (default: today), soonest first. */
+  async vacations(actor: ActorContext, query: VacationListQuery) {
+    this.tenantWide(actor, 'payroll.import');
+    const { page, pageSize, skip } = pagination(query);
+    const where: Prisma.VacationGrantWhereInput = { tenantId: actor.tenantId, endDate: { gte: dateOnly(query.from ?? dayOf(new Date())) }, ...(query.status ? { status: query.status } : { status: { not: 'CANCELLED' } }) };
+    const [rows, total] = await Promise.all([
+      this.prisma.vacationGrant.findMany({ where, include: { employee: { select: { employeeNo: true, fullName: true } } }, orderBy: [{ startDate: 'asc' }, { id: 'asc' }], skip, take: pageSize }),
+      this.prisma.vacationGrant.count({ where }),
+    ]);
+    return { items: rows.map(row => this.publicVacation(row)), page, pageSize, total };
+  }
+
+  /**
+   * Schedules a vacation for the oldest completed acquisition period with days left and calculates its receipt.
+   * CLT rules enforced: entitlement by absences (art. 130), up to three fractions with one of at least 14 days and none
+   * under 5 (art. 134 §1º), no start in the two days before a Sunday or national holiday (art. 134 §3º), abono of at
+   * most a third (art. 143), and double pay for days after the concession deadline (art. 137).
+   */
+  async createVacation(actor: ActorContext, input: VacationInput) {
+    this.tenantWide(actor, 'payroll.import');
+    validDay(input.startDate, 'startDate');
+    const abonoDays = input.abonoDays ?? 0;
+    const endDate = plusDays(input.startDate, input.days - 1);
+    return this.prisma.$transaction(async tx => {
+      const employee = await this.employee(tx, actor.tenantId, input.employeeId);
+      if (!(LIVE_STATUSES as readonly string[]).includes(employee.status)) throw new ConflictException('Vacation can only be scheduled for active employees');
+      if (!employee.hireDate) throw new ConflictException('The employee has no admission date');
+      const grants = await tx.vacationGrant.findMany({ where: { tenantId: actor.tenantId, employeeId: employee.id, status: { not: 'CANCELLED' } } });
+      if (grants.some(grant => dayOf(grant.startDate) <= endDate && dayOf(grant.endDate) >= input.startDate)) throw new ConflictException('The dates overlap another vacation of this employee');
+      const periods = this.vacationBalance(dayOf(employee.hireDate), input.startDate, grants);
+      const period = periods.find(row => row.complete && row.balance > 0);
+      if (!period) throw new ConflictException('No completed acquisition period with vacation days left before this date');
+      const absences = period.absences ?? input.unjustifiedAbsences ?? 0;
+      if (period.absences !== null && input.unjustifiedAbsences !== undefined && input.unjustifiedAbsences !== period.absences) throw new BadRequestException(`Absences for this acquisition period were already recorded as ${period.absences}`);
+      const entitled = vacationEntitlement(absences);
+      const balance = Math.max(0, entitled - period.used);
+      if (input.days + abonoDays > balance) throw new ConflictException(`Only ${balance} vacation day(s) left in the acquisition period ${period.start} to ${period.end}`);
+      if (period.abonoUsed + abonoDays > Math.floor(entitled / 3)) throw new BadRequestException(`At most ${Math.floor(entitled / 3)} day(s) can be sold (abono pecuniário)`);
+      if (period.fractions >= 3) throw new ConflictException('Vacation can be split into at most three periods');
+      if (input.days < 14 && period.longestFraction < 14 && balance - input.days - abonoDays < 14 && entitled >= 14) throw new BadRequestException('One of the vacation periods must have at least 14 days');
+      const holidays = new Set((await tx.publicHoliday.findMany({ where: { tenantId: actor.tenantId, optional: false, stateCode: '', cityCode: '', date: { gte: dateOnly(input.startDate), lte: dateOnly(plusDays(input.startDate, 2)) } }, select: { date: true } })).map(row => dayOf(row.date)));
+      if ([1, 2].some(offset => { const day = plusDays(input.startDate, offset); return weekday(day) === 0 || holidays.has(day); })) throw new BadRequestException('Vacation cannot start in the two days before a Sunday or holiday (CLT art. 134 §3º)');
+      const months = vacationMonths(input.startDate, input.days).map(row => row.period);
+      const closed = await tx.payrollRun.findFirst({ where: { tenantId: actor.tenantId, kind: 'MONTHLY', status: 'APPROVED', period: { in: months } }, select: { period: true } });
+      if (closed) throw new ConflictException(`Payroll ${closed.period} is already approved; it would no longer match this vacation`);
+
+      const salary = await tx.employeeCompensation.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id, effectiveFrom: { lte: dateOnly(input.startDate) } }, orderBy: { effectiveFrom: 'desc' } });
+      if (!salary) throw new ConflictException('The employee has no salary in force on the start date');
+      const profile = await tx.employeePayrollProfile.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id } });
+      const overrides = await tx.payrollTaxTable.findMany({ where: { tenantId: actor.tenantId, country: 'BR' } });
+      const table = tablesFor(input.startDate, overrides.map(row => ({ effectiveFrom: dayOf(row.effectiveFrom), tables: row.tables })));
+      if (!table) throw new ConflictException('No statutory tables cover the start date');
+      // Habitual variable pay: average of the approved payrolls of the twelve months before the vacation month.
+      const startMonth = input.startDate.slice(0, 7);
+      const from = dayOf(new Date(Date.UTC(Number(startMonth.slice(0, 4)), Number(startMonth.slice(5, 7)) - 13, 1))).slice(0, 7);
+      const pay = (await this.variablePay(actor.tenantId, from, startMonth, employee.id)).get(employee.id);
+      const variableAverage = pay && pay.months > 0 ? Math.round(pay.total / pay.months) : 0;
+      const doubleDays = endDate > period.concessionEnd ? Math.min(input.days, Math.round((dateOnly(endDate).getTime() - dateOnly(period.concessionEnd).getTime()) / 86_400_000)) : 0;
+      const result = calculateBrVacation({ startDate: input.startDate, days: input.days, abonoDays, doubleDays, salary: { type: salary.salaryType, amount: toCents(salary.amount), monthlyHours: salary.monthlyHours }, variableAverage, profile: { irrfDependents: profile?.irrfDependents ?? 0, alimonyPercent: profile ? Number(profile.alimonyPercent) : 0 }, tables: table.tables });
+      const warnings = [...result.warnings];
+      if (result.paymentDate < dayOf(new Date())) warnings.push('PAYMENT_DATE_PASSED');
+      if (doubleDays > 0) warnings.push('DOUBLE_PAY');
+      const leave = await tx.leaveRequest.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id, status: { in: ['PENDING', 'APPROVED'] }, startAt: { lt: dateOnly(plusDays(endDate, 2)) }, endAt: { gt: dateOnly(plusDays(input.startDate, -1)) } }, select: { id: true } });
+      if (leave) warnings.push('OVERLAPS_LEAVE');
+      const row = await tx.vacationGrant.create({
+        data: {
+          tenantId: actor.tenantId, employeeId: employee.id, acquisitionStart: dateOnly(period.start), acquisitionEnd: dateOnly(period.end), startDate: dateOnly(input.startDate), endDate: dateOnly(endDate),
+          days: input.days, abonoDays, unjustifiedAbsences: absences, double: doubleDays > 0, paymentDate: dateOnly(result.paymentDate), status: 'CALCULATED',
+          gross: money(result.gross), deductions: money(result.deductions), net: money(result.net), inss: money(result.inss), irrf: money(result.irrf), fgts: money(result.fgts),
+          lines: result.lines.map(line => ({ ...line, amount: money(line.amount) })) as unknown as Prisma.InputJsonValue,
+          inputs: { salary: { type: salary.salaryType, amount: salary.amount.toFixed(2), monthlyHours: salary.monthlyHours, effectiveFrom: dayOf(salary.effectiveFrom) }, variableAverage: money(variableAverage), monthsAveraged: pay?.months ?? 0, entitled, balanceBefore: balance, concessionEnd: period.concessionEnd, doubleDays, tables: table.effectiveFrom, irrfBase: money(result.irrfBase), fgtsBase: money(result.fgtsBase) } as unknown as Prisma.InputJsonValue,
+          competences: result.competences as unknown as Prisma.InputJsonValue,
+          warnings, createdByUserId: actor.userId,
+        },
+        include: { employee: { select: { employeeNo: true, fullName: true } } },
+      });
+      await this.audit(tx, actor, 'payroll.vacation.create', 'vacation_grant', row.id, { employeeId: employee.id, startDate: input.startDate, days: input.days, abonoDays });
+      return this.publicVacation(row);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  /** Approval issues the receipt as a payslip batch and records the days as approved leave, so attendance treats them as vacation. */
+  async approveVacation(actor: ActorContext, id: string, input: PayrollRunVersionInput) {
+    this.tenantWide(actor, 'payroll.publish');
+    return this.prisma.$transaction(async tx => {
+      const grant = await tx.vacationGrant.findFirst({ where: { tenantId: actor.tenantId, id }, include: { employee: { select: { employeeNo: true, fullName: true } } } });
+      if (!grant) throw new NotFoundException('Vacation not found');
+      if (grant.status !== 'CALCULATED' || grant.version !== input.expectedVersion) throw new ConflictException('Vacation status or version changed; refresh and retry');
+      const startDate = dayOf(grant.startDate), endDate = dayOf(grant.endDate);
+      const closed = await tx.payrollRun.findFirst({ where: { tenantId: actor.tenantId, kind: 'MONTHLY', status: 'APPROVED', period: { in: vacationMonths(startDate, grant.days).map(row => row.period) } }, select: { period: true } });
+      if (closed) throw new ConflictException(`Payroll ${closed.period} is already approved; cancel this vacation and schedule it again`);
+      const at = new Date();
+      const batch = await tx.payrollBatch.create({ data: { tenantId: actor.tenantId, period: `FERIAS ${startDate} ${grant.employee.employeeNo}`, currency: 'BRL', status: 'IMPORTED', uploadedByUserId: actor.userId, sourceFileKey: `vacation:${id}` }, select: { id: true } });
+      const lines = (grant.lines as unknown as (Omit<PayLine, 'amount'> & { amount: string })[]).map((line, sortOrder): Prisma.PayslipLineUncheckedCreateWithoutPayslipInput => ({
+        itemName: `${LINE_LABELS[line.code] ?? line.code}${line.reference ? ` (${line.reference})` : ''}${line.kind === 'INFO' ? ' — informativo' : ''}`,
+        amount: new Prisma.Decimal(line.kind === 'DEDUCTION' ? `-${line.amount}` : line.amount), sortOrder, createdAt: at,
+      }));
+      await tx.payslip.create({ data: { tenantId: actor.tenantId, batchId: batch.id, employeeId: grant.employeeId, netAmount: grant.net, currency: 'BRL', createdAt: at, snapshotTakenAt: at, employeeNoSnapshot: grant.employee.employeeNo, fullNameSnapshot: grant.employee.fullName, lines: { create: lines } } });
+      const type = await tx.leaveType.findFirst({ where: { tenantId: actor.tenantId, code: VACATION_LEAVE_CODE }, select: { id: true, name: true } })
+        ?? await tx.leaveType.create({ data: { tenantId: actor.tenantId, code: VACATION_LEAVE_CODE, name: 'Férias' }, select: { id: true, name: true } });
+      const zone = (await tx.tenant.findUniqueOrThrow({ where: { id: actor.tenantId }, select: { businessTimeZone: true } })).businessTimeZone;
+      const range = dateRange(startDate, endDate, zone);
+      const leave = await tx.leaveRequest.create({ data: { tenantId: actor.tenantId, employeeId: grant.employeeId, leaveTypeId: type.id, leaveTypeNameSnapshot: type.name, startAt: range.from, endAt: range.to, reason: `Férias ${dayOf(grant.acquisitionStart)} a ${dayOf(grant.acquisitionEnd)}`, status: 'APPROVED' }, select: { id: true } });
+      const claimed = await tx.vacationGrant.updateMany({ where: { id, version: input.expectedVersion, status: 'CALCULATED' }, data: { status: 'APPROVED', version: { increment: 1 }, batchId: batch.id, leaveRequestId: leave.id, approvedAt: at, approvedByUserId: actor.userId } });
+      if (!claimed.count) throw new ConflictException('Vacation changed concurrently; refresh and retry');
+      await this.audit(tx, actor, 'payroll.vacation.approve', 'vacation_grant', id, { employeeId: grant.employeeId, startDate, days: grant.days, batchId: batch.id, leaveRequestId: leave.id });
+      return this.publicVacation(await tx.vacationGrant.findUniqueOrThrow({ where: { id }, include: { employee: { select: { employeeNo: true, fullName: true } } } }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async cancelVacation(actor: ActorContext, id: string, input: PayrollRunVersionInput) {
+    this.tenantWide(actor, 'payroll.import');
+    return this.prisma.$transaction(async tx => {
+      const claimed = await tx.vacationGrant.updateMany({ where: { tenantId: actor.tenantId, id, version: input.expectedVersion, status: 'CALCULATED' }, data: { status: 'CANCELLED', version: { increment: 1 } } });
+      if (!claimed.count) throw new ConflictException('Only a calculated vacation at the expected version can be cancelled');
+      await this.audit(tx, actor, 'payroll.vacation.cancel', 'vacation_grant', id, {});
+      return this.publicVacation(await tx.vacationGrant.findUniqueOrThrow({ where: { id }, include: { employee: { select: { employeeNo: true, fullName: true } } } }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async cancel(actor: ActorContext, id: string, input: PayrollRunVersionInput) {

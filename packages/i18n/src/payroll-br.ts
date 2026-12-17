@@ -26,6 +26,12 @@ const labels: Record<UiLocale, Record<string, string>> = {
     w_HOURLY_13TH_BASE: 'horista: base = valor hora × horas/mês', w_NO_FIRST_INSTALLMENT: 'sem 1ª parcela', w_NO_APPROVED_PAYROLL_FOR_AVERAGE: 'sem folhas aprovadas para média',
     l_DECIMO_TERCEIRO: '13º salário', l_DECIMO_TERCEIRO_MEDIAS: '13º — médias de variáveis', l_DECIMO_TERCEIRO_ADIANTAMENTO: '13º — 1ª parcela', l_DECIMO_TERCEIRO_MEDIAS_ADIANTAMENTO: '13º — médias (1ª parcela)',
     l_DECIMO_TERCEIRO_ADIANTAMENTO_DESCONTO: 'Desconto da 1ª parcela', l_INSS_13: 'INSS sobre o 13º', l_IRRF_13: 'IRRF sobre o 13º',
+    tab_vacations: 'Férias', vacations: 'Férias', schedule_vacation: 'Programar férias', start_date: 'Início', days: 'Dias de gozo', abono_days: 'Dias vendidos (abono)', absences: 'Faltas injustificadas no período aquisitivo',
+    acquisition: 'Período aquisitivo', concession_end: 'Conceder até', entitled: 'Direito', used: 'Usados', balance: 'Saldo', overdue: 'Vencidas', incomplete: 'Em aquisição', payment_date: 'Pagamento até', return_date: 'Retorno',
+    vacation_status_CALCULATED: 'Calculada', vacation_status_APPROVED: 'Aprovada', vacation_status_CANCELLED: 'Cancelada', approve_vacation: 'Aprovar e gerar recibo', cancel_vacation: 'Cancelar',
+    confirm_vacation: 'Aprovar as férias de {name} ({start} a {end})? O recibo será gerado e os dias entram no ponto como férias.', vacation_created: 'Férias calculadas: líquido {net}', no_hire_date: 'Sem data de admissão: não é possível calcular férias.', upcoming: 'Próximas férias', competences: 'INSS por competência',
+    w_ON_VACATION: 'férias no mês', w_HOURLY_VACATION_BASE: 'horista: base = valor hora × horas/mês', w_VACATION_SPANS_MONTHS: 'férias em dois meses', w_PAYMENT_DATE_PASSED: 'prazo de pagamento vencido', w_DOUBLE_PAY: 'em dobro (fora do prazo)', w_OVERLAPS_LEAVE: 'sobrepõe licença',
+    l_FERIAS: 'Férias', l_FERIAS_MEDIAS: 'Férias — médias', l_FERIAS_TERCO: '1/3 de férias', l_FERIAS_DOBRO: 'Dobra de férias', l_ABONO_PECUNIARIO: 'Abono pecuniário', l_ABONO_PECUNIARIO_TERCO: '1/3 do abono', l_INSS_FERIAS: 'INSS sobre férias', l_IRRF_FERIAS: 'IRRF sobre férias', l_FERIAS_NO_MES: 'Férias no mês (base INSS)',
   },
   'zh-CN': {
     title: '巴西 CLT 薪酬', legal_note: '按现行 INSS/IRRF/FGTS 税表和工会协议（CCT）规则计算；首次发薪前请会计复核。',
@@ -52,6 +58,12 @@ const labels: Record<UiLocale, Record<string, string>> = {
     w_HOURLY_13TH_BASE: '时薪工：按时薪×月工时估算', w_NO_FIRST_INSTALLMENT: '未发第一期', w_NO_APPROVED_PAYROLL_FOR_AVERAGE: '无已审批月薪可算平均',
     l_DECIMO_TERCEIRO: '13 薪', l_DECIMO_TERCEIRO_MEDIAS: '13 薪（加班夜班平均）', l_DECIMO_TERCEIRO_ADIANTAMENTO: '13 薪第一期', l_DECIMO_TERCEIRO_MEDIAS_ADIANTAMENTO: '13 薪第一期（加班夜班平均）',
     l_DECIMO_TERCEIRO_ADIANTAMENTO_DESCONTO: '扣回第一期', l_INSS_13: '13 薪 INSS', l_IRRF_13: '13 薪 IRRF（单独计税）',
+    tab_vacations: '休假', vacations: '休假', schedule_vacation: '安排休假', start_date: '开始日期', days: '休假天数', abono_days: '折现天数（卖假）', absences: '累积期内无故缺勤天数',
+    acquisition: '累积期', concession_end: '最晚休假日', entitled: '应得', used: '已用', balance: '剩余', overdue: '已逾期', incomplete: '累积中', payment_date: '最晚付款日', return_date: '返岗日',
+    vacation_status_CALCULATED: '已计算', vacation_status_APPROVED: '已审批', vacation_status_CANCELLED: '已作废', approve_vacation: '审批并生成休假工资单', cancel_vacation: '作废',
+    confirm_vacation: '确认审批 {name} 的休假（{start} 至 {end}）？将生成休假工资单，考勤中这些天记为休假。', vacation_created: '休假工资已计算：实发 {net}', no_hire_date: '没有入职日期，无法计算休假。', upcoming: '即将休假', competences: 'INSS 按月份分摊',
+    w_ON_VACATION: '当月有休假', w_HOURLY_VACATION_BASE: '时薪工：按时薪×月工时估算', w_VACATION_SPANS_MONTHS: '休假跨月', w_PAYMENT_DATE_PASSED: '已过最晚付款日', w_DOUBLE_PAY: '逾期双倍支付', w_OVERLAPS_LEAVE: '与请假重叠',
+    l_FERIAS: '休假工资', l_FERIAS_MEDIAS: '休假工资（加班夜班平均）', l_FERIAS_TERCO: '休假 1/3 补贴', l_FERIAS_DOBRO: '逾期休假双倍', l_ABONO_PECUNIARIO: '卖假折现', l_ABONO_PECUNIARIO_TERCO: '卖假 1/3 补贴', l_INSS_FERIAS: '休假 INSS', l_IRRF_FERIAS: '休假 IRRF', l_FERIAS_NO_MES: '当月休假工资（INSS 基数）',
   },
 };
 

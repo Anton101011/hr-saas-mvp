@@ -109,6 +109,8 @@ export type BrPayInput = {
     unpaidShortfallMinutes: number; dsrLossWeeks: number;
   } | null;
   premiums: { overtime: number; overtimeTier2: number; restDay: number; night: number };
+  /** Approved vacation days in this month (paid on the vacation receipt) and their INSS competence share. */
+  vacation?: { days: number; coversMonth: boolean; remuneration: number; inss: number } | null;
   profile: { irrfDependents: number; salarioFamiliaChildren: number; transportVoucher: boolean; transportVoucherCost: number | null; alimonyPercent: number };
   tables: BrPayrollTables;
 };
@@ -147,7 +149,10 @@ export function calculateBrPayslip(input: BrPayInput): BrPayResult {
   if (salary.type === 'MONTHLY') {
     const hiredInside = input.hireDate !== null && input.hireDate > input.period.start && input.hireDate <= input.period.end;
     // Commercial month (30 days): an admission on day D pays 30 - (D - 1) days, at least one.
-    const paidDays = hiredInside ? Math.max(1, Math.min(30, 30 - (days(input.period.start, input.hireDate!) - 1))) : 30;
+    let paidDays = hiredInside ? Math.max(1, Math.min(30, 30 - (days(input.period.start, input.hireDate!) - 1))) : 30;
+    // Days on vacation were paid on the vacation receipt; a month spent entirely on vacation pays no salary.
+    const vacation = input.vacation;
+    if (vacation && vacation.days > 0) { paidDays = vacation.coversMonth ? 0 : Math.max(0, paidDays - vacation.days); warnings.push('ON_VACATION'); }
     basePay = paidDays === 30 ? salary.amount : cents(salary.amount * paidDays / 30);
     baseReference = `${paidDays}d`;
     if (hiredInside) warnings.push('PRORATED_ADMISSION');
@@ -194,9 +199,13 @@ export function calculateBrPayslip(input: BrPayInput): BrPayResult {
   // Salário-família is paid by the employer and offset against INSS; it is not remuneration.
   if (profile.salarioFamiliaChildren > 0 && remuneration <= tables.salarioFamilia.incomeLimit) add('SALARIO_FAMILIA', 'EARNING', `${profile.salarioFamiliaChildren}`, tables.salarioFamilia.quota * profile.salarioFamiliaChildren);
 
-  const inssBase = Math.min(remuneration, tables.inss[tables.inss.length - 1].upTo);
-  const inss = inssContribution(remuneration, tables.inss);
-  add('INSS', 'DEDUCTION', inssBase > 0 ? `${(inss / inssBase * 100).toFixed(2)}%` : null, inss);
+  // INSS of the competence covers salary and the vacation share together; what the receipt already withheld is credited.
+  const vac = input.vacation && input.vacation.days > 0 ? input.vacation : null;
+  const ceiling = tables.inss[tables.inss.length - 1].upTo;
+  const inssBase = Math.min(remuneration, ceiling);
+  const inss = vac ? Math.max(0, inssContribution(remuneration + vac.remuneration, tables.inss) - vac.inss) : inssContribution(remuneration, tables.inss);
+  add('INSS', 'DEDUCTION', vac ? `férias ${vac.days}d` : inssBase > 0 ? `${(inss / inssBase * 100).toFixed(2)}%` : null, inss);
+  if (vac) lines.push({ code: 'FERIAS_NO_MES', kind: 'INFO', reference: `${vac.days}d`, amount: vac.remuneration });
 
   const alimony = profile.alimonyPercent > 0 ? cents((remuneration - inss) * profile.alimonyPercent / 100) : 0;
   const ir = irrfTax({ grossTaxable: remuneration, inss, dependents: profile.irrfDependents, alimony }, tables);
@@ -304,6 +313,118 @@ export function calculateBrThirteenth(input: BrThirteenthInput): BrPayResult & {
   const net = gross - deductions;
   if (net < 0) warnings.push('NEGATIVE_NET');
   return { lines, gross, deductions, net, inssBase, inss, irrfBase: ir.base, irrf: ir.tax, fgtsBase, fgts, hourlyRate, warnings, avos, full };
+}
+
+const addDays = (day: string, count: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + count * 86_400_000).toISOString().slice(0, 10);
+const monthEnd = (day: string): string => new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).toISOString().slice(0, 10);
+
+/** Vacation days earned in an acquisition period after unjustified absences (CLT art. 130). */
+export function vacationEntitlement(unjustifiedAbsences: number): number {
+  if (unjustifiedAbsences <= 5) return 30;
+  if (unjustifiedAbsences <= 14) return 24;
+  if (unjustifiedAbsences <= 23) return 18;
+  if (unjustifiedAbsences <= 32) return 12;
+  return 0;
+}
+
+/** Acquisition periods (12 months from admission, CLT art. 130) up to a date, each with its concession deadline (art. 134). */
+export function acquisitionPeriods(hireDate: string, asOf: string): { start: string; end: string; concessionEnd: string; complete: boolean }[] {
+  const periods: { start: string; end: string; concessionEnd: string; complete: boolean }[] = [];
+  const shift = (day: string, years: number): string => {
+    const [y, m, d] = day.split('-').map(Number);
+    const at = new Date(Date.UTC(y + years, m - 1, d));
+    // 29 February rolls back to 28 February in non-leap years.
+    return at.getUTCMonth() !== m - 1 ? new Date(Date.UTC(y + years, m, 0)).toISOString().slice(0, 10) : at.toISOString().slice(0, 10);
+  };
+  for (let n = 0; n < 60; n++) {
+    const start = shift(hireDate, n);
+    if (start > asOf) break;
+    const end = addDays(shift(hireDate, n + 1), -1);
+    periods.push({ start, end, concessionEnd: addDays(shift(hireDate, n + 2), -1), complete: end < asOf });
+  }
+  return periods;
+}
+
+/** Vacation days falling in each calendar month of [start, start + days - 1]. */
+export function vacationMonths(start: string, days: number): { period: string; days: number; coversMonth: boolean }[] {
+  const end = addDays(start, days - 1), result: { period: string; days: number; coversMonth: boolean }[] = [];
+  for (let from = start; from <= end; from = addDays(monthEnd(from), 1)) {
+    const to = monthEnd(from) < end ? monthEnd(from) : end;
+    result.push({ period: from.slice(0, 7), days: Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1, coversMonth: from.endsWith('-01') && to === monthEnd(from) });
+  }
+  return result;
+}
+
+export type BrVacationInput = {
+  startDate: string;
+  days: number;
+  /** Days sold back to the employer (abono pecuniário, art. 143): at most a third of the entitlement. */
+  abonoDays: number;
+  /** Days enjoyed after the concession period ends: those are paid in double (art. 137). */
+  doubleDays: number;
+  salary: { type: 'MONTHLY' | 'HOURLY'; amount: number; monthlyHours: number };
+  variableAverage: number;
+  profile: { irrfDependents: number; alimonyPercent: number };
+  tables: BrPayrollTables;
+};
+export type BrVacationResult = BrPayResult & { endDate: string; paymentDate: string; returnDate: string; competences: { period: string; days: number; remuneration: number; inss: number }[] };
+
+/**
+ * Vacation receipt (recibo de férias): pay for the enjoyed days plus the constitutional third, paid two days before the
+ * start (art. 145). INSS is due by the month each day falls in, so it is split by competence and later combined with
+ * that month's payroll. IRRF is withheld separately at payment. The abono pecuniário and its third carry no INSS, IRRF
+ * or FGTS; the double for late concession carries no INSS (Lei 8.212, art. 28, §9º).
+ */
+export function calculateBrVacation(input: BrVacationInput): BrVacationResult {
+  const { salary, tables, profile } = input;
+  const warnings: string[] = [];
+  const lines: PayLine[] = [];
+  const add = (code: string, kind: PayLineKind, reference: string | null, amount: number): void => { if (amount > 0) lines.push({ code, kind, reference, amount }); };
+  const hourlyRate = salary.type === 'MONTHLY' ? salary.amount / salary.monthlyHours : salary.amount;
+  const monthlyBase = salary.type === 'MONTHLY' ? salary.amount : cents(salary.amount * salary.monthlyHours);
+  if (salary.type === 'HOURLY') warnings.push('HOURLY_VACATION_BASE');
+
+  const pay = cents(monthlyBase * input.days / 30), averages = cents(input.variableAverage * input.days / 30);
+  const third = cents((pay + averages) / 3);
+  add('FERIAS', 'EARNING', `${input.days}d`, pay);
+  add('FERIAS_MEDIAS', 'EARNING', `${input.days}d`, averages);
+  add('FERIAS_TERCO', 'EARNING', '1/3', third);
+  const remuneration = pay + averages + third;
+  const double = input.doubleDays > 0 ? cents(remuneration * Math.min(input.doubleDays, input.days) / input.days) : 0;
+  add('FERIAS_DOBRO', 'EARNING', `${Math.min(input.doubleDays, input.days)}d art. 137`, double);
+  const abono = cents((monthlyBase + input.variableAverage) * input.abonoDays / 30), abonoThird = cents(abono / 3);
+  add('ABONO_PECUNIARIO', 'EARNING', `${input.abonoDays}d`, abono);
+  add('ABONO_PECUNIARIO_TERCO', 'EARNING', '1/3', abonoThird);
+
+  // INSS by competence: each month's share of the vacation remuneration, the last month taking the rounding remainder.
+  const months = vacationMonths(input.startDate, input.days);
+  let allotted = 0;
+  const competences = months.map((month, index) => {
+    const share = index === months.length - 1 ? remuneration - allotted : cents(remuneration * month.days / input.days);
+    allotted += share;
+    return { period: month.period, days: month.days, remuneration: share, inss: inssContribution(share, tables.inss) };
+  });
+  const inss = competences.reduce((sum, row) => sum + row.inss, 0);
+  if (months.length > 1) warnings.push('VACATION_SPANS_MONTHS');
+  add('INSS_FERIAS', 'DEDUCTION', competences.map(row => row.period).join('+'), inss);
+
+  const grossTaxable = remuneration + double;
+  const alimony = profile.alimonyPercent > 0 ? cents((grossTaxable - inss) * profile.alimonyPercent / 100) : 0;
+  const ir = irrfTax({ grossTaxable, inss, dependents: profile.irrfDependents, alimony }, tables);
+  add('IRRF_FERIAS', 'DEDUCTION', ir.deduction === 'SIMPLIFIED' ? 'simplificado' : `${profile.irrfDependents} dep.`, ir.tax);
+  if (ir.reduction > 0) lines.push({ code: 'IRRF_REDUCAO_LEI_15270', kind: 'INFO', reference: null, amount: ir.reduction });
+  add('PENSAO_ALIMENTICIA', 'DEDUCTION', `${profile.alimonyPercent}%`, alimony);
+  const fgtsBase = remuneration + double;
+  const fgts = cents(fgtsBase * tables.fgtsPercent / 100);
+  add('FGTS', 'INFO', `${tables.fgtsPercent}%`, fgts);
+
+  const gross = lines.filter(line => line.kind === 'EARNING').reduce((sum, line) => sum + line.amount, 0);
+  const deductions = lines.filter(line => line.kind === 'DEDUCTION').reduce((sum, line) => sum + line.amount, 0);
+  const endDate = addDays(input.startDate, input.days - 1);
+  return {
+    lines, gross, deductions, net: gross - deductions, inssBase: Math.min(remuneration, tables.inss[tables.inss.length - 1].upTo), inss, irrfBase: ir.base, irrf: ir.tax, fgtsBase, fgts, hourlyRate, warnings,
+    endDate, returnDate: addDays(endDate, 1), paymentDate: addDays(input.startDate, -2), competences,
+  };
 }
 
 /** Business days and paid rest days (Sundays plus listed holidays falling on other days) in a date range. */
