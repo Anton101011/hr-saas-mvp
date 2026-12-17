@@ -117,6 +117,11 @@ export type BrPayInput = {
   premiums: { overtime: number; overtimeTier2: number; restDay: number; night: number };
   /** Approved vacation days in this month (paid on the vacation receipt) and their INSS competence share. */
   vacation?: { days: number; coversMonth: boolean; remuneration: number; inss: number } | null;
+  /**
+   * Monthly salaries in force during the month, oldest first, each from its effective date (the first from the month
+   * start or earlier). Given when the salary changed inside the month: each part is paid for its commercial days.
+   */
+  salarySegments?: { from: string; amount: number }[] | null;
   profile: { irrfDependents: number; salarioFamiliaChildren: number; transportVoucher: boolean; transportVoucherCost: number | null; alimonyPercent: number };
   tables: BrPayrollTables;
 };
@@ -159,8 +164,24 @@ export function calculateBrPayslip(input: BrPayInput): BrPayResult {
     // Days on vacation were paid on the vacation receipt; a month spent entirely on vacation pays no salary.
     const vacation = input.vacation;
     if (vacation && vacation.days > 0) { paidDays = vacation.coversMonth ? 0 : Math.max(0, paidDays - vacation.days); warnings.push('ON_VACATION'); }
-    basePay = paidDays === 30 ? salary.amount : cents(salary.amount * paidDays / 30);
-    baseReference = `${paidDays}d`;
+    const segments = input.salarySegments && input.salarySegments.length > 1 ? input.salarySegments : null;
+    if (segments) {
+      // Each salary pays its own commercial days; the last part runs to day 30 whatever the month's length.
+      const firstDay = hiredInside ? Number(input.hireDate!.slice(8)) : 1;
+      const parts = segments.map((segment, index) => {
+        const from = Math.max(firstDay, segment.from < input.period.start ? 1 : Number(segment.from.slice(8)));
+        const to = index === segments.length - 1 ? 30 : Math.min(30, Number(segments[index + 1].from.slice(8)) - 1);
+        return { amount: segment.amount, days: Math.max(0, to - from + 1) };
+      });
+      const workedDays = parts.reduce((sum, part) => sum + part.days, 0);
+      const raw = parts.reduce((sum, part) => sum + cents(part.amount * part.days / 30), 0);
+      basePay = workedDays === 0 ? 0 : paidDays === workedDays ? raw : cents(raw * paidDays / workedDays);
+      baseReference = parts.filter(part => part.days > 0).map(part => `${part.days}d`).join(' + ') + (paidDays !== workedDays ? ` → ${paidDays}d` : '');
+      warnings.push('SALARY_SPLIT_IN_MONTH');
+    } else {
+      basePay = paidDays === 30 ? salary.amount : cents(salary.amount * paidDays / 30);
+      baseReference = `${paidDays}d`;
+    }
     if (hiredInside) warnings.push('PRORATED_ADMISSION');
   } else {
     const ordinary = a ? Math.max(0, a.workedMinutes - a.overtimeMinutes - a.restDayWorkMinutes) : 0;
