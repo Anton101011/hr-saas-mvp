@@ -16,10 +16,9 @@ const i18n = load('../../../packages/i18n/src/time.ts');
 const L = key => i18n.timeLabel('zh-CN', key);
 const day = { workDate: '2026-12-14', dayType: 'WORK', shiftId: 's', status: 'IRREGULAR', scheduledMinutes: 480, workedMinutes: 487, breakMinutes: 60, nightMinutes: 0, nightReducedMinutes: 0, lateMinutes: 0, earlyLeaveMinutes: 0, overtimeMinutes: 7, absenceMinutes: 0, restDayWorkMinutes: 0, interjornadaDeficitMinutes: 0, suppressedBreakMinutes: 0, markCount: 4, firstMarkAt: '2026-12-14T11:00:00Z', lastMarkAt: '2026-12-14T20:07:00Z', violations: [{ code: 'INTERJORNADA', minutes: 180 }], locked: false, computedAt: '2026-12-15T00:00:00Z', employee: { id: 'e', employeeNo: 'E1', fullName: '本人' } };
 
-const overtimeRows = [
-  { employee: { id: 'a', employeeNo: 'E1', fullName: 'Ana' }, workDate: '2026-12-14', dayType: 'WORK', status: 'IRREGULAR', overtimeMinutes: 90, restDayWorkMinutes: 0, workedMinutes: 570, locked: false, excessOvertime: false, timeBankMode: 'INDIVIDUAL_6M', defaultTreatment: 'BANK', decision: null },
-  { employee: { id: 'b', employeeNo: 'E2', fullName: 'Bruno' }, workDate: '2026-12-14', dayType: 'WORK', status: 'IRREGULAR', overtimeMinutes: 150, restDayWorkMinutes: 0, workedMinutes: 630, locked: false, excessOvertime: true, timeBankMode: 'NONE', defaultTreatment: 'PAY', decision: null },
-  { employee: { id: 'c', employeeNo: 'E3', fullName: 'Caio' }, workDate: '2026-11-30', dayType: 'WORK', status: 'NORMAL', overtimeMinutes: 30, restDayWorkMinutes: 0, workedMinutes: 510, locked: true, excessOvertime: false, timeBankMode: 'NONE', defaultTreatment: 'PAY', decision: { treatment: 'PAY', authorized: true, note: null, decidedAt: '2026-12-01T00:00:00Z', version: 1 } },
+const clocks = [
+  { id: 'd1', code: 'HUB-01', name: 'Hub Guarulhos', kind: 'REP_C', serialNumber: '00004003650005678', employerDocument: '11222333000181', employerName: 'ACME', inpiRegistration: null, timeZone: 'America/Sao_Paulo', lastNsr: 120, lastSeenAt: '2026-12-18T10:00:00Z', active: true, version: 1, hasPushToken: false, unmatchedMarks: 3 },
+  { id: 'p1', code: 'MAIN', name: 'REP-P', kind: 'REP_P', serialNumber: null, employerDocument: '11222333000181', employerName: 'ACME', inpiRegistration: 'BR512026000123', timeZone: 'America/Sao_Paulo', lastNsr: 42, lastSeenAt: null, active: true, version: 1, hasPushToken: false, unmatchedMarks: 0 },
 ];
 const rulesList = {
   defaults: { overtimePremiumPercent: 50, overtimeTier2AfterMinutes: 0, overtimeTier2PremiumPercent: 100, restDayPremiumPercent: 100, nightPremiumPercent: 20 },
@@ -36,14 +35,13 @@ function setup({ permissions, tenantManage = false, employeeId = 'e', computePag
     if (url.startsWith('/time/me/profile')) return { data: { linked: true, timeZone: 'America/Sao_Paulo', profile: { defaultShift: { code: 'C', name: 'Comercial', startTime: '08:00', endTime: '17:00', breakMinutes: 60 } }, sites: [] }, error: '', loading: false };
     if (url.startsWith('/time/me/days')) return { data: { linked: true, items: [day], summary: { workedMinutes: 487, overtimeMinutes: 7, nightMinutes: 0, nightReducedMinutes: 0, restDayWorkMinutes: 0, absenceMinutes: 0, lateMinutes: 0, earlyLeaveMinutes: 0, interjornadaDeficitMinutes: 0, suppressedBreakMinutes: 0, absentDays: 0, missingMarkDays: 0, dsrLossWeeks: 0 } }, error: '', loading: false };
     if (url.startsWith('/time/me/bank')) return { data: myBank, error: '', loading: false };
-    if (url.startsWith('/time/me/kiosk-pin')) return { data: { linked: true, pinSet: false, lockedUntil: null }, error: '', loading: false };
-    if (url.startsWith('/time/profiles')) return { data: { items: [{ employee: { id: 'p1', employeeNo: 'E9', fullName: 'Paula' }, profile: { version: 1, siteId: null, defaultShiftId: null, timeClockId: null, workPattern: '6x1', geofenceMode: 'WARN', fieldWork: false, allowOffline: true, motorcycleCourier: false, documentNumber: null, hasDocument: false, hasKioskPin: true, timeBankMode: 'NONE', timeBankAgreementRef: null, ruleSetCode: 'BR-CLT' } }], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
-    if (url.startsWith('/time/overtime')) return { data: { items: overtimeRows, page: 1, pageSize: 100, total: overtimeRows.length, truncated: false }, error: '', loading: false };
+    if (url.startsWith('/time/profiles')) return { data: { items: [{ employee: { id: 'p1', employeeNo: 'E9', fullName: 'Paula' }, profile: { version: 1, siteId: null, defaultShiftId: null, timeClockId: null, workPattern: '6x1', geofenceMode: 'WARN', fieldWork: false, allowOffline: true, motorcycleCourier: false, documentNumber: null, hasDocument: false, hasPis: false, pisNumber: null, timeBankMode: 'NONE', timeBankAgreementRef: null, ruleSetCode: 'BR-CLT' } }], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
+    if (url === '/time/clocks') return { data: clocks, error: '', loading: false };
     if (url.startsWith('/time/rules')) return { data: rulesList, error: '', loading: false };
     if (url.startsWith('/time/days')) return { data: { items: [day], page: 1, pageSize: 100, total: 1, statusCounts: { IRREGULAR: 1 } }, error: '', loading: false };
     return { data: [], error: '', loading: false };
   };
-  const api = async (...args) => { writes.push(args); if (args[0] === '/time/days/compute') return computePages.shift(); if (args[0] === '/time/clocks/import') return { dryRun: args[2].dryRun, valid: true, created: args[2].dryRun ? 0 : 2, updated: 0, assignedEmployees: args[2].dryRun ? 0 : 37, errors: [], rows: args[2].rows.map((row, i) => ({ row: i + 1, code: row.code, action: 'CREATE' })) }; if (args[0] === '/time/marks') return { id: 'm', nsr: 42, timeZone: 'America/Sao_Paulo', warnings: ['NO_LOCATION'], receipt: { nsr: 42, employeeName: '本人', employeeDocument: '***.456.789-**', localTime: '15/12/2026 08:00', hash: 'abc', employerName: 'ACME', employerDocument: '00000000000191' } }; return {}; };
+  const api = async (...args) => { writes.push(args); if (args[0] === '/time/days/compute') return computePages.shift(); if (args[0] === '/time/clocks/import') return { dryRun: args[2].dryRun, valid: true, created: args[2].dryRun ? 0 : 2, updated: 0, assignedEmployees: args[2].dryRun ? 0 : 37, errors: [], rows: args[2].rows.map((row, i) => ({ row: i + 1, code: row.code, action: 'CREATE' })) }; if (args[0] === '/time/clocks/d1/push-token') return { clockCode: 'HUB-01', token: 'tok_once_only' }; if (args[0] === '/time/devices/afd') return { clockCode: 'HUB-01', format: '671', records: 3, marks: 3, inserted: 2, duplicates: 1, conflicts: [], unmatchedDocuments: 1, rejected: [], warnings: [{ code: 'NSR_GAP', from: 121, to: 124 }], recomputedDays: 2 }; if (args[0] === '/time/marks') return { id: 'm', nsr: 42, timeZone: 'America/Sao_Paulo', warnings: ['NO_LOCATION'], receipt: { nsr: 42, employeeName: '本人', employeeDocument: '***.456.789-**', localTime: '15/12/2026 08:00', hash: 'abc', employerName: 'ACME', employerDocument: '00000000000191' } }; return {}; };
   const Component = load('../components/TimeClock.tsx', { react: hooks, '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: (_api, url) => data(url), formData: event => event.values } }).TimeClock;
   return { reads, writes, states, render() { index = 0; refIndex = 0; return Component({ api, file: async () => new Blob(['x']), permissionCodes: permissions, employeeId, tenantManage }); } };
 }
@@ -87,22 +85,6 @@ test('employees with a time bank see their balance and what expires soon', () =>
   assert.equal(text(none.render()).includes(L('my_bank')), false, 'no bank card without an agreement');
 });
 
-test('overtime: bulk decisions use each row default, bank needs an agreement, closed days are read-only', async () => {
-  const f = setup({ permissions: ['attendance.approve_overtime'] });
-  assert.deepEqual(tabs(f.render()), [L('tab_overtime')]);
-  assert.ok(text(f.render()).includes(L('overtime_note')), 'explains that worked overtime is always due');
-  // Each traversal below starts from a fresh render: the hook mock assigns state slots in call order.
-  const boxes = nodes(f.render()).filter(n => n.type === 'input' && n.props.type === 'checkbox');
-  assert.equal(boxes.find(n => n.props['aria-label'] === 'E3 2026-11-30').props.disabled, true, 'locked day cannot be selected');
-  boxes.find(n => n.props['aria-label'] === L('select_all')).props.onChange({ target: { checked: true } });
-  const toolbar = nodes(f.render()).filter(n => n.type === 'button');
-  assert.equal(toolbar.find(n => text(n) === L('treat_BANK')).props.disabled, true, 'cannot bank overtime of someone without an agreement');
-  toolbar.find(n => text(n) === `${L('apply_selected')}: ${L('default_treatment')}`).props.onClick();
-  await flush(); await flush();
-  const [, method, body] = f.writes.find(call => call[0] === '/time/overtime/decide');
-  assert.equal(method, 'POST');
-  assert.deepEqual(body.items.map(item => [item.employeeId, item.treatment, item.authorized]), [['a', 'BANK', true], ['b', 'PAY', true]]);
-});
 const openTab = (f, key) => { nodes(f.render()).find(n => n.props?.role === 'tab' && text(n) === L(`tab_${key}`)).props.onClick(); };
 
 test('CCT rules tab shows premiums, agreement term and flags expired or missing agreements', () => {
@@ -117,16 +99,17 @@ test('CCT rules tab shows premiums, agreement term and flags expired or missing 
 
 test('branch import parses pasted rows, validates first, then imports', async () => {
   const { parseClockRows } = load('../components/TimeClock.tsx', { '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: () => ({ data: null }), formData: () => ({}) } });
-  const rows = parseClockRows('código;nome;cnpj\nFIL-1;Filial 1;12.ABC.345/01DE-35;Expresso;America/Sao_Paulo;;BR-SP;CCT-SP\nFIL-2\tFilial 2\t11222333000181\n\n');
-  assert.deepEqual(rows.map(row => [row.code, row.name, row.employerDocument ?? '', row.orgUnitCode ?? '', row.ruleSetCode ?? '']), [['FIL-1', 'Filial 1', '12.ABC.345/01DE-35', 'BR-SP', 'CCT-SP'], ['FIL-2', 'Filial 2', '11222333000181', '', '']]);
+  const rows = parseClockRows('código;nome;tipo;série;cnpj\nFIL-1;Filial 1;REP_P;;12.ABC.345/01DE-35;Expresso;America/Sao_Paulo;;BR-SP;CCT-SP\nHUB-2\tHub 2\tREP_C\t00004003650009999\t11222333000181\n\n');
+  assert.deepEqual(rows.map(row => [row.code, row.name, row.kind ?? '', row.serialNumber ?? '', row.employerDocument ?? '', row.orgUnitCode ?? '', row.ruleSetCode ?? '']), [['FIL-1', 'Filial 1', 'REP_P', '', '12.ABC.345/01DE-35', 'BR-SP', 'CCT-SP'], ['HUB-2', 'Hub 2', 'REP_C', '00004003650009999', '11222333000181', '', '']]);
   const f = setup({ permissions: ['attendance.manage', 'attendance.export'], tenantManage: true });
   openTab(f, 'clocks');
   const area = nodes(f.render()).find(n => n.type === 'textarea' && n.props['aria-label'] === L('import_clocks'));
-  area.props.onChange({ target: { value: 'FIL-1;Filial 1;11222333000181\nFIL-2;Filial 2;12ABC34501DE35' } });
-  assert.equal(button(f.render(), L('import_apply')).props.disabled, true, 'import stays disabled until validated');
+  area.props.onChange({ target: { value: 'FIL-1;Filial 1;REP_P;;11222333000181\nHUB-2;Hub 2;REP_C;SN2;12ABC34501DE35' } });
+  const applyButton = () => nodes(f.render()).filter(n => n.type === 'button' && text(n) === L('import_apply')).at(-1);
+  assert.equal(applyButton().props.disabled, true, 'import stays disabled until validated');
   button(f.render(), L('validate')).props.onClick();
   await flush(); await flush();
-  button(f.render(), L('import_apply')).props.onClick();
+  applyButton().props.onClick();
   await flush(); await flush();
   const calls = f.writes.filter(call => call[0] === '/time/clocks/import');
   assert.deepEqual(calls.map(call => call[2].dryRun), [true, false]);
@@ -134,35 +117,32 @@ test('branch import parses pasted rows, validates first, then imports', async ()
   assert.ok(text(f.render()).includes('37'), 'reports how many employees were linked');
 });
 
-test('employees set their hub-tablet PIN from My clock; managers can reset it', async () => {
-  const f = setup({ permissions: ['attendance.punch', 'attendance.manage'], tenantManage: true });
-  let tree = f.render();
-  const form = nodes(tree).find(n => n.type === 'form' && n.props['aria-label'] === L('my_pin'));
-  assert.ok(form, 'PIN form shown to a linked employee');
-  assert.ok(text(form).includes(L('pin_not_set')));
+test('REP-C devices: push token shown once, AFD only for our REP-P, device file uploaded as Latin-1 text', async () => {
+  const f = setup({ permissions: ['attendance.manage', 'attendance.export'], tenantManage: true });
+  openTab(f, 'clocks');
+  // Each traversal starts from a fresh render: the hook mock assigns state slots in call order.
+  assert.equal(nodes(f.render()).filter(n => n.type === 'button' && text(n) === L('push_token')).length, 1, 'only REP-C devices get a push token');
+  assert.equal(nodes(f.render()).filter(n => n.type === 'button' && text(n) === L('download_afd')).length, 1, 'the AFD of a REP-C comes from the device itself');
+  const listed = text(f.render());
+  assert.ok(listed.includes('00004003650005678') && listed.includes(L('kind_REP_C')));
+  button(f.render(), L('push_token')).props.onClick();
+  await flush(); await flush();
+  assert.deepEqual(f.writes.at(-1).slice(0, 2), ['/time/clocks/d1/push-token', 'POST']);
+  assert.ok(text(f.render()).includes('tok_once_only'), 'the token is shown once to be configured on the device');
+  const form = nodes(f.render()).find(n => n.type === 'form' && nodes(n).some(c => c.type === 'input' && c.props.name === 'afd'));
+  const bytes = Uint8Array.from(Buffer.from('000000121352998224725 José', 'latin1'));
   let reset = false;
-  form.props.onSubmit({ values: { pin: '582941' }, currentTarget: { reset: () => { reset = true; } }, preventDefault() {} });
-  await flush();
-  assert.deepEqual(f.writes.at(-1), ['/time/me/kiosk-pin', 'PUT', { pin: '582941' }]);
-  assert.equal(reset, true, 'the PIN field is cleared after saving');
-  f.states[0] = 'profiles';
-  tree = f.render();
-  button(tree, L('reset_pin')).props.onClick();
-  await flush();
-  assert.deepEqual(f.writes.at(-1), ['/time/profiles/p1/kiosk-pin', 'DELETE']);
+  form.props.onSubmit({ preventDefault() {}, currentTarget: { reset() { reset = true; }, elements: { namedItem: name => name === 'afd' ? { files: [{ arrayBuffer: async () => bytes.buffer }] } : { value: '' } } } });
+  await flush(); await flush(); await flush();
+  const [path, method, body] = f.writes.find(call => call[0] === '/time/devices/afd');
+  assert.equal(method, 'POST'); assert.deepEqual(Object.keys(body), ['content']); assert.ok(body.content.endsWith('José'), 'ISO 8859-1 decoded, not UTF-8');
+  assert.equal(reset, true);
+  const shown = text(f.render());
+  assert.ok(shown.includes('HUB-01') && shown.includes('121'), 'result summary names the device and the NSR gap');
 });
 
-test('kiosk requests carry the device token and surface the server status', async () => {
-  const { kioskRequest } = load('../components/KioskTerminal.tsx', { '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) } });
-  const calls = [];
-  const ok = async (url, init) => { calls.push([url, init]); return { ok: true, status: 200, json: async () => ({ code: 'K1' }) }; };
-  assert.deepEqual(await kioskRequest(ok, 'kio_abc', 'session'), { code: 'K1' });
-  assert.equal(calls[0][0], '/api/v1/time/kiosk/session');
-  assert.equal(calls[0][1].method, 'GET');
-  assert.equal(calls[0][1].headers['x-kiosk-token'], 'kio_abc');
-  await kioskRequest(ok, 'kio_abc', 'marks', { employeeNo: 'E1', pin: '582941', idempotencyKey: 'k' });
-  assert.equal(calls[1][1].method, 'POST');
-  assert.equal(JSON.parse(calls[1][1].body).pin, '582941');
-  const denied = async () => ({ ok: false, status: 401, json: async () => ({ message: 'Invalid employee number or PIN' }) });
-  await assert.rejects(kioskRequest(denied, 'kio_abc', 'marks', {}), error => error.status === 401 && error.message === 'Invalid employee number or PIN');
+test('import summary reports conflicts and rejected lines', () => {
+  const { ingestSummary } = load('../components/TimeClock.tsx', { '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: () => ({ data: null }), formData: () => ({}) } });
+  const summary = ingestSummary((key, values) => i18n.timeLabel('zh-CN', key, values), { clockCode: 'HUB-01', format: '671', records: 5, marks: 5, inserted: 1, duplicates: 0, conflicts: [7, 9], unmatchedDocuments: 0, rejected: [{ line: 4, code: 'BAD_DATE' }], warnings: [], recomputedDays: 1 });
+  assert.ok(summary.includes('7, 9') && summary.includes('4: BAD_DATE'));
 });

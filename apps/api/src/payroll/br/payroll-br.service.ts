@@ -308,7 +308,6 @@ export class BrPayrollService {
       const result = calculateBrPayslip(payInput);
       const warnings = [...result.warnings];
       if (changes.length && !salarySegments) warnings.push('SALARY_CHANGED_IN_MONTH');
-      if (attendance && attendance.unauthorizedOvertimeDays > 0) warnings.push('UNAUTHORIZED_OVERTIME');
       if (importedWithoutAmounts.has(employee.id)) warnings.push('IMPORTED_VACATION_NO_AMOUNTS');
       totals.employees++; totals.gross += result.gross; totals.deductions += result.deductions; totals.net += result.net; totals.inss += result.inss; totals.irrf += result.irrf; totals.fgts += result.fgts;
       if (warnings.length) totals.withWarnings++;

@@ -44,6 +44,16 @@ async function cleanup() {
         await tx.$executeRaw`ALTER TABLE "LeaveBalanceEntry" ENABLE TRIGGER "LeaveBalanceEntry_immutable"`;
       });
     }
+    if (await prisma.timeMark.count({ where: { tenantId } })) {
+      // Time marks are append-only evidence; only this fixture cleanup lifts the guard, inside one transaction.
+      await prisma.$transaction(async tx => {
+        // Corrections point at their included mark, so they go first.
+        await tx.attendanceCorrection.deleteMany({ where: { tenantId } });
+        await tx.$executeRaw`ALTER TABLE "TimeMark" DISABLE TRIGGER "TimeMark_protect_original"`;
+        await tx.timeMark.deleteMany({ where: { tenantId } });
+        await tx.$executeRaw`ALTER TABLE "TimeMark" ENABLE TRIGGER "TimeMark_protect_original"`;
+      });
+    }
     await prisma.employeeCostAllocation.deleteMany({ where: { tenantId } });
     await prisma.employeeCostAllocationProfile.deleteMany({ where: { tenantId } });
     await prisma.workflowTemplateStep.deleteMany({ where: { template: { tenantId } } });
@@ -136,7 +146,7 @@ async function main() {
   milestone('业务IANA时区版本并发保护、总部权限不借范围及假别租户隔离');
 
   const leaveBody = (typeId = leaveType.id) => ({ leaveTypeId: typeId, startAt: '2030-01-02T09:00:00+08:00', endAt: '2030-01-02T18:00:00+08:00', reason: 'Attendance acceptance leave' });
-  const correctionBody = (date = '2020-01-02', punchType = 'IN') => ({ workDate: date, punchType, requestedAt: `${date}T09:00:00+08:00`, reason: 'Attendance acceptance correction' });
+  const correctionBody = (date = '2020-01-02') => ({ workDate: date, requestedAt: `${date}T09:00:00+08:00`, reason: 'Attendance acceptance correction' });
   const resourceCounts = async () => Promise.all(['leaveRequest', 'attendanceCorrection', 'workflowInstance', 'workflowTask', 'workflowAction', 'notification', 'auditLog'].map(model => prisma[model].count({ where: { tenantId: home.id } })));
   const beforeUnconfigured = await resourceCounts();
   await api(subject.token, '/leave-requests', 'POST', leaveBody(), 400);
@@ -210,20 +220,12 @@ async function main() {
   await api(subject.token, '/attendance/corrections', 'POST', correctionBody(), 400);
   assert.deepEqual(await resourceCounts(), beforeMissing);
   for (const [account, status] of [[unlinked, 403], [pre, 403], [suspended, 401]]) {
-    await api(account.token, '/attendance/punches', 'POST', { type: 'IN', idempotencyKey: randomUUID() }, status);
     await api(account.token, '/leave-requests', 'POST', leaveBody(), status);
     await api(account.token, '/attendance/corrections', 'POST', correctionBody(), status);
   }
   await api(subject.token, '/leave-requests', 'POST', leaveBody(otherType.id), 400);
-  await api(subject.token, '/attendance/punches', 'POST', { type: 'IN', idempotencyKey: randomUUID(), employeeId: colleague.id, occurredAt: '2020-01-01T00:00:00Z' }, 400);
   milestone('无模板申请工作流消息审计零残留、未绑定待入职停职拒绝及写入身份不可覆盖');
 
-  const key = randomUUID(), beforePunch = Date.now();
-  const punch = await api(subject.token, '/attendance/punches', 'POST', { type: 'IN', idempotencyKey: key });
-  assert.ok(Date.parse(punch.occurredAt) >= beforePunch && Date.parse(punch.occurredAt) <= Date.now());assert.equal(punch.source, 'SELF_SERVICE');assert.equal(punch.businessTimeZone, 'Asia/Shanghai');assert.equal(punch.occurredAt, punch.recordedAt);
-  assert.equal((await api(subject.token, '/attendance/punches', 'POST', { type: 'IN', idempotencyKey: key.toUpperCase() })).id, punch.id);
-  await api(subject.token, '/attendance/punches', 'POST', { type: 'OUT', idempotencyKey: key }, 409);
-  await api(subject.token, '/attendance/punches', 'POST', { type: 'IN', idempotencyKey: randomUUID() }, 409);
   async function outcome(token, route, body) {
     const response = await fetch(`${apiUrl.href}${route}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
     const data = await response.json();assert.ok([200, 201, 409].includes(response.status), `Concurrent ${route}: ${safe(JSON.stringify({ status: response.status, code: data.code, message: data.message, requestId: data.requestId }))}; expected successful winner or conflict`);return { status: response.status, data };
@@ -233,21 +235,12 @@ async function main() {
     for (const result of results) if (result.status === 'rejected') throw result.reason;
     return results.map(result => result.value);
   }
-  const punches = await settledRace([1, 2].map(() => outcome(subject.token, '/attendance/punches', { type: 'OUT', idempotencyKey: randomUUID() })));
-  assert.equal(punches.filter(result => result.status === 201).length, 1);assert.equal(punches.filter(result => result.status === 409).length, 1);
-  await api(peer.token, '/attendance/punches', 'POST', { type: 'IN', idempotencyKey: randomUUID() });
-  const ownPunches = await api(subject.token, `/attendance/punches?mine=true&from=${punch.workDate}&to=${punch.workDate}`);assert.equal(ownPunches.total, 2);assert.ok(ownPunches.items.every(row => row.employee.id === person.id));
-  assert.equal((await api(subject.token, `/attendance/punches?employeeId=${colleague.id}`)).total, 0);
-  const hrView = await api(admin.token, '/attendance/punches?mine=false');assert.equal(hrView.linked, false);assert.equal(hrView.total, 3);
-  assert.equal((await api(admin.token, '/attendance/punches?mine=true')).total, 0);
-  for (const route of ['/attendance/punches', '/leave-requests', '/attendance/corrections']) {
+  for (const route of ['/leave-requests', '/attendance/corrections']) {
     await api(subject.token, `${route}?mine=true&employeeId=${colleague.id}`, 'GET', undefined, 400);
     assert.equal((await api(outsider.token, `${route}?employeeId=${person.id}`)).total, 0);
   }
-  for (const query of ['from=2026-02-30', 'from=2020-01-01&to=2022-01-01', 'page=0', 'pageSize=101', 'mine=invalid']) await api(subject.token, `/attendance/punches?${query}`, 'GET', undefined, 400);
-  assert.deepEqual(Object.keys(punch.employee).sort(), ['fullName', 'id', 'employeeNo'].sort());
-  assert.ok(!('tenantId' in punch) && !('idempotencyKey' in punch) && !('phone' in punch.employee));
-  milestone('打卡服务器事实UUID重试幂等、日内类型并发一胜、公司日期过滤及员工范围白名单');
+  for (const query of ['page=0', 'pageSize=101', 'mine=invalid']) await api(subject.token, `/attendance/corrections?${query}`, 'GET', undefined, 400);
+  milestone('申请列表员工范围白名单与非法查询拒绝');
 
   async function template(businessType) {
     return api(admin.token, '/workflow-templates', 'PUT', { businessType, name: `Two-step ${businessType}`, expectedVersion: 0, steps: [{ stepOrder: 1, name: 'First reviewer', approverUserId: reviewer1.id }, { stepOrder: 2, name: 'Final reviewer', approverUserId: reviewer2.id }] });
@@ -299,29 +292,29 @@ async function main() {
   }
   milestone('本人撤回同步业务实例任务动作、跨账号撤回拒绝及末级审批竞争唯一胜者');
 
-  const originalPunches = await prisma.attendancePunch.findMany({ where: { tenantId: home.id }, orderBy: { id: 'asc' } });
   const correction = await api(subject.token, '/attendance/corrections', 'POST', correctionBody('2020-01-03'));
   await decide(reviewer1, await taskFor(reviewer1, correction.id));
-  assert.equal(await prisma.attendancePunch.count({ where: { tenantId: home.id, idempotencyKey: `correction:${correction.id}` } }), 0);
+  assert.equal(await prisma.timeMark.count({ where: { tenantId: home.id, idempotencyKey: `correction:${correction.id}` } }), 0);
   settings = await api(admin.token, '/attendance/settings', 'PUT', { expectedVersion: settings.version, timeZone: 'UTC' });
   const beforeApproval = Date.now();await decide(reviewer2, await taskFor(reviewer2, correction.id));
-  const derived = await prisma.attendancePunch.findFirst({ where: { tenantId: home.id, idempotencyKey: `correction:${correction.id}` } });assert.ok(derived);
-  assert.equal(derived.source, 'CORRECTION');assert.equal(derived.businessTimeZone, 'Asia/Shanghai');assert.equal(derived.workDate.toISOString().slice(0, 10), '2020-01-03');assert.equal(derived.occurredAt.toISOString(), correction.requestedAt);assert.ok(derived.recordedAt.getTime() >= beforeApproval);
-  assert.deepEqual(await prisma.attendancePunch.findMany({ where: { id: { in: originalPunches.map(row => row.id) } }, orderBy: { id: 'asc' } }), originalPunches);
+  const derived = await prisma.timeMark.findFirst({ where: { tenantId: home.id, idempotencyKey: `correction:${correction.id}` } });assert.ok(derived);
+  assert.equal(derived.source, 'ADJUSTMENT');assert.equal(derived.nsr, null);assert.equal(derived.employeeId, person.id);assert.equal(derived.markedAt.toISOString(), correction.requestedAt);assert.ok(derived.recordedAt.getTime() >= beforeApproval);
+  assert.equal((await prisma.attendanceCorrection.findUnique({ where: { id: correction.id } })).markId, derived.id);
   settings = await api(admin.token, '/attendance/settings', 'PUT', { expectedVersion: settings.version, timeZone: 'Asia/Shanghai' });
   const correctionWithdrawal = await api(subject.token, '/attendance/corrections', 'POST', correctionBody('2020-01-04'));
   await api(subject.token, `/attendance/corrections/${correctionWithdrawal.id}/withdraw`, 'POST', undefined, 200);
   assert.equal((await prisma.attendanceCorrection.findUnique({ where: { id: correctionWithdrawal.id } })).status, 'WITHDRAWN');
-  assert.equal(await prisma.attendancePunch.count({ where: { tenantId: home.id, idempotencyKey: `correction:${correctionWithdrawal.id}` } }), 0);
-  milestone('补卡两级终审生成显式来源和双时间、保存时区不受设置变更影响且原事实不变');
+  assert.equal(await prisma.timeMark.count({ where: { tenantId: home.id, idempotencyKey: `correction:${correctionWithdrawal.id}` } }), 0);
+  milestone('补卡两级终审生成无NSR的包含标记（Portaria 671）并关联申请');
 
   const conflict = await api(subject.token, '/attendance/corrections', 'POST', correctionBody('2020-01-05'));
   await decide(reviewer1, await taskFor(reviewer1, conflict.id));const conflictTask = await taskFor(reviewer2, conflict.id);
-  const legacy = await prisma.attendancePunch.create({ data: { tenantId: home.id, employeeId: person.id, type: 'IN', occurredAt: new Date('2020-01-05T02:00:00Z'), source: 'LEGACY_FIXTURE', idempotencyKey: randomUUID() } });
+  const fixtureClock = await prisma.timeClock.create({ data: { tenantId: home.id, code: `ACC-${randomUUID().slice(0, 8)}`, name: 'Acceptance REP-P', timeZone: 'Asia/Shanghai' } });
+  const existing = await prisma.timeMark.create({ data: { tenantId: home.id, employeeId: person.id, timeClockId: fixtureClock.id, nsr: 1, markedAt: new Date('2020-01-05T01:00:30Z'), timeZone: 'Asia/Shanghai', source: 'MOBILE', warnings: [], idempotencyKey: randomUUID(), prevHash: '', hash: randomUUID() } });
   await decide(reviewer2, conflictTask, 409);
   assert.equal((await prisma.workflowTask.findUnique({ where: { id: conflictTask.id } })).status, 'PENDING');assert.equal((await prisma.attendanceCorrection.findUnique({ where: { id: conflict.id } })).status, 'PENDING');
-  assert.equal(await prisma.attendancePunch.count({ where: { tenantId: home.id, idempotencyKey: `correction:${conflict.id}` } }), 0);
-  assert.deepEqual(await prisma.attendancePunch.findUnique({ where: { id: legacy.id } }), legacy);
+  assert.equal(await prisma.timeMark.count({ where: { tenantId: home.id, idempotencyKey: `correction:${conflict.id}` } }), 0);
+  assert.deepEqual(await prisma.timeMark.findUnique({ where: { id: existing.id } }), existing);
   const unavailable = await api(subject.token, '/attendance/corrections', 'POST', correctionBody('2020-01-06'));
   await decide(reviewer1, await taskFor(reviewer1, unavailable.id));const unavailableTask = await taskFor(reviewer2, unavailable.id);
   await prisma.employee.update({ where: { id: person.id }, data: { status: 'SUSPENDED' } });await decide(reviewer2, unavailableTask, 409);

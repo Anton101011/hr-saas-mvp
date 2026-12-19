@@ -1,16 +1,16 @@
 'use client';
 import { useRef, useState, type FormEvent } from 'react';
-import type { AttendanceDayPage, AttendanceDayResult, AttendancePeriod, AttendanceRuleSet, AttendanceRuleSetList, ClockImportResult, ClockImportRow, AttendancePeriodSummary, AttendanceSite, EmployeeTimeBank, KioskPinStatus, TimeKiosk, TimeKioskActivation, MyAttendanceDays, MyTimeBank, MyTimeProfile, OvertimePage, OvertimeRow, OvertimeTreatment, PeriodPayableSplit, ShiftDefinition, TimeBankStatement, TimeClock as TimeClockRow, TimeMark, TimeMarkReceipt } from '@northstar/contracts';
+import type { AttendanceDayPage, AttendanceDayResult, AttendancePeriod, AttendanceRuleSet, AttendanceRuleSetList, ClockImportResult, ClockImportRow, AttendancePeriodSummary, AttendanceSite, DeviceIngestResult, DevicePushToken, EmployeeTimeBank, MyAttendanceDays, MyTimeBank, MyTimeProfile, PeriodPayableSplit, ShiftDefinition, TimeBankStatement, TimeClock as TimeClockRow, TimeMark, TimeMarkReceipt } from '@northstar/contracts';
 import { formatMinutes, timeLabel } from '@northstar/i18n';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
 import { useLocale } from './i18n/LocaleProvider';
 
-type Tab = 'mine' | 'days' | 'marks' | 'overtime' | 'bank' | 'roster' | 'shifts' | 'sites' | 'profiles' | 'periods' | 'holidays' | 'rules' | 'clocks';
+type Tab = 'mine' | 'days' | 'marks' | 'bank' | 'roster' | 'shifts' | 'sites' | 'profiles' | 'periods' | 'holidays' | 'rules' | 'clocks';
 const BANK_MODES = ['NONE', 'MONTHLY', 'INDIVIDUAL_6M', 'COLLECTIVE_12M'] as const;
 type Label = (key: string, values?: Record<string, string | number>) => string;
 type Act = (work: () => Promise<unknown>, success?: string) => Promise<void>;
 type FileFetcher = (path: string) => Promise<Blob>;
-type ProfileRow = { employee: { id: string; employeeNo: string; fullName: string }; profile: (Record<string, unknown> & { version: number; siteId: string | null; defaultShiftId: string | null; timeClockId: string | null; workPattern: string; geofenceMode: string; fieldWork: boolean; allowOffline: boolean; motorcycleCourier: boolean; documentNumber: string | null; hasDocument: boolean; hasKioskPin?: boolean; timeBankMode: string; timeBankAgreementRef: string | null }) | null };
+type ProfileRow = { employee: { id: string; employeeNo: string; fullName: string }; profile: (Record<string, unknown> & { version: number; siteId: string | null; defaultShiftId: string | null; timeClockId: string | null; workPattern: string; geofenceMode: string; fieldWork: boolean; allowOffline: boolean; motorcycleCourier: boolean; documentNumber: string | null; hasDocument: boolean; pisNumber: string | null; hasPis: boolean; timeBankMode: string; timeBankAgreementRef: string | null }) | null };
 type OrgUnitOption = { id: string; code: string; name: string };
 type ProfilePage = { items: ProfileRow[]; page: number; pageSize: number; total: number };
 type RosterRow = { employeeId: string; workDate: string; dayType: string; shiftId: string | null; source: string; employee: { id: string; employeeNo: string; fullName: string } };
@@ -39,7 +39,6 @@ export function TimeClock({ api, file, permissionCodes, employeeId, tenantManage
   const tabs: Tab[] = [
     ...(can('attendance.punch') ? ['mine' as const] : []),
     ...(can('attendance.read') ? ['days' as const, 'marks' as const] : []),
-    ...(can('attendance.approve_overtime') ? ['overtime' as const] : []),
     ...(can('attendance.manage') ? ['bank' as const] : []),
     ...(can('attendance.read') ? ['roster' as const] : []),
     ...(can('attendance.read') || can('attendance.manage') ? ['shifts' as const, 'holidays' as const] : []),
@@ -67,7 +66,6 @@ export function TimeClock({ api, file, permissionCodes, employeeId, tenantManage
     {tab === 'mine' && <MyClock {...shared} employeeId={employeeId} />}
     {tab === 'days' && <Days {...shared} />}
     {tab === 'marks' && <Marks {...shared} />}
-    {tab === 'overtime' && <Overtime {...shared} />}
     {tab === 'bank' && <Bank {...shared} />}
     {tab === 'roster' && <Roster {...shared} />}
     {tab === 'shifts' && <Shifts {...shared} editable={can('attendance.manage') && tenantManage} />}
@@ -126,23 +124,12 @@ function MyClock({ api, L, act, busy, revision, locale, employeeId }: Shared & {
       <p>{receipt.receipt.employerName ?? ''} {receipt.receipt.employerDocument ?? ''} · {receipt.receipt.employeeName} {receipt.receipt.employeeDocument ?? ''}</p>
       <p>{receipt.receipt.localTime} ({receipt.timeZone}) · {receipt.warnings.map(w => L(`w_${w}`)).join(', ')}</p><p className="muted"><code>{receipt.receipt.hash}</code></p></article>}
     {bank.data?.linked && bank.data.timeBankMode !== 'NONE' && <BankCard L={L} title={L('my_bank')} statement={bank.data} />}
-    <MyPin api={api} L={L} act={act} busy={busy} revision={revision} locale={locale} />
     <form className="inline-form" onSubmit={event => { const data = formData(event); setRange({ from: text(data.from), to: text(data.to) }); }}>
       <label>{L('from')}<input type="date" name="from" defaultValue={range.from} required /></label><label>{L('to')}<input type="date" name="to" defaultValue={range.to} required /></label><button disabled={busy}>{L('search')}</button></form>
     {days.error && <p className="notice">{days.error}</p>}
     {days.data?.summary && <SummaryCard L={L} summary={days.data.summary} />}
     {days.data && <DayTable L={L} rows={days.data.items} locale={locale} showEmployee={false} />}
   </>;
-}
-
-/** The 6-digit PIN an employee types on the hub tablet; only its scrypt hash is stored. */
-function MyPin({ api, L, act, busy, revision, locale }: Pick<Shared, 'api' | 'L' | 'act' | 'busy' | 'revision' | 'locale'>) {
-  const status = useWorkspaceData<KioskPinStatus>(api, '/time/me/kiosk-pin', revision);
-  if (!status.data?.linked) return null;
-  return <form className="inline-form" aria-label={L('my_pin')} onSubmit={event => { const data = formData(event), form = event.currentTarget; void act(async () => { await api('/time/me/kiosk-pin', 'PUT', { pin: text(data.pin) }); form.reset(); }, L('pin_set')); }}>
-    <strong>{L('my_pin')}</strong><span>{status.data.pinSet ? L('pin_set') : L('pin_not_set')}</span>{status.data.lockedUntil && <span className="notice">{L('pin_locked', { time: dateTime(status.data.lockedUntil, locale) })}</span>}
-    <label>{L('kiosk_pin')}<input name="pin" type="password" inputMode="numeric" autoComplete="new-password" pattern="\d{6}" minLength={6} maxLength={6} required /></label>
-    <button disabled={busy}>{L('set_pin')}</button><span className="muted">{L('pin_rule')}</span></form>;
 }
 
 function Days({ api, L, act, busy, revision, can, locale }: Shared) {
@@ -194,10 +181,10 @@ function Marks({ api, L, act, busy, revision, can, locale }: Shared) {
     {can('attendance.adjust') && filter.employeeId && <form className="form-grid" aria-label={L('add_mark')} onSubmit={event => { const data = formData(event), form = event.currentTarget; void act(async () => { await api('/time/marks/adjust', 'POST', { employeeId: filter.employeeId, markedAt: isoLocal(text(data.markedAt)), reason: text(data.reason) }); form.reset(); }); }}>
       <h3>{L('add_mark')}</h3><label>{L('mark_time')}<input type="datetime-local" name="markedAt" required /></label><label>{L('reason')}<input name="reason" required maxLength={500} /></label><button className="primary" disabled={busy}>{L('save')}</button></form>}
     {target && <form className="form-grid" aria-label={L('disregard')} onSubmit={event => { const data = formData(event); void act(async () => { await api(`/time/marks/${target.id}/disregard`, 'POST', { reason: text(data.reason) }); setTarget(null); }); }}>
-      <h3>{L('disregard')} · {L('nsr')} {target.nsr} · {target.employee.fullName}</h3><label>{L('reason')}<input name="reason" required maxLength={500} /></label><button className="primary" disabled={busy}>{L('save')}</button><button type="button" onClick={() => setTarget(null)}>{L('cancel')}</button></form>}
+      <h3>{L('disregard')} · {L('nsr')} {target.nsr ?? '—'} · {target.employee?.fullName}</h3><label>{L('reason')}<input name="reason" required maxLength={500} /></label><button className="primary" disabled={busy}>{L('save')}</button><button type="button" onClick={() => setTarget(null)}>{L('cancel')}</button></form>}
     {data.error && <p className="notice">{data.error}</p>}
     {data.data && <><div className="table-scroll"><table><thead><tr><th>{L('nsr')}</th><th>{L('employee')}</th><th>{L('marked_at')}</th><th>{L('source')}</th><th>{L('location')}</th><th>{L('warnings')}</th><th>{L('status')}</th><th>{L('actions')}</th></tr></thead>
-      <tbody>{data.data.items.map(mark => <tr key={mark.id}><td>{mark.nsr}</td><td>{mark.employee.employeeNo} · {mark.employee.fullName}</td><td>{dateTime(mark.markedAt, locale, mark.timeZone)}</td><td>{L(`src_${mark.source}`)}{mark.reason ? ` — ${mark.reason}` : ''}</td>
+      <tbody>{data.data.items.map(mark => <tr key={mark.id}><td>{mark.nsr ?? '—'}</td><td>{mark.employee ? `${mark.employee.employeeNo} · ${mark.employee.fullName}` : mark.document}</td><td>{dateTime(mark.markedAt, locale, mark.timeZone)}</td><td>{L(`src_${mark.source}`)}{mark.reason ? ` — ${mark.reason}` : ''}</td>
         <td>{mark.latitude !== null ? `${mark.latitude.toFixed(5)}, ${mark.longitude?.toFixed(5)}${mark.distanceMeters !== null ? ` (${mark.distanceMeters} m)` : ''}` : L('none')}</td><td>{mark.warnings.map(w => L(`w_${w}`)).join(', ')}</td>
         <td>{mark.status === 'VALID' ? L('active') : `${L('disregarded')}: ${mark.disregardReason ?? ''}`}</td><td>{can('attendance.adjust') && mark.status === 'VALID' && <button disabled={busy} onClick={() => setTarget(mark)}>{L('disregard')}</button>}</td></tr>)}</tbody></table></div>
       {!data.data.items.length && <p className="muted">{L('empty')}</p>}
@@ -294,7 +281,7 @@ function BulkAssign({ api, L, act, busy, revision, clocks, shifts, ruleCodes }: 
   return <details className="budget-card"><summary>{L('bulk_assign')}</summary><form className="form-grid" onSubmit={submit}>
     <label>{L('org_units')}<select name="orgUnitIds" multiple size={6} required>{units.data?.map(unit => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
     <label><input type="checkbox" name="includeDescendants" defaultChecked /> {L('include_children')}</label>
-    <label>REP-P<select name="timeClockId" defaultValue=""><option value="">{L('keep')}</option>{clocks.filter(clock => clock.active).map(clock => <option key={clock.id} value={clock.id}>{clock.code} · {clock.name}</option>)}</select></label>
+    <label>{L('tab_clocks')}<select name="timeClockId" defaultValue=""><option value="">{L('keep')}</option>{clocks.filter(clock => clock.active).map(clock => <option key={clock.id} value={clock.id}>{clock.code} · {clock.name}</option>)}</select></label>
     <label>{L('rule_set')}<select name="ruleSetCode" defaultValue=""><option value="">{L('keep')}</option>{ruleCodes.map(code => <option key={code} value={code}>{code}</option>)}</select></label>
     <label>{L('default_shift')}<select name="defaultShiftId" defaultValue=""><option value="">{L('keep')}</option>{shifts.filter(shift => shift.active).map(shift => <option key={shift.id} value={shift.id}>{shift.code} · {shift.startTime}–{shift.endTime}</option>)}</select></label>
     <label>{L('pattern')}<select name="workPattern" defaultValue=""><option value="">{L('keep')}</option>{['6x1', '5x2', '12x36', 'ROSTER'].map(value => <option key={value}>{value}</option>)}</select></label>
@@ -318,15 +305,15 @@ function Profiles({ api, L, act, busy, revision, can, locale, editable }: Shared
     {editing && <form className="form-grid" key={editing.employee.id} onSubmit={event => {
       const data = formData(event);
       void act(async () => {
-        await api(`/time/profiles/${editing.employee.id}`, 'PUT', { ...(optionalText(data.documentNumber) ? { documentNumber: text(data.documentNumber).replace(/\D/g, '') } : {}), siteId: optionalText(data.siteId) ?? null, defaultShiftId: optionalText(data.defaultShiftId) ?? null, timeClockId: optionalText(data.timeClockId) ?? null, ruleSetCode: text(data.ruleSetCode) || 'BR-CLT', workPattern: text(data.workPattern), geofenceMode: text(data.geofenceMode), fieldWork: data.fieldWork === 'on', allowOffline: data.allowOffline === 'on', motorcycleCourier: data.motorcycleCourier === 'on', timeBankMode: text(data.timeBankMode), timeBankAgreementRef: text(data.timeBankAgreementRef), ...(p ? { expectedVersion: p.version } : {}) });
+        await api(`/time/profiles/${editing.employee.id}`, 'PUT', { ...(optionalText(data.documentNumber) ? { documentNumber: text(data.documentNumber).replace(/\D/g, '') } : {}), ...(optionalText(data.pisNumber) ? { pisNumber: text(data.pisNumber).replace(/\D/g, '') } : {}), siteId: optionalText(data.siteId) ?? null, defaultShiftId: optionalText(data.defaultShiftId) ?? null, timeClockId: optionalText(data.timeClockId) ?? null, ruleSetCode: text(data.ruleSetCode) || 'BR-CLT', workPattern: text(data.workPattern), geofenceMode: text(data.geofenceMode), fieldWork: data.fieldWork === 'on', allowOffline: data.allowOffline === 'on', motorcycleCourier: data.motorcycleCourier === 'on', timeBankMode: text(data.timeBankMode), timeBankAgreementRef: text(data.timeBankAgreementRef), ...(p ? { expectedVersion: p.version } : {}) });
         setEditing(null);
       });
     }}>
       <h3>{editing.employee.employeeNo} · {editing.employee.fullName}</h3>
-      <label>{L('document')}<input name="documentNumber" inputMode="numeric" placeholder={p?.hasDocument ? String(p.documentNumber) : '000.000.000-00'} maxLength={14} /></label>
+      <label>{L('document')}<input name="documentNumber" inputMode="numeric" placeholder={p?.hasDocument ? String(p.documentNumber) : '000.000.000-00'} maxLength={14} /></label><label>{L('pis')}<input name="pisNumber" inputMode="numeric" placeholder={p?.hasPis ? String(p.pisNumber) : '000.00000.00-0'} maxLength={14} /></label>
       <label>{L('site')}<select name="siteId" defaultValue={p?.siteId ?? ''}><option value="">{L('none')}</option>{sites.data?.map(site => <option key={site.id} value={site.id}>{site.code} · {site.name}</option>)}</select></label>
       <label>{L('default_shift')}<select name="defaultShiftId" defaultValue={p?.defaultShiftId ?? ''}><option value="">{L('none')}</option>{shifts.data?.map(shift => <option key={shift.id} value={shift.id}>{shift.code} · {shift.startTime}–{shift.endTime}</option>)}</select></label>
-      <label>REP-P<select name="timeClockId" defaultValue={p?.timeClockId ?? ''}><option value="">{L('none')}</option>{clocks.data?.map(clock => <option key={clock.id} value={clock.id}>{clock.code} · {clock.name}</option>)}</select></label>
+      <label>{L('tab_clocks')}<select name="timeClockId" defaultValue={p?.timeClockId ?? ''}><option value="">{L('none')}</option>{clocks.data?.map(clock => <option key={clock.id} value={clock.id}>{clock.code} · {clock.name}</option>)}</select></label>
       <label>{L('rule_set')}<select name="ruleSetCode" defaultValue={String(p?.ruleSetCode ?? 'BR-CLT')}>{[...new Set([...ruleCodes, String(p?.ruleSetCode ?? 'BR-CLT')])].map(code => <option key={code} value={code}>{code}</option>)}</select></label>
       <label>{L('pattern')}<select name="workPattern" defaultValue={p?.workPattern ?? '6x1'}>{['6x1', '5x2', '12x36', 'ROSTER'].map(value => <option key={value}>{value}</option>)}</select></label>
       <label>{L('geofence')}<select name="geofenceMode" defaultValue={p?.geofenceMode ?? 'WARN'}><option value="WARN">WARN</option><option value="OFF">OFF</option></select></label>
@@ -336,7 +323,7 @@ function Profiles({ api, L, act, busy, revision, can, locale, editable }: Shared
       <button className="primary" disabled={busy}>{L('save')}</button><button type="button" onClick={() => setEditing(null)}>{L('cancel')}</button></form>}
     {list.error && <p className="notice">{list.error}</p>}
     {list.data && <><div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('document')}</th><th>{L('site')}</th><th>{L('default_shift')}</th><th>{L('pattern')}</th><th>{L('rule_set')}</th><th>{L('geofence')}</th><th>{L('bank_mode')}</th><th>{L('actions')}</th></tr></thead>
-      <tbody>{list.data.items.map(row => <tr key={row.employee.id}><td>{row.employee.employeeNo} · {row.employee.fullName}</td><td>{row.profile?.documentNumber ?? L('none')}</td><td>{sites.data?.find(site => site.id === row.profile?.siteId)?.code ?? L('none')}</td><td>{shifts.data?.find(shift => shift.id === row.profile?.defaultShiftId)?.code ?? L('none')}</td><td>{row.profile?.workPattern ?? '6x1'}</td><td>{String(row.profile?.ruleSetCode ?? 'BR-CLT')}</td><td>{row.profile?.geofenceMode ?? 'WARN'}</td><td>{L(`bank_${row.profile?.timeBankMode ?? 'NONE'}`)}</td><td><button onClick={() => setEditing(row)}>{L('edit')}</button>{editable && row.profile?.hasKioskPin && <button disabled={busy} onClick={() => void act(() => api(`/time/profiles/${row.employee.id}/kiosk-pin`, 'DELETE'), L('pin_reset_done'))}>{L('reset_pin')}</button>}</td></tr>)}</tbody></table></div>
+      <tbody>{list.data.items.map(row => <tr key={row.employee.id}><td>{row.employee.employeeNo} · {row.employee.fullName}</td><td>{row.profile?.documentNumber ?? L('none')}</td><td>{sites.data?.find(site => site.id === row.profile?.siteId)?.code ?? L('none')}</td><td>{shifts.data?.find(shift => shift.id === row.profile?.defaultShiftId)?.code ?? L('none')}</td><td>{row.profile?.workPattern ?? '6x1'}</td><td>{String(row.profile?.ruleSetCode ?? 'BR-CLT')}</td><td>{row.profile?.geofenceMode ?? 'WARN'}</td><td>{L(`bank_${row.profile?.timeBankMode ?? 'NONE'}`)}</td><td><button onClick={() => setEditing(row)}>{L('edit')}</button></td></tr>)}</tbody></table></div>
       <Pager L={L} page={page} total={list.data.total} pageSize={list.data.pageSize} setPage={setPage} /></>}
   </>;
 }
@@ -407,82 +394,90 @@ function Rules({ api, L, act, busy, revision, editable }: Shared & { editable: b
   </>;
 }
 
-function Clocks({ api, file, L, act, busy, revision, can, editable }: Shared & { file: FileFetcher; editable: boolean }) {
+const saveBlob = (blob: Blob, name: string): void => {
+  const url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url);
+};
+
+/** One import/push outcome in words: counts, then everything that needs a person's attention. */
+export function ingestSummary(L: Label, result: DeviceIngestResult): string {
+  const parts = [L('afd_result', { clock: result.clockCode, records: result.records, inserted: result.inserted, duplicates: result.duplicates, unmatched: result.unmatchedDocuments, days: result.recomputedDays })];
+  for (const warning of result.warnings) parts.push(L(`dw_${warning.code}`, { count: warning.count ?? 0, from: warning.from ?? '', to: warning.to ?? '' }));
+  if (result.conflicts.length) parts.push(L('afd_conflicts', { list: result.conflicts.slice(0, 20).join(', ') }));
+  if (result.rejected.length) parts.push(L('afd_rejected', { count: result.rejected.length, list: result.rejected.slice(0, 10).map(item => `${item.line}: ${item.code}`).join('; ') }));
+  return parts.join(' ');
+}
+
+/** Clocks: REP-C devices (any brand; marks come in by AFD file or push) and our REP-P for mobile/web marking. */
+function Clocks({ api, file, L, act, busy, revision, can, locale, editable }: Shared & { file: FileFetcher; editable: boolean }) {
   const [editing, setEditing] = useState<TimeClockRow | null>(null);
+  const [token, setToken] = useState<DevicePushToken | null>(null);
   const list = useWorkspaceData<TimeClockRow[]>(api, '/time/clocks', revision);
-  const units = useWorkspaceData<OrgUnitOption[]>(api, editable ? '/org-units' : null, revision);
-  const [assigning, setAssigning] = useState<TimeClockRow | null>(null);
-  const assign = (event: FormEvent<HTMLFormElement>, clock: TimeClockRow): void => {
-    event.preventDefault();
-    const form = event.currentTarget, select = form.elements.namedItem('orgUnitIds') as HTMLSelectElement;
-    const orgUnitIds = [...select.selectedOptions].map(option => option.value), includeDescendants = (form.elements.namedItem('includeDescendants') as HTMLInputElement).checked;
-    if (!orgUnitIds.length) return;
-    void act(async () => { const result = await api<{ employees: number; clockCode: string }>('/time/clocks/assign', 'POST', { timeClockId: clock.id, orgUnitIds, includeDescendants }); setAssigning(null); return L('assigned', { employees: result.employees, clock: result.clockCode }); });
-  };
-  const save = (blob: Blob, name: string): void => {
-    const url = URL.createObjectURL(blob), link = document.createElement('a');
-    link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url);
-  };
-  const download = (clock: TimeClockRow, from: string, to: string) => act(async () => {
-    save(await file(`/time/afd?from=${from}&to=${to}&timeClockId=${clock.id}`), `AFD${clock.employerDocument ?? clock.code}REP_P_${from.replace(/-/g, '')}_${to.replace(/-/g, '')}.txt`);
-  });
-  const downloadAej = (employer: string, from: string, to: string) => act(async () => {
-    const query = `from=${from}&to=${to}&employerDocument=${encodeURIComponent(employer)}`;
-    const preview = await api<{ filename: string; warnings: string[]; records: Record<string, number> }>(`/time/aej/preview?${query}`);
-    save(await file(`/time/aej?${query}`), preview.filename);
-    const total = Object.values(preview.records).reduce((sum, count) => sum + count, 0);
-    return `${L('aej_ready', { records: total })}${preview.warnings.length ? ` ${L('attention')}: ${preview.warnings.map(code => L(`aej_w_${code}`)).join('; ')}` : ''}`;
-  });
-  const period = (button: HTMLButtonElement): { from: string; to: string } => {
+  const range = (button: HTMLButtonElement): { from: string; to: string } => {
     const form = button.form!, value = (name: string): string => (form.elements.namedItem(name) as HTMLInputElement).value;
     return { from: value('from'), to: value('to') };
   };
+  const downloadAfd = (clock: TimeClockRow, from: string, to: string) => act(async () => saveBlob(await file(`/time/afd?from=${from}&to=${to}&timeClockId=${clock.id}`), `AFD${clock.employerDocument ?? clock.code}REP_P_${from.replace(/-/g, '')}_${to.replace(/-/g, '')}.txt`));
+  const downloadAej = (employer: string, from: string, to: string) => act(async () => {
+    const query = `from=${from}&to=${to}&employerDocument=${encodeURIComponent(employer)}`;
+    const preview = await api<{ filename: string; warnings: string[]; records: Record<string, number> }>(`/time/aej/preview?${query}`);
+    saveBlob(await file(`/time/aej?${query}`), preview.filename);
+    const total = Object.values(preview.records).reduce((sum, count) => sum + count, 0);
+    return `${L('aej_ready', { records: total })}${preview.warnings.length ? ` ${L('attention')}: ${preview.warnings.map(code => L(`aej_w_${code}`)).join('; ')}` : ''}`;
+  });
   return <>
-    {editable && <ClockImport api={api} L={L} act={act} busy={busy} revision={revision} can={can} locale="" />}
-    {editable && <form className="form-grid" key={editing?.id ?? 'new'} onSubmit={event => { const data = formData(event); void act(async () => { await api(editing ? `/time/clocks/${editing.id}` : '/time/clocks', editing ? 'PATCH' : 'POST', { code: text(data.code), name: text(data.name), timeZone: text(data.timeZone), employerDocument: optionalText(data.employerDocument)?.replace(/[.\/\-\s]/g, '').toUpperCase(), employerName: optionalText(data.employerName), inpiRegistration: optionalText(data.inpiRegistration), active: data.active === 'on', ...(editing ? { expectedVersion: editing.version } : {}) }); setEditing(null); }); }}>
+    {editable && <DeviceImport api={api} L={L} act={act} busy={busy} clocks={list.data ?? []} />}
+    {editable && <ClockImport api={api} L={L} act={act} busy={busy} revision={revision} can={can} locale={locale} />}
+    {editable && <form className="form-grid" key={editing?.id ?? 'new'} onSubmit={event => { const data = formData(event); void act(async () => { await api(editing ? `/time/clocks/${editing.id}` : '/time/clocks', editing ? 'PATCH' : 'POST', { code: text(data.code), name: text(data.name), kind: text(data.kind), serialNumber: optionalText(data.serialNumber), timeZone: text(data.timeZone), employerDocument: optionalText(data.employerDocument)?.replace(/[.\/\-\s]/g, '').toUpperCase(), employerName: optionalText(data.employerName), inpiRegistration: optionalText(data.inpiRegistration), active: data.active === 'on', ...(editing ? { expectedVersion: editing.version } : {}) }); setEditing(null); }); }}>
       <h3>{editing ? L('edit') : L('create')}</h3><label>{L('code')}<input name="code" required maxLength={40} defaultValue={editing?.code} /></label><label>{L('name')}<input name="name" required maxLength={120} defaultValue={editing?.name} /></label>
-      <label>{L('time_zone')}<input name="timeZone" required defaultValue={editing?.timeZone ?? 'America/Sao_Paulo'} /></label><label>{L('employer_document')}<input name="employerDocument" inputMode="numeric" defaultValue={editing?.employerDocument ?? ''} /></label>
+      <label>{L('clock_kind')}<select name="kind" defaultValue={editing?.kind ?? 'REP_C'}><option value="REP_C">{L('kind_REP_C')}</option><option value="REP_P">{L('kind_REP_P')}</option></select></label><label>{L('serial')}<input name="serialNumber" maxLength={17} pattern="[0-9A-Za-z]{1,17}" defaultValue={editing?.serialNumber ?? ''} /></label>
+      <label>{L('time_zone')}<input name="timeZone" required defaultValue={editing?.timeZone ?? 'America/Sao_Paulo'} /></label><label>{L('employer_document')}<input name="employerDocument" defaultValue={editing?.employerDocument ?? ''} /></label>
       <label>{L('employer')}<input name="employerName" maxLength={150} defaultValue={editing?.employerName ?? ''} /></label><label>{L('inpi')}<input name="inpiRegistration" maxLength={17} defaultValue={editing?.inpiRegistration ?? ''} /></label><label><input type="checkbox" name="active" defaultChecked={editing?.active ?? true} /> {L('active')}</label>
       <button className="primary" disabled={busy}>{L('save')}</button>{editing && <button type="button" onClick={() => setEditing(null)}>{L('cancel')}</button>}</form>}
-    {editable && <Kiosks api={api} L={L} act={act} busy={busy} revision={revision} can={can} locale="" clocks={list.data ?? []} />}
+    {token && <p role="alert" className="notice">{L('push_token_once', { clock: token.clockCode, token: '' })}<code>{token.token}</code> <button type="button" onClick={() => setToken(null)}>✕</button></p>}
+    {editable && <Unmatched api={api} L={L} revision={revision} locale={locale} />}
     {can('attendance.export') && <p className="muted">{L('afd_note')} {L('aej_note')}</p>}
     {list.error && <p className="notice">{list.error}</p>}
-    <div className="table-scroll"><table><thead><tr><th>{L('code')}</th><th>{L('name')}</th><th>{L('employer')}</th><th>{L('inpi')}</th><th>{L('last_nsr')}</th><th>{L('actions')}</th></tr></thead>
-      <tbody>{list.data?.map(clock => <tr key={clock.id}><td>{clock.code}</td><td>{clock.name}</td><td>{clock.employerName ?? ''} {clock.employerDocument ?? ''}</td><td>{clock.inpiRegistration ?? L('none')}</td><td>{clock.lastNsr}</td><td>
+    <div className="table-scroll"><table><thead><tr><th>{L('code')}</th><th>{L('name')}</th><th>{L('clock_kind')}</th><th>{L('serial')} / {L('inpi')}</th><th>{L('employer')}</th><th>{L('last_nsr')}</th><th>{L('last_seen')}</th><th>{L('unmatched')}</th><th>{L('actions')}</th></tr></thead>
+      <tbody>{list.data?.map(clock => <tr key={clock.id}><td>{clock.code}</td><td>{clock.name}{clock.active ? '' : ` (${L('no')} ${L('active')})`}</td><td>{L(`kind_${clock.kind}`)}</td><td>{clock.kind === 'REP_C' ? clock.serialNumber : clock.inpiRegistration ?? L('none')}</td><td>{clock.employerName ?? ''} {clock.employerDocument ?? ''}</td><td>{clock.lastNsr}</td><td>{dateTime(clock.lastSeenAt, locale)}</td><td>{clock.unmatchedMarks || ''}</td><td>
         {editable && <button onClick={() => setEditing(clock)}>{L('edit')}</button>}
-        {editable && clock.active && <button onClick={() => setAssigning(assigning?.id === clock.id ? null : clock)}>{L('assign_clock')}</button>}
-        {assigning?.id === clock.id && <form className="inline-form" onSubmit={event => assign(event, clock)}>
-          <label>{L('org_units')}<select name="orgUnitIds" multiple size={6} required>{units.data?.map(unit => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label>
-          <label><input type="checkbox" name="includeDescendants" defaultChecked /> {L('include_children')}</label><button className="primary" disabled={busy}>{L('save')}</button></form>}
-        {can('attendance.export') && <form className="inline-form" onSubmit={event => { const data = formData(event); void download(clock, text(data.from), text(data.to)); }}><input type="date" name="from" aria-label={L('from')} required defaultValue={today(-30)} /><input type="date" name="to" aria-label={L('to')} required defaultValue={today()} /><button disabled={busy}>{L('download_afd')}</button>{clock.employerDocument && <button type="button" disabled={busy} onClick={event => { const range = period(event.currentTarget); if (range.from && range.to) void downloadAej(clock.employerDocument!, range.from, range.to); }}>{L('download_aej')}</button>}</form>}
+        {editable && clock.kind === 'REP_C' && <button disabled={busy} onClick={() => void act(async () => { setToken(await api<DevicePushToken>(`/time/clocks/${clock.id}/push-token`, 'POST')); })}>{L('push_token')}</button>}
+        {can('attendance.export') && <form className="inline-form" onSubmit={event => { const data = formData(event); void downloadAfd(clock, text(data.from), text(data.to)); }}><input type="date" name="from" aria-label={L('from')} required defaultValue={today(-30)} /><input type="date" name="to" aria-label={L('to')} required defaultValue={today()} />{clock.kind === 'REP_P' && <button disabled={busy}>{L('download_afd')}</button>}{clock.employerDocument && <button type="button" disabled={busy} onClick={event => { const dates = range(event.currentTarget); if (dates.from && dates.to) void downloadAej(clock.employerDocument!, dates.from, dates.to); }}>{L('download_aej')}</button>}</form>}
       </td></tr>)}</tbody></table></div>
   </>;
 }
 
-/** Hub tablets: each gets a device token shown once; marks land on its REP-P with the tablet's site as the fence. */
-function Kiosks({ api, L, act, busy, revision, clocks }: Shared & { clocks: TimeClockRow[] }) {
-  const list = useWorkspaceData<TimeKiosk[]>(api, '/time/kiosks', revision);
-  const sites = useWorkspaceData<AttendanceSite[]>(api, '/time/sites', revision);
-  const [token, setToken] = useState<TimeKioskActivation | null>(null);
-  const issue = (work: () => Promise<TimeKioskActivation>): Promise<void> => act(async () => { setToken(await work()); }, L('saved'));
-  return <details className="budget-card"><summary>{L('kiosks')} ({list.data?.length ?? 0})</summary>
-    <form className="inline-form" onSubmit={event => { const data = formData(event); void issue(() => api<TimeKioskActivation>('/time/kiosks', 'POST', { code: text(data.code), name: text(data.name), timeClockId: text(data.timeClockId), ...(optionalText(data.siteId) ? { siteId: text(data.siteId) } : {}) })); }}>
-      <label>{L('code')}<input name="code" required maxLength={40} pattern="[A-Za-z0-9_\-]{1,40}" /></label><label>{L('name')}<input name="name" required maxLength={120} /></label>
-      <label>REP-P<select name="timeClockId" required>{clocks.filter(clock => clock.active).map(clock => <option key={clock.id} value={clock.id}>{clock.code} · {clock.name}</option>)}</select></label>
-      <label>{L('site')}<select name="siteId" defaultValue=""><option value="">{L('none')}</option>{sites.data?.map(site => <option key={site.id} value={site.id}>{site.code} · {site.name}</option>)}</select></label>
-      <button className="primary" disabled={busy}>{L('create')}</button></form>
-    {token && <p role="alert" className="notice"><strong>{token.kiosk.code}</strong> · {L('kiosk_token_once', { token: '' })}<code>{token.activationToken}</code> <button type="button" onClick={() => setToken(null)}>✕</button></p>}
-    {list.error && <p className="notice">{list.error}</p>}
-    <div className="table-scroll"><table><thead><tr><th>{L('code')}</th><th>{L('name')}</th><th>REP-P</th><th>{L('active')}</th><th>{L('last_seen')}</th><th>{L('locked_until')}</th><th>{L('actions')}</th></tr></thead>
-      <tbody>{list.data?.map(kiosk => <tr key={kiosk.id}><td>{kiosk.code}</td><td>{kiosk.name}</td><td>{clocks.find(clock => clock.id === kiosk.timeClockId)?.code ?? ''}</td><td>{kiosk.active ? L('yes') : L('no')}</td><td>{dateTime(kiosk.lastSeenAt, 'pt-BR')}</td><td>{kiosk.lockedUntil && new Date(kiosk.lockedUntil) > new Date() ? dateTime(kiosk.lockedUntil, 'pt-BR') : '—'}</td><td>
-        <button disabled={busy} onClick={() => void issue(() => api<TimeKioskActivation>(`/time/kiosks/${kiosk.id}/rotate`, 'POST'))}>{L('rotate_token')}</button>
-        {kiosk.active && <button disabled={busy} onClick={() => void act(() => api(`/time/kiosks/${kiosk.id}/deactivate`, 'POST'))}>{L('deactivate')}</button>}
-      </td></tr>)}</tbody></table></div>
-    <p className="muted"><a href="/kiosk" target="_blank" rel="noreferrer">/kiosk</a></p>
-  </details>;
+/** Upload of a device AFD (ISO 8859-1 text); the server picks the device by the header's serial number. */
+function DeviceImport({ api, L, act, busy, clocks }: Pick<Shared, 'api' | 'L' | 'act' | 'busy'> & { clocks: TimeClockRow[] }) {
+  return <details className="budget-card" open><summary>{L('afd_import')}</summary><p className="muted">{L('afd_import_hint')}</p>
+    <form className="inline-form" onSubmit={event => {
+      event.preventDefault();
+      const form = event.currentTarget, input = form.elements.namedItem('afd') as HTMLInputElement, device = (form.elements.namedItem('timeClockId') as HTMLSelectElement).value;
+      const chosen = input.files?.[0];
+      if (!chosen) return;
+      void act(async () => {
+        const content = new TextDecoder('iso-8859-1').decode(await chosen.arrayBuffer());
+        const result = await api<DeviceIngestResult>('/time/devices/afd', 'POST', { content, ...(device ? { timeClockId: device } : {}) });
+        form.reset();
+        return ingestSummary(L, result);
+      });
+    }}>
+      <label>{L('afd_file')}<input type="file" name="afd" accept=".txt,text/plain" required /></label>
+      <label>{L('tab_clocks')}<select name="timeClockId" defaultValue=""><option value="">{L('serial')}</option>{clocks.filter(clock => clock.kind === 'REP_C').map(clock => <option key={clock.id} value={clock.id}>{clock.code} · {clock.serialNumber}</option>)}</select></label>
+      <button className="primary" disabled={busy}>{L('import_apply')}</button></form></details>;
 }
 
-const IMPORT_COLUMNS = ['code', 'name', 'employerDocument', 'employerName', 'timeZone', 'inpiRegistration', 'orgUnitCode', 'ruleSetCode'] as const;
+function Unmatched({ api, L, revision, locale }: Pick<Shared, 'api' | 'L' | 'revision' | 'locale'>) {
+  const [page, setPage] = useState(1);
+  const data = useWorkspaceData<{ items: TimeMark[]; page: number; pageSize: number; total: number; documents: number }>(api, `/time/marks/unmatched?page=${page}&pageSize=50`, revision);
+  if (!data.data?.total) return null;
+  return <details className="budget-card"><summary>{L('unmatched_title')} ({data.data.total} / {data.data.documents} CPF/PIS)</summary><p className="muted">{L('unmatched_hint')}</p>
+    <div className="table-scroll"><table><thead><tr><th>{L('document')}</th><th>{L('marked_at')}</th><th>{L('nsr')}</th></tr></thead>
+      <tbody>{data.data.items.map(mark => <tr key={mark.id}><td>{mark.document}</td><td>{dateTime(mark.markedAt, locale, mark.timeZone)}</td><td>{mark.nsr}</td></tr>)}</tbody></table></div>
+    <Pager L={L} page={page} total={data.data.total} pageSize={data.data.pageSize} setPage={setPage} /></details>;
+}
+
+const IMPORT_COLUMNS =['code', 'name', 'kind', 'serialNumber', 'employerDocument', 'employerName', 'timeZone', 'inpiRegistration', 'orgUnitCode', 'ruleSetCode'] as const;
 
 /** Parses pasted branch rows (";" or tab separated); a first line starting with a header word is skipped. */
 export function parseClockRows(input: string): ClockImportRow[] {
@@ -511,7 +506,7 @@ function ClockImport({ api, L, act, busy }: Shared) {
   });
   return <details className="budget-card"><summary>{L('import_clocks')}</summary>
     <p className="muted">{L('import_hint')}</p>
-    <textarea aria-label={L('import_clocks')} rows={8} value={source} onChange={event => { setSource(event.target.value); setResult(null); }} placeholder="FIL-SP-001;Filial São Paulo;12.ABC.345/01DE-35;Expresso Ltda;America/Sao_Paulo;;BR-SP-001;CCT-SP" />
+    <textarea aria-label={L('import_clocks')} rows={8} value={source} onChange={event => { setSource(event.target.value); setResult(null); }} placeholder="RC-SP-001;Hub São Paulo;REP_C;00004004330000001;12.ABC.345/01DE-35;Expresso Ltda;America/Sao_Paulo;;BR-SP-001;CCT-SP" />
     <div className="inline-form"><button type="button" disabled={busy || !source.trim()} onClick={() => void run(true)}>{L('validate')}</button><button type="button" className="primary" disabled={busy || !result?.valid || result.dryRun === false} onClick={() => void run(false)}>{L('import_apply')}</button></div>
     {result && result.errors.length > 0 && <div className="table-scroll"><table><thead><tr><th>{L('row')}</th><th>{L('code')}</th><th>{L('reason')}</th></tr></thead><tbody>{result.errors.map(error => <tr key={`${error.row}-${error.error}`}><td>{error.row}</td><td>{error.code}</td><td>{error.error}</td></tr>)}</tbody></table></div>}
   </details>;
@@ -522,45 +517,6 @@ function BankCard({ L, title, statement }: { L: Label; title: string; statement:
     <p>{L('balance')}: <strong>{formatMinutes(statement.balanceMinutes)}</strong>{statement.deficitMinutes > 0 ? ` · ${L('deficit')}: ${formatMinutes(statement.deficitMinutes)}` : ''} · {L('expiring_30')}: {formatMinutes(statement.expiringWithin30DaysMinutes)}</p>
     {statement.lots.length > 0 && <p className="muted">{L('lots')}: {statement.lots.map(lot => `${formatMinutes(lot.remaining)} (${L('expires_on')} ${lot.expiresOn})`).join(' · ')}</p>}
   </article>;
-}
-
-function Overtime({ api, L, act, busy, revision }: Shared) {
-  const [filter, setFilter] = useState({ from: today(-30), to: today(), state: 'PENDING' });
-  const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const data = useWorkspaceData<OvertimePage>(api, `/time/overtime?from=${filter.from}&to=${filter.to}&state=${filter.state}&page=${page}&pageSize=100`, revision);
-  const key = (row: OvertimeRow): string => `${row.employee.id}|${row.workDate}`;
-  const rows = data.data?.items ?? [];
-  const editable = rows.filter(row => !row.locked);
-  const decide = (items: OvertimeRow[], treatment: OvertimeTreatment | 'DEFAULT', authorized: boolean): Promise<void> => act(async () => {
-    await api('/time/overtime/decide', 'POST', { items: items.map(row => ({ employeeId: row.employee.id, workDate: row.workDate, treatment: treatment === 'DEFAULT' ? row.defaultTreatment : treatment, authorized, ...(row.decision?.note ? { note: row.decision.note } : {}) })) });
-    setSelected(new Set());
-  });
-  const chosen = editable.filter(row => selected.has(key(row)));
-  return <>
-    <p className="muted">{L('overtime_note')}</p>
-    <form className="inline-form" onSubmit={event => { const form = formData(event); setFilter({ from: text(form.from), to: text(form.to), state: text(form.state) }); setPage(1); setSelected(new Set()); }}>
-      <label>{L('from')}<input type="date" name="from" defaultValue={filter.from} required /></label><label>{L('to')}<input type="date" name="to" defaultValue={filter.to} required /></label>
-      <label>{L('status')}<select name="state" defaultValue={filter.state}><option value="PENDING">{L('pending')}</option><option value="DECIDED">{L('decided_list')}</option><option value="ALL">{L('all')}</option></select></label><button disabled={busy}>{L('search')}</button></form>
-    {data.error && <p className="notice">{data.error}</p>}
-    {data.data?.truncated && <p className="notice">{L('truncated')}</p>}
-    {chosen.length > 0 && <div className="chart-toolbar"><span>{L('employees_selected', { count: chosen.length })}</span>
-      <button disabled={busy} onClick={() => void decide(chosen, 'DEFAULT', true)}>{L('apply_selected')}: {L('default_treatment')}</button>
-      <button disabled={busy} onClick={() => void decide(chosen, 'PAY', true)}>{L('treat_PAY')}</button>
-      <button disabled={busy || chosen.some(row => row.timeBankMode === 'NONE')} onClick={() => void decide(chosen, 'BANK', true)}>{L('treat_BANK')}</button>
-      <button disabled={busy} onClick={() => void decide(chosen, 'DEFAULT', false)}>{L('unauthorized')}</button></div>}
-    {data.data && (rows.length ? <div className="table-scroll"><table><thead><tr>
-      <th><input type="checkbox" aria-label={L('select_all')} checked={editable.length > 0 && chosen.length === editable.length} onChange={event => setSelected(event.target.checked ? new Set(editable.map(key)) : new Set())} /></th>
-      <th>{L('date')}</th><th>{L('employee')}</th><th>{L('day_type')}</th><th>{L('overtime')}</th><th>{L('rest_work')}</th><th>{L('bank_mode')}</th><th>{L('treatment')}</th><th>{L('authorized')}</th><th>{L('actions')}</th>
-    </tr></thead><tbody>{rows.map(row => <tr key={key(row)}>
-      <td><input type="checkbox" aria-label={`${row.employee.employeeNo} ${row.workDate}`} disabled={row.locked} checked={selected.has(key(row))} onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(key(row)); else next.delete(key(row)); return next; })} /></td>
-      <td>{row.workDate}{row.locked ? ' 🔒' : ''}</td><td>{row.employee.employeeNo} · {row.employee.fullName}</td><td>{row.dayType ? L(`day_${row.dayType}`) : L('none')}</td>
-      <td>{formatMinutes(row.overtimeMinutes)}{row.excessOvertime ? ` ⚠ ${L('v_EXCESS_OVERTIME')}` : ''}</td><td>{formatMinutes(row.restDayWorkMinutes)}</td><td>{L(`bank_${row.timeBankMode}`)}</td>
-      <td>{row.decision ? L(`treat_${row.decision.treatment}`) : `${L('default_treatment')}: ${L(`treat_${row.defaultTreatment}`)}`}</td><td>{row.decision ? (row.decision.authorized ? L('yes') : L('unauthorized')) : '—'}</td>
-      <td>{!row.locked && <><button disabled={busy} onClick={() => void decide([row], 'PAY', row.decision?.authorized ?? true)}>{L('treat_PAY')}</button>{row.timeBankMode !== 'NONE' && <button disabled={busy} onClick={() => void decide([row], 'BANK', row.decision?.authorized ?? true)}>{L('treat_BANK')}</button>}</>}</td>
-    </tr>)}</tbody></table></div> : <p className="muted">{L('empty')}</p>)}
-    {data.data && <Pager L={L} page={page} total={data.data.total} pageSize={data.data.pageSize} setPage={setPage} />}
-  </>;
 }
 
 function Bank({ api, L, act, busy, revision, can }: Shared) {

@@ -978,24 +978,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/attendance/punches": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Current authorized employee scope; mine=true restricts to the linked employee. linked only describes the current account. No employee binding is required for authorized HR scope queries. */
-        get: operations["listPunches"];
-        put?: never;
-        /** @description Only linked ACTIVE/PENDING_EXIT employee. Server time is authoritative. Same UUIDv4 idempotency key/type returns the first fact; different type or an already-recorded company day/type conflicts. */
-        post: operations["createPunch"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/leave-requests": {
         parameters: {
             query?: never;
@@ -4711,21 +4693,6 @@ export interface components {
             employeeNo: string;
             fullName: string;
         };
-        AttendancePunch: {
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            type: "IN" | "OUT";
-            /** Format: date-time */
-            occurredAt: string;
-            source: string;
-            /** Format: date */
-            workDate: string | null;
-            businessTimeZone: string | null;
-            /** Format: date-time */
-            recordedAt: string | null;
-            employee: components["schemas"]["AttendanceEmployee"];
-        };
         LeaveRequestInput: {
             /** Format: uuid */
             leaveTypeId: string;
@@ -4761,8 +4728,6 @@ export interface components {
         AttendanceCorrectionInput: {
             /** Format: date */
             workDate: string;
-            /** @enum {string} */
-            punchType: "IN" | "OUT";
             /** Format: date-time */
             requestedAt: string;
             reason: string;
@@ -4772,8 +4737,11 @@ export interface components {
             id: string;
             /** Format: date */
             workDate: string;
-            /** @enum {string} */
-            punchType: "IN" | "OUT";
+            /**
+             * Format: uuid
+             * @description The ADJUSTMENT time mark created when the correction was approved.
+             */
+            markId: string | null;
             /** Format: date-time */
             requestedAt: string;
             reason: string;
@@ -4785,14 +4753,6 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             employee: components["schemas"]["AttendanceEmployee"];
-        };
-        AttendancePunchPage: {
-            items: components["schemas"]["AttendancePunch"][];
-            page: number;
-            pageSize: number;
-            total: number;
-            linked: boolean;
-            timeZone: string;
         };
         LeaveRequestPage: {
             items: components["schemas"]["LeaveRequest"][];
@@ -9709,69 +9669,6 @@ export interface operations {
                 content?: never;
             };
             /** @description Stale revision or overlapping policy at this scope */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listPunches: {
-        parameters: {
-            query?: {
-                page?: number;
-                pageSize?: number;
-                mine?: boolean;
-                employeeId?: string;
-                from?: string;
-                to?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AttendancePunchPage"];
-                };
-            };
-        };
-    };
-    createPunch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @enum {string} */
-                    type: "IN" | "OUT";
-                    /** Format: uuid */
-                    idempotencyKey: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Success */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AttendancePunch"];
-                };
-            };
-            /** @description Conflicting punch */
             409: {
                 headers: {
                     [name: string]: unknown;

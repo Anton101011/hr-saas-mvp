@@ -43,14 +43,14 @@ export class TimeAejService {
     if ((dateOnly(query.to).getTime() - dateOnly(query.from).getTime()) / dayMs >= MAX_AEJ_DAYS) throw new BadRequestException(`An AEJ covers at most ${MAX_AEJ_DAYS} days; export longer ranges in parts`);
     const document = employerDocument(query.employerDocument)!;
     const tenantId = actor.tenantId;
-    const clocks = await this.prisma.timeClock.findMany({ where: { tenantId, employerDocument: document }, orderBy: { code: 'asc' }, select: { id: true, code: true, employerName: true, inpiRegistration: true, timeZone: true } });
+    const clocks = await this.prisma.timeClock.findMany({ where: { tenantId, employerDocument: document }, orderBy: { code: 'asc' }, select: { id: true, code: true, kind: true, serialNumber: true, employerName: true, inpiRegistration: true, timeZone: true } });
     if (!clocks.length) throw new NotFoundException('No time clock uses this employer CNPJ/CPF');
     const zone = clocks[0].timeZone, clockIds = clocks.map(clock => clock.id);
     const start = zonedInstant(addDays(query.from, -1), 0, zone), end = zonedInstant(addDays(query.to, 2), 0, zone);
     const scope = await this.scopes.where(actor, 'attendance.export');
-    const marks = await this.prisma.timeMark.findMany({ where: { tenantId, timeClockId: { in: clockIds }, markedAt: { gte: start, lt: end }, employee: scope }, select: { employeeId: true, timeClockId: true, markedAt: true, timeZone: true, source: true, status: true, reason: true, disregardReason: true }, orderBy: [{ markedAt: 'asc' }, { nsr: 'asc' }] });
+    const marks = await this.prisma.timeMark.findMany({ where: { tenantId, timeClockId: { in: clockIds }, employeeId: { not: null }, markedAt: { gte: start, lt: end }, employee: scope }, select: { employeeId: true, timeClockId: true, markedAt: true, timeZone: true, source: true, status: true, reason: true, disregardReason: true }, orderBy: [{ markedAt: 'asc' }, { nsr: 'asc' }] });
     const assigned = await this.prisma.employeeTimeProfile.findMany({ where: { tenantId, timeClockId: { in: clockIds }, employee: { AND: [scope, { status: { in: ['ACTIVE', 'PENDING_EXIT'] } }] } }, select: { employeeId: true } });
-    const employeeIds = [...new Set([...assigned.map(row => row.employeeId), ...marks.map(row => row.employeeId)])];
+    const employeeIds = [...new Set([...assigned.map(row => row.employeeId), ...marks.map(row => row.employeeId!)])];
     const [employees, profiles, days, bank, shifts, ruleSets] = await Promise.all([
       this.prisma.employee.findMany({ where: { tenantId, id: { in: employeeIds } }, select: { id: true, employeeNo: true, fullName: true }, orderBy: [{ employeeNo: 'asc' }, { id: 'asc' }] }),
       this.prisma.employeeTimeProfile.findMany({ where: { tenantId, employeeId: { in: employeeIds } }, select: { employeeId: true, documentNumber: true, defaultShiftId: true, ruleSetCode: true } }),
@@ -62,7 +62,7 @@ export class TimeAejService {
     const profileBy = new Map(profiles.map(row => [row.employeeId, row]));
     const warnings: string[] = [];
     // Marks of an employee without CPF cannot be reported; employees who only belong to the clock are left out.
-    const marked = new Set(marks.map(mark => mark.employeeId));
+    const marked = new Set(marks.map(mark => mark.employeeId!));
     const withoutCpf = employees.filter(employee => !profileBy.get(employee.id)?.documentNumber);
     const blocking = withoutCpf.filter(employee => marked.has(employee.id));
     if (blocking.length) throw new UnprocessableEntityException(`${blocking.length} employee(s) with marks have no CPF on their time profile (e.g. ${blocking.slice(0, 3).map(row => row.employeeNo).join(', ')})`);
@@ -73,7 +73,7 @@ export class TimeAejService {
     // ISO 8859-1 cannot carry e.g. CJK names; they would print as "?" and need the registered (Latin) name instead.
     if (reported.some(employee => /[^\x20-\x7E\xA0-\xFF]/.test(employee.fullName))) warnings.push('NON_LATIN_NAMES');
     const repBy = new Map(clocks.map((clock, index) => [clock.id, index + 1]));
-    if (clocks.some(clock => !clock.inpiRegistration?.replace(/\D/g, ''))) warnings.push('NO_INPI');
+    if (clocks.some(clock => clock.kind === 'REP_P' && !clock.inpiRegistration?.replace(/\D/g, ''))) warnings.push('NO_INPI');
 
     // Contractual schedules (record 04) for every shift used, durations with the reduced night hour.
     const shiftBy = new Map(shifts.map(shift => [shift.id, shift]));
@@ -108,10 +108,10 @@ export class TimeAejService {
     };
     const groups = new Map<string, { employeeId: string; workDate: string; items: { at: Date; valid: boolean; zone: string; clockId: string; source: string; reason: string | null }[] }>();
     for (const mark of marks) {
-      const workDate = dayOf(mark.employeeId, mark.markedAt, mark.timeZone);
+      const employeeId = mark.employeeId!, workDate = dayOf(employeeId, mark.markedAt, mark.timeZone);
       if (workDate < query.from || workDate > query.to) continue;
-      const key = `${mark.employeeId}|${workDate}`;
-      const group = groups.get(key) ?? { employeeId: mark.employeeId, workDate, items: [] };
+      const key = `${employeeId}|${workDate}`;
+      const group = groups.get(key) ?? { employeeId, workDate, items: [] };
       group.items.push({ at: mark.markedAt, valid: mark.status === 'VALID', zone: mark.timeZone, clockId: mark.timeClockId, source: mark.source, reason: mark.status === 'VALID' ? mark.reason : mark.disregardReason });
       groups.set(key, group);
     }
@@ -152,7 +152,7 @@ export class TimeAejService {
 
     const program = aejProgram();
     if (!program.developerDocument || !program.developerName || !program.developerEmail) warnings.push('PTRP_DEVELOPER_NOT_CONFIGURED');
-    const content = buildAej({ employer: { document, name: clocks.find(clock => clock.employerName)?.employerName ?? '' }, from: query.from, to: query.to, generatedAt: new Date(), zone, reps: clocks.map(clock => ({ id: repBy.get(clock.id)!, type: 3, number: clock.inpiRegistration ?? '' })), links, schedules: [...usedSchedules.values()], marks: aejMarks, absences, program });
+    const content = buildAej({ employer: { document, name: clocks.find(clock => clock.employerName)?.employerName ?? '' }, from: query.from, to: query.to, generatedAt: new Date(), zone, reps: clocks.map(clock => ({ id: repBy.get(clock.id)!, type: clock.kind === 'REP_C' ? 1 : 3, number: (clock.kind === 'REP_C' ? clock.serialNumber : clock.inpiRegistration) ?? '' })), links, schedules: [...usedSchedules.values()], marks: aejMarks, absences, program });
     if (audited) await this.prisma.auditLog.create({ data: { tenantId, actorUserId: actor.userId, action: 'time.aej.export', resourceType: 'time_clock', resourceId: clocks[0].id, summary: JSON.stringify({ employerDocument: document, from: query.from, to: query.to, employees: links.length, marks: aejMarks.length, warnings }) } });
     return { filename: `AEJ_${document}_${query.from.replace(/-/g, '')}_${query.to.replace(/-/g, '')}.txt`, content, warnings };
   }

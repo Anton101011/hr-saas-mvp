@@ -5,9 +5,8 @@ const origin = process.env.ORGANIZATION_UI_URL || 'http://127.0.0.1:3021';
 const employee = { id: 'e1', employeeNo: 'E100', fullName: '考勤测试员工' };
 const settings = { timeZone: 'UTC', version: 2 };
 const types = [{ id: 'annual', code: 'ANNUAL', name: '当前年假', active: true, version: 1 }, { id: 'disabled', code: 'OLD', name: '已停用假别', active: false, version: 3 }];
-const punches = [{ id: 'old', employee, type: 'IN', occurredAt: '2026-11-01T09:00:00Z', source: 'IOS', workDate: null, businessTimeZone: null, recordedAt: null }];
 const leaves = [], corrections = [], writes = [], reads = [];
-let actor = 'hr', failPunch = true;
+let actor = 'hr';
 async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
@@ -32,17 +31,12 @@ async function main() {
     } else if (path.startsWith('/leave-types/') && method === 'PATCH') {
       const type = types.find(type => type.id === path.split('/')[2]); assert.equal(body.expectedVersion, type.version);
       Object.assign(type, { name: body.name, active: body.active, version: type.version + 1 }); data = type;
-    } else if (['/attendance/punches', '/leave-requests', '/attendance/corrections'].includes(path)) {
-      const items = path === '/attendance/punches' ? punches : path === '/leave-requests' ? leaves : corrections;
+    } else if (['/leave-requests', '/attendance/corrections'].includes(path)) {
+      const items = path === '/leave-requests' ? leaves : corrections;
       if (method === 'GET') {
         assert.equal(url.searchParams.get('pageSize'), '20');
         const visible = actor === 'unlinked' && url.searchParams.get('mine') === 'true' ? [] : items;
         data = { items: visible.slice((Number(url.searchParams.get('page')) - 1) * 20, Number(url.searchParams.get('page')) * 20), page: Number(url.searchParams.get('page')), pageSize: 20, total: visible.length, linked: actor !== 'unlinked', timeZone: settings.timeZone };
-      } else if (path === '/attendance/punches') {
-        assert.deepEqual(Object.keys(body).sort(), ['idempotencyKey', 'type']);
-        assert.match(body.idempotencyKey, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-        if (failPunch) { failPunch = false; status = 503; data = { code: 'INTERNAL_ERROR' }; }
-        else { data = { id: 'new', employee, type: body.type, occurredAt: new Date().toISOString(), source: 'SELF_SERVICE', workDate: '2026-11-15', businessTimeZone: settings.timeZone, recordedAt: new Date().toISOString() }; items.push(data); status = 201; }
       } else {
         assert.equal('employeeId' in body, false); assert.equal('status' in body, false);
         assert.match(body.startAt || body.requestedAt, /[+-]\d\d:\d\d$/);
@@ -60,15 +54,8 @@ async function main() {
   try {
     await page.goto(`${origin}/attendance`); await login('hr');
     const panel = page.getByRole('region', { name: '考勤与假期', exact: true });
-    await panel.getByText(/记录业务日[:：]\s*旧记录未保存/).waitFor();
-    await button(panel, '上班打卡').click(); await panel.getByText('暂时无法完成请求，请稍后重试。', { exact: true }).waitFor();
-    const meReads = reads.filter(item => item.path === '/me').length;
-    await button(panel, '上班打卡').click(); await panel.getByText(/来源 本人打卡/).waitFor();
-    assert.equal(writes[0].body.idempotencyKey, writes[1].body.idempotencyKey);
-    assert.equal(reads.filter(item => item.path === '/me').length, meReads, 'attendance writes only refresh local data');
-    await panel.getByLabel('公司日期从', { exact: true }).fill('2026-11-01'); await panel.getByLabel('公司日期至', { exact: true }).fill('2026-11-15');
-    await Promise.all([page.waitForResponse(response => response.url().includes('from=2026-11-01') && response.url().includes('to=2026-11-15')), button(panel, '查询打卡日期').click()]);
-    await Promise.all([page.waitForResponse(response => response.url().includes('/attendance/punches?mine=false')), button(panel, '查看授权范围记录').click()]);
+    await panel.getByRole('form', { name: '本人请假申请', exact: true }).waitFor();
+    await Promise.all([page.waitForResponse(response => response.url().includes('/leave-requests?mine=false')), button(panel, '查看授权范围记录').click()]);
     await button(panel, '返回本人记录').click();
     await button(panel, '请假').click();
     const leaveForm = panel.getByRole('form', { name: '本人请假申请', exact: true });
@@ -99,11 +86,11 @@ async function main() {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `No document overflow at ${width}px`);
     }
     await page.setViewportSize({ width: 1440, height: 1100 }); await button(page, '退出登录').click(); await login('unlinked');
-    await panel.getByText(/账号尚未绑定员工档案/).waitFor(); await button(panel, '打卡记录').click(); assert.equal(await button(panel, '上班打卡').isDisabled(), true);
+    await panel.getByText(/账号尚未绑定员工档案/).waitFor();
     await button(page, '退出登录').click(); const count = reads.filter(item => item.path.startsWith('/attendance')).length; await login('denied');
     await page.getByText('暂无此页面权限', { exact: true }).waitFor(); assert.equal(reads.filter(item => item.path.startsWith('/attendance')).length, count);
     assert.deepEqual(errors, []);
-    console.log('MILESTONE: 打卡幂等重试、本人申请撤回、范围查询、总部配置、窄屏和权限验证 PASS');
+    console.log('MILESTONE: 本人申请撤回、范围查询、总部配置、窄屏和权限验证 PASS');
   } catch (error) { await page.screenshot({ path: '/tmp/attendance-browser-failure.png', fullPage: true }); throw error; }
   finally { await browser.close(); }
 }

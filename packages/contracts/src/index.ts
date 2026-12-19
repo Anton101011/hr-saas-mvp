@@ -110,9 +110,7 @@ export type LeavePolicyInput = components['schemas']['LeavePolicyInput'];
 
 export type AttendanceEmployee = components['schemas']['AttendanceEmployee'];
 
-export type AttendancePunch = components['schemas']['AttendancePunch'];
 
-export type AttendancePunchPage = components['schemas']['AttendancePunchPage'];
 
 export type LeaveRequestInput = components['schemas']['LeaveRequestInput'];
 
@@ -190,12 +188,12 @@ export type LearningAudienceRule = components['schemas']['LearningAudienceRule']
 export type LearningAudienceSegment = components['schemas']['LearningAudienceSegment'];
 export type LearningAudienceSegmentInput = components['schemas']['LearningAudienceSegmentInput'];
 
-// ---- Time clock (REP-P, Portaria MTP 671/2021) ----
-export type TimeMarkSource = 'MOBILE' | 'WEB' | 'KIOSK' | 'IMPORT' | 'ADJUSTMENT';
-export type TimeMarkWarning = 'OFFLINE' | 'NO_LOCATION' | 'OUTSIDE_FENCE' | 'LOW_GPS_ACCURACY';
-export type TimeMark = { id: UUID; nsr: number; timeClockId: UUID; markedAt: string; recordedAt: string; timeZone: string; source: TimeMarkSource; online: boolean; latitude: number | null; longitude: number | null; accuracyMeters: number | null; siteId: UUID | null; distanceMeters: number | null; withinFence: boolean | null; warnings: TimeMarkWarning[]; hash: string; status: 'VALID' | 'DISREGARDED'; reason: string | null; disregardReason: string | null; disregardedAt: string | null; employee: { id: UUID; employeeNo: string; fullName: string } };
-export type TimeMarkReceipt = TimeMark & { receipt: { employerName: string | null; employerDocument: string | null; inpiRegistration: string | null; clockCode: string | null; employeeName: string; employeeDocument: string | null; nsr: number; localTime: string; hash: string } };
-export type TimeMarkInput = { idempotencyKey: UUID; markedAt?: string; offline?: boolean; latitude?: number; longitude?: number; accuracyMeters?: number; deviceId?: string; source?: 'MOBILE' | 'WEB' | 'KIOSK' };
+// ---- Time clock: REP-C devices and our REP-P (Portaria MTP 671/2021) ----
+export type TimeMarkSource = 'MOBILE' | 'WEB' | 'DEVICE' | 'KIOSK' | 'IMPORT' | 'ADJUSTMENT';
+export type TimeMarkWarning = 'OFFLINE' | 'NO_LOCATION' | 'OUTSIDE_FENCE' | 'LOW_GPS_ACCURACY' | 'UNKNOWN_EMPLOYEE';
+export type TimeMark = { id: UUID; nsr: number | null; timeClockId: UUID; document: string | null; markedAt: string; recordedAt: string; timeZone: string; source: TimeMarkSource; online: boolean; latitude: number | null; longitude: number | null; accuracyMeters: number | null; siteId: UUID | null; distanceMeters: number | null; withinFence: boolean | null; warnings: TimeMarkWarning[]; hash: string; status: 'VALID' | 'DISREGARDED'; reason: string | null; disregardReason: string | null; disregardedAt: string | null; employee: { id: UUID; employeeNo: string; fullName: string } | null };
+export type TimeMarkReceipt = TimeMark & { receipt: { employerName: string | null; employerDocument: string | null; inpiRegistration: string | null; clockCode: string | null; employeeName: string; employeeDocument: string | null; nsr: number | null; localTime: string; hash: string } };
+export type TimeMarkInput = { idempotencyKey: UUID; markedAt?: string; offline?: boolean; latitude?: number; longitude?: number; accuracyMeters?: number; deviceId?: string; source?: 'MOBILE' | 'WEB' };
 export type TimeMarkSyncResult = { results: { idempotencyKey: UUID; ok: boolean; mark?: TimeMarkReceipt; error?: string }[]; accepted: number; rejected: number };
 export type AttendanceSite = { id: UUID; code: string; name: string; latitude: number; longitude: number; radiusMeters: number; timeZone: string; countryCode?: string; stateCode?: string; cityCode?: string; orgUnitId?: UUID | null; active?: boolean; version?: number };
 export type ShiftDefinition = { id: UUID; code: string; name: string; startTime: string; endTime: string; breakMinutes: number; breakStartTime: string | null; active: boolean; version: number };
@@ -209,17 +207,14 @@ export type MyAttendanceDays = { items: AttendanceDayResult[]; linked: boolean; 
 export type AttendancePeriod = { id: UUID; code: string; startDate: string; endDate: string; status: 'OPEN' | 'REVIEW' | 'CLOSED' | 'EXPORTED'; version: number; closedAt: string | null };
 export type AttendanceRuleSet = { id: UUID; code: string; effectiveFrom: string; params: Record<string, unknown>; legalReview: string; name: string | null; unionName: string | null; agreementRef: string | null; validUntil: string | null; current: boolean; expired: boolean; employees: number; version: number };
 export type AttendanceRuleSetList = { defaults: Record<string, unknown>; items: AttendanceRuleSet[]; unconfigured: { code: string; employees: number }[] };
-export type ClockImportRow = { code: string; name: string; timeZone?: string; employerDocument?: string; employerName?: string; inpiRegistration?: string; orgUnitCode?: string; ruleSetCode?: string; active?: boolean };
+export type ClockKind = 'REP_P' | 'REP_C';
+export type ClockImportRow = { code: string; name: string; kind?: ClockKind; serialNumber?: string; timeZone?: string; employerDocument?: string; employerName?: string; inpiRegistration?: string; orgUnitCode?: string; ruleSetCode?: string; active?: boolean };
 export type ClockImportResult = { dryRun: boolean; valid: boolean; created: number; updated: number; assignedEmployees: number; errors: { row: number; code: string; error: string }[]; rows: { row: number; code: string; action: 'CREATE' | 'UPDATE' }[] };
-export type TimeKiosk = { id: UUID; code: string; name: string; timeClockId: UUID; siteId: UUID | null; active: boolean; lockedUntil: string | null; lastSeenAt: string | null; createdAt: string; version: number };
-export type TimeKioskActivation = { kiosk: TimeKiosk; activationToken: string };
-export type KioskSession = { code: string; name: string; clock: { code: string; name: string; employerName: string | null }; site: { code: string; name: string } | null; timeZone: string; serverTime: string };
-export type KioskPinStatus = { linked: boolean; pinSet: boolean; lockedUntil: string | null };
-export type TimeClock = { id: UUID; code: string; name: string; employerDocument: string | null; employerName: string | null; inpiRegistration: string | null; timeZone: string; lastNsr: number; active: boolean; version: number };
+export type TimeClock = { id: UUID; code: string; name: string; kind: ClockKind; serialNumber: string | null; employerDocument: string | null; employerName: string | null; inpiRegistration: string | null; timeZone: string; lastNsr: number; lastSeenAt: string | null; hasPushToken: boolean; unmatchedMarks: number; active: boolean; version: number };
+/** Result of a REP-C AFD import or push: idempotent per (device, NSR). */
+export type DeviceIngestResult = { clockCode: string; format: '671' | '1510' | null; records: number; marks: number; inserted: number; duplicates: number; conflicts: number[]; unmatchedDocuments: number; rejected: { line: number; code: string }[]; warnings: { code: 'CRC_MISMATCH' | 'NSR_GAP' | 'NSR_SEQUENCE' | 'CLOSED_PERIOD'; count?: number; from?: number; to?: number }[]; recomputedDays: number };
+export type DevicePushToken = { clockCode: string; token: string };
 export type TimeBankMode = 'NONE' | 'MONTHLY' | 'INDIVIDUAL_6M' | 'COLLECTIVE_12M';
-export type OvertimeTreatment = 'PAY' | 'BANK';
-export type OvertimeRow = { employee: { id: UUID; employeeNo: string; fullName: string }; workDate: string; dayType: string | null; status: AttendanceDayStatus; overtimeMinutes: number; restDayWorkMinutes: number; workedMinutes: number; locked: boolean; excessOvertime: boolean; timeBankMode: TimeBankMode; defaultTreatment: OvertimeTreatment; decision: { treatment: OvertimeTreatment; authorized: boolean; note: string | null; decidedAt: string; version: number } | null };
-export type OvertimePage = ApiPage<OvertimeRow> & { truncated: boolean };
 export type TimeBankLot = { earnedOn: string; expiresOn: string; remaining: number };
 export type TimeBankEntry = { id: UUID; workDate: string; kind: 'CREDIT' | 'DEBIT' | 'PAYOUT' | 'ADJUST'; minutes: number; expiresOn: string | null; periodId: UUID | null; reason: string | null; createdAt: string };
 export type TimeBankStatement = { timeBankMode: TimeBankMode; balanceMinutes: number; deficitMinutes: number; lots: TimeBankLot[]; expiringWithin30DaysMinutes: number; entries: TimeBankEntry[] };

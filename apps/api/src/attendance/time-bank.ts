@@ -10,7 +10,6 @@ import { addDays, RuleParams } from './time-engine';
 
 export const TIME_BANK_MODES = ['NONE', 'MONTHLY', 'INDIVIDUAL_6M', 'COLLECTIVE_12M'] as const;
 export type TimeBankMode = typeof TIME_BANK_MODES[number];
-export type OvertimeTreatmentKind = 'PAY' | 'BANK';
 export type BankEntryKind = 'CREDIT' | 'DEBIT' | 'PAYOUT' | 'ADJUST';
 
 export interface BankRules {
@@ -118,7 +117,7 @@ export interface BankDayInput {
 
 export interface PeriodBankPlan {
   entries: LedgerEntry[];
-  /** Overtime minutes payroll pays this period (paid days + expired bank payouts). */
+  /** Overtime minutes payroll pays this period (unbanked overtime + expired bank payouts). */
   payOvertimeMinutes: number;
   /** Part of payOvertimeMinutes beyond the CCT's daily second-tier threshold (paid at the tier-2 premium). */
   payOvertimeTier2Minutes: number;
@@ -136,7 +135,7 @@ export interface PeriodBankPlan {
  * Plans one period's bank movements. Days are processed in date order so a debit can only use what exists by then;
  * credits still open after their expiry date are paid out at the period end.
  */
-export function planPeriodBank(input: { mode: TimeBankMode; rules: BankRules; days: BankDayInput[]; treatments: Map<string, OvertimeTreatmentKind>; prior: LedgerEntry[]; periodEnd: string; tier2AfterMinutes?: number }): PeriodBankPlan {
+export function planPeriodBank(input: { mode: TimeBankMode; rules: BankRules; days: BankDayInput[]; maxBankableMinutes: number; prior: LedgerEntry[]; periodEnd: string; tier2AfterMinutes?: number }): PeriodBankPlan {
   const { mode, rules } = input;
   const tier2After = input.tier2AfterMinutes ?? 0;
   const plan: PeriodBankPlan = { entries: [], payOvertimeMinutes: 0, payOvertimeTier2Minutes: 0, payRestDayMinutes: 0, bankedMinutes: 0, debitedMinutes: 0, expiredPayoutMinutes: 0, uncoveredShortfallMinutes: 0, closingBalanceMinutes: 0 };
@@ -153,20 +152,21 @@ export function planPeriodBank(input: { mode: TimeBankMode; rules: BankRules; da
   const days = [...input.days].sort((a, b) => a.workDate.localeCompare(b.workDate));
   for (const day of days) {
     if (mode !== 'NONE') expireBefore(day.workDate);
-    const treatment = mode === 'NONE' ? 'PAY' : input.treatments.get(day.workDate) ?? 'BANK';
-    const restDay = day.restDayWorkMinutes;
-    const bankable = day.overtimeMinutes + (rules.includeRestDayWork ? restDay : 0);
-    if (treatment === 'BANK' && bankable > 0) {
-      const minutes = Math.round(bankable * rules.creditPercent / 100), expiresOn = bankExpiry(mode, day.workDate);
+    // The agreement decides, not a per-day choice: members bank, others are paid. Only overtime within the legal daily
+    // limit (art. 59 caput/§2: at most 2 h, 10 h a day) can be compensated; the excess is always paid.
+    const banked = mode === 'NONE' ? 0 : Math.min(day.overtimeMinutes, input.maxBankableMinutes);
+    const restDay = day.restDayWorkMinutes, restBanked = mode !== 'NONE' && rules.includeRestDayWork ? restDay : 0;
+    const paid = day.overtimeMinutes - banked;
+    if (banked + restBanked > 0) {
+      const minutes = Math.round((banked + restBanked) * rules.creditPercent / 100), expiresOn = bankExpiry(mode, day.workDate);
       credit(state, day.workDate, expiresOn, minutes);
       plan.entries.push({ workDate: day.workDate, kind: 'CREDIT', minutes, expiresOn });
       plan.bankedMinutes += minutes;
-      if (!rules.includeRestDayWork) plan.payRestDayMinutes += restDay;
-    } else {
-      plan.payOvertimeMinutes += day.overtimeMinutes;
-      if (tier2After > 0) plan.payOvertimeTier2Minutes += Math.max(0, day.overtimeMinutes - tier2After);
-      plan.payRestDayMinutes += restDay;
     }
+    plan.payOvertimeMinutes += paid;
+    // The paid part is the top of the day's overtime, so the second tier comes out of it first.
+    if (tier2After > 0) plan.payOvertimeTier2Minutes += Math.min(paid, Math.max(0, day.overtimeMinutes - tier2After));
+    plan.payRestDayMinutes += restDay - restBanked;
     const rawShortfall = day.lateMinutes + day.earlyLeaveMinutes + day.absenceMinutes;
     if (mode === 'NONE') { plan.uncoveredShortfallMinutes += rawShortfall; continue; }
     const compensation = day.dayType === 'COMPENSATION' && day.status === 'REST' ? day.compensationMinutes : 0;

@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, P
 import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedOnly, CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import { ActorContext } from '../auth/auth.types';
-import { AttendanceListQuery, AttendanceSettingsInput, CorrectionInput, LeaveBalanceAdjustmentInput, LeaveBalanceEmployeesQuery, LeaveBalanceEntriesQuery, LeaveBalanceImportInput, LeaveBalanceImportPreviewInput, LeaveInput, LeavePolicyDraftUpdateInput, LeavePolicyInput, LeaveTypeInput, LeaveTypeUpdateInput, LeaveTypesQuery, PunchInput, PunchListQuery, PublishCalendarVersionInput, PublishLeavePolicyInput, WorkCalendarDraftUpdateInput, WorkCalendarInput, WorkCalendarVersionInput } from './attendance.dto';
+import { AttendanceListQuery, AttendanceSettingsInput, CorrectionInput, LeaveBalanceAdjustmentInput, LeaveBalanceEmployeesQuery, LeaveBalanceEntriesQuery, LeaveBalanceImportInput, LeaveBalanceImportPreviewInput, LeaveInput, LeavePolicyDraftUpdateInput, LeavePolicyInput, LeaveTypeInput, LeaveTypeUpdateInput, LeaveTypesQuery, PublishCalendarVersionInput, PublishLeavePolicyInput, WorkCalendarDraftUpdateInput, WorkCalendarInput, WorkCalendarVersionInput } from './attendance.dto';
 import { AttendanceService } from './attendance.service';
 import { LeaveConfigurationService } from './leave-configuration.service';
 
@@ -54,10 +54,6 @@ export class AttendanceController {
   importOpeningLeaveBalances(@CurrentActor() actor: ActorContext, @Body() input: LeaveBalanceImportInput) { return this.attendance.importOpeningLeaveBalances(actor, input); }
   @Get('me/leave-balances') @Header('Cache-Control', 'no-store') @RequirePermissions('leave.read_self')
   myLeaveBalances(@CurrentActor() actor: ActorContext, @Query() query: LeaveBalanceEntriesQuery) { return this.attendance.myLeaveBalances(actor, query); }
-  @Get('attendance/punches') @RequirePermissions('attendance.read')
-  punches(@CurrentActor() actor: ActorContext, @Query() query: PunchListQuery) { return this.attendance.punches(actor, query); }
-  @Post('attendance/punches') @RequirePermissions('attendance.punch')
-  punch(@CurrentActor() actor: ActorContext, @Body() input: PunchInput) { return this.attendance.punch(actor, input); }
   @Get('leave-requests') @RequirePermissions('leave.read')
   leaves(@CurrentActor() actor: ActorContext, @Query() query: AttendanceListQuery) { return this.attendance.leaves(actor, query); }
   @Post('leave-requests') @RequirePermissions('leave.create')

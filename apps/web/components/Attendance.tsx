@@ -1,11 +1,11 @@
 'use client';
-import { useRef, useState } from 'react';
-import type { AttendanceSettings, LeaveType, AttendancePunchPage, LeaveRequestPage, AttendanceCorrectionPage } from '@northstar/contracts';
+import { useState } from 'react';
+import type { AttendanceSettings, LeaveType, LeaveRequestPage, AttendanceCorrectionPage } from '@northstar/contracts';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
 import { LeaveAdminConfiguration } from './LeaveAdminConfiguration';
 import { useLocale } from './i18n/LocaleProvider';
 
-type Section = 'records' | 'leave' | 'correction' | 'settings';
+type Section = 'leave' | 'correction' | 'settings';
 const statuses: Record<string, string> = { PENDING: 'attendance.pending', APPROVED: 'attendance.approved', REJECTED: 'attendance.rejected', WITHDRAWN: 'attendance.withdrawn' };
 const ledgerSources: Record<string, string> = { INITIAL_BALANCE_IMPORT: 'leave.source.initial_balance_import', MANUAL_ADMIN: 'leave.source.manual_admin', LEAVE_REQUEST: 'leave.source.leave_request', LEAVE_WITHDRAWAL: 'leave.source.leave_withdrawal', LEAVE_DECISION: 'leave.source.leave_decision' };
 const date = (value: string, locale = 'pt-BR') => new Date(value).toLocaleString(locale);
@@ -23,7 +23,7 @@ function reason(value: unknown, locale: string) {
   if (text.length < 1 || text.length > 1000) throw Error(locale === 'pt-BR' ? 'O motivo deve conter de 1 a 1.000 caracteres.' : '原因需填写 1 至 1000 个字符。');
   return text;
 }
-export function Attendance({ api, permissionCodes, employeeId, canManageSettings = false, initialSection = 'records' }: {
+export function Attendance({ api, permissionCodes, employeeId, canManageSettings = false, initialSection = 'leave' }: {
   api: WorkspaceApi; permissionCodes: string[]; employeeId: string | null; canManageSettings?: boolean; initialSection?: Section;
 }) {
   const { locale, t } = useLocale();
@@ -35,17 +35,14 @@ export function Attendance({ api, permissionCodes, employeeId, canManageSettings
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [range, setRange] = useState({ from: '', to: '' });
-  const nonces = useRef<Partial<Record<'IN' | 'OUT', string>>>({});
   const can = (code: string) => permissionCodes.includes(code);
   const query = `mine=${mine}&page=${page}&pageSize=20`;
   const settings = useWorkspaceData<AttendanceSettings>(api, '/attendance/settings', revision);
   const types = useWorkspaceData<LeaveType[]>(api, canManageSettings || ['leave.read', 'leave.create', 'leave.read_self', 'attendance.read', 'attendance.correct'].some(can) ? `/leave-types${canManageSettings ? '?includeInactive=true' : ''}` : null, revision);
-  const punches = useWorkspaceData<AttendancePunchPage>(api, section === 'records' && can('attendance.read') ? `/attendance/punches?${query}${range.from ? `&from=${range.from}` : ''}${range.to ? `&to=${range.to}` : ''}` : null, revision);
   const leaves = useWorkspaceData<LeaveRequestPage>(api, section === 'leave' && can('leave.read') ? `/leave-requests?${query}` : null, revision);
   const ownBalance = useWorkspaceData<{ linked: boolean; balances: { leaveTypeId: string; unit: string; balance: number }[]; entries: { id: string; kind: string; unit: string; delta: string | number; reason: string | null; createdAt: string; actorUserId: string | null; actor: { displayName: string } | null; sourceType: string; sourceId: string | null; leaveType: { code: string; name: string } }[]; entriesTotal: number; entriesPage: number; entriesPageSize: number }>(api, section === 'leave' && can('leave.read_self') ? `/me/leave-balances?page=${balancePage}&pageSize=10` : null, revision);
   const corrections = useWorkspaceData<AttendanceCorrectionPage>(api, section === 'correction' && can('attendance.read') ? `/attendance/corrections?${query}` : null, revision);
-  const current = section === 'records' ? punches : section === 'leave' ? leaves : corrections;
+  const current = section === 'leave' ? leaves : corrections;
   const act = async (work: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true); setError(''); setMessage('');
@@ -53,34 +50,17 @@ export function Attendance({ api, permissionCodes, employeeId, canManageSettings
     catch (failure) { setError(failure instanceof Error ? failure.message : t(locale, 'attendance.operation_failed')); }
     finally { setBusy(false); }
   };
-  const punch = (type: 'IN' | 'OUT') => act(async () => {
-    const idempotencyKey = nonces.current[type] ??= crypto.randomUUID();
-    await api('/attendance/punches', 'POST', { type, idempotencyKey });
-    delete nonces.current[type];
-  });
   const refresh = () => { setError(''); setMessage(''); setRevision(value => value + 1); };
   const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return <section className="panel" aria-label={t(locale, 'attendance.title')}>
     <div className="panel-heading"><h2>{t(locale, 'attendance.title')}</h2><button disabled={busy} onClick={refresh}>{t(locale, 'attendance.refresh')}</button></div>
     <p className="muted">{t(locale, 'attendance.help', { timeZone: settings.data?.timeZone ?? t(locale, 'attendance.loading_timezone'), deviceZone: localZone })}</p>
     {!employeeId && <p className="notice">{t(locale, 'attendance.unlinked')}</p>}
-    <div className="chart-toolbar">{([['records', 'attendance.records_tab'], ['leave', 'attendance.leave_tab'], ['correction', 'attendance.correction_tab'], ...(canManageSettings ? [['settings', 'attendance.settings_tab']] : [])] as [Section, string][]).map(([key, label]) => <button key={key} aria-pressed={section === key} disabled={busy} onClick={() => { setSection(key); setPage(1); setError(''); setMessage(''); }}>{t(locale, label)}</button>)}</div>
+    <div className="chart-toolbar">{([['leave', 'attendance.leave_tab'], ['correction', 'attendance.correction_tab'], ...(canManageSettings ? [['settings', 'attendance.settings_tab']] : [])] as [Section, string][]).map(([key, label]) => <button key={key} aria-pressed={section === key} disabled={busy} onClick={() => { setSection(key); setPage(1); setError(''); setMessage(''); }}>{t(locale, label)}</button>)}</div>
     {[error, settings.error, types.error, current.error, ownBalance.error].filter(Boolean).map((text, index) => <p role="alert" className="notice" key={index}>{text}</p>)}
     {message && <p role="status">{message}</p>}
     {section !== 'settings' && <>
       <div className="chart-toolbar"><button disabled={busy} aria-pressed={!mine} onClick={() => { setMine(value => !value); setPage(1); }}>{t(locale, mine ? 'attendance.scope_authorized' : 'attendance.scope_self')}</button></div>
-      {section === 'records' && <>
-        {can('attendance.punch') && <div className="chart-toolbar"><button className="primary" disabled={busy || !employeeId} onClick={() => punch('IN')}>{t(locale, 'attendance.punch_in')}</button><button disabled={busy || !employeeId} onClick={() => punch('OUT')}>{t(locale, 'attendance.punch_out')}</button></div>}
-        <form className="inline-form" onSubmit={event => {
-          const data = formData(event), from = String(data.from || ''), to = String(data.to || '');
-          if (from && to && (to < from || (Date.parse(to) - Date.parse(from)) / 86400000 >= 366)) { setError(t(locale, 'attendance.query_order_error')); return; }
-          setRange({ from, to }); setPage(1); setError('');
-        }}><label>{t(locale, 'attendance.company_date_from')}<input type="date" name="from" /></label><label>{t(locale, 'attendance.company_date_to')}<input type="date" name="to" /></label><button disabled={busy}>{t(locale, 'attendance.query_dates')}</button></form>
-        {punches.data?.items.map(item => <article className="budget-card" key={item.id}>
-          <h3>{item.employee.fullName} · {item.employee.employeeNo} · {t(locale, item.type === 'IN' ? 'attendance.clock_in' : 'attendance.clock_out')}</h3><p>{date(item.occurredAt, locale)} · {t(locale, 'attendance.source')} {item.source === 'CORRECTION' ? t(locale, 'attendance.approved_correction') : item.source === 'SELF_SERVICE' ? t(locale, 'attendance.self_service') : item.source}</p>
-          <p>{t(locale, 'attendance.work_date')}: {item.workDate ?? t(locale, 'attendance.legacy_missing')} · {t(locale, 'attendance.timezone_snapshot')}: {item.businessTimeZone ?? t(locale, 'attendance.legacy_unknown')} · {t(locale, 'attendance.recorded_at')}: {item.recordedAt ? date(item.recordedAt, locale) : t(locale, 'attendance.legacy_unknown')}</p>
-        </article>)}
-      </>}
       {section === 'leave' && <>
         {can('leave.read_self') && ownBalance.data?.linked && <section className="budget-card" aria-label={t(locale, 'leave.self_balance')}><h3>{t(locale, 'leave.self_balance')}</h3><p>{ownBalance.data.balances.map(item => { const type = types.data?.find(value => value.id === item.leaveTypeId); return `${type?.name ?? item.leaveTypeId} (${itemUnit(item.unit, locale)}): ${item.balance}`; }).join('　·　') || t(locale, 'leave.no_balance')}</p><details><summary>{t(locale, 'leave.balance_ledger', { total: ownBalance.data.entriesTotal, count: ownBalance.data.entries.length })}</summary>{ownBalance.data.entries.map(entry => <p key={entry.id}>{new Date(entry.createdAt).toLocaleString(locale)} · {entry.leaveType.name} ({itemUnit(entry.unit, locale)}) · {entry.kind} · {entry.delta} · {entry.reason ?? ''} · {t(locale, 'leave.ledger_actor')}: {entry.actor?.displayName ?? entry.actorUserId ?? t(locale, 'leave.ledger_system_actor')} · {t(locale, 'leave.ledger_source')}: {t(locale, ledgerSources[entry.sourceType] ?? entry.sourceType)} {entry.sourceId ?? ''}</p>)}</details><nav className="chart-toolbar" aria-label={t(locale, 'leave.ledger_paging')}><span>{t(locale, 'leave.ledger_page', { page: ownBalance.data.entriesPage, pages: Math.max(1, Math.ceil(ownBalance.data.entriesTotal / ownBalance.data.entriesPageSize)) })}</span><button type="button" disabled={balancePage <= 1 || ownBalance.loading} onClick={() => setBalancePage(value => value - 1)}>{t(locale, 'attendance.previous')}</button><button type="button" disabled={!ownBalance.data.entries.length || balancePage >= Math.ceil(ownBalance.data.entriesTotal / ownBalance.data.entriesPageSize) || ownBalance.loading} onClick={() => setBalancePage(value => value + 1)}>{t(locale, 'attendance.next')}</button></nav></section>}
         {can('leave.read_self') && ownBalance.data?.linked === false && <p className="notice">{t(locale, 'leave.unlinked')}</p>}
@@ -101,10 +81,10 @@ export function Attendance({ api, permissionCodes, employeeId, canManageSettings
           void act(async () => {
             const requestedAt = attendanceLocalDateTime(String(data.requestedAt), locale);
             if (new Date(requestedAt) > new Date()) throw Error(t(locale, 'attendance.time_not_future'));
-            await api('/attendance/corrections', 'POST', { workDate: data.workDate, punchType: data.punchType, requestedAt, reason: reason(data.reason, locale) }); form?.reset();
+            await api('/attendance/corrections', 'POST', { workDate: data.workDate, requestedAt, reason: reason(data.reason, locale) }); form?.reset();
           });
-        }}><h3>{t(locale, 'attendance.request_correction')}</h3><label>{t(locale, 'attendance.business_date')}<input name="workDate" type="date" required /></label><label>{t(locale, 'attendance.correction_type')}<select name="punchType" aria-label={t(locale, 'attendance.correction_type')}><option value="IN">{t(locale, 'attendance.clock_in')}</option><option value="OUT">{t(locale, 'attendance.clock_out')}</option></select></label><label>{t(locale, 'attendance.correction_time')}<input name="requestedAt" type="datetime-local" required /></label><label>{t(locale, 'attendance.correction_reason')}<input name="reason" required minLength={1} maxLength={1000} /></label><button className="primary" disabled={busy || !employeeId}>{t(locale, 'attendance.submit_correction')}</button></form>}
-        {corrections.data?.items.map(item => <article className="budget-card" key={item.id}><h3>{item.employee.fullName} · {item.employee.employeeNo} · {locale === 'pt-BR' ? 'Correção de' : '补'}{t(locale, item.punchType === 'IN' ? 'attendance.clock_in' : 'attendance.clock_out')}</h3><p>{t(locale, statuses[item.status] ?? item.status)} · {date(item.requestedAt, locale)}</p><p>{t(locale, 'attendance.work_date')} {item.workDate} · {t(locale, 'attendance.timezone_snapshot')} {item.businessTimeZone ?? t(locale, 'attendance.legacy_unknown')}</p><p>{item.reason}</p>{item.employee.id === employeeId && item.status === 'PENDING' && can('attendance.correct') && <button disabled={busy} onClick={() => act(() => api(`/attendance/corrections/${item.id}/withdraw`, 'POST'))}>{locale === 'pt-BR' ? 'Retirar solicitação' : '撤回补卡'}</button>}</article>)}
+        }}><h3>{t(locale, 'attendance.request_correction')}</h3><label>{t(locale, 'attendance.business_date')}<input name="workDate" type="date" required /></label><label>{t(locale, 'attendance.correction_time')}<input name="requestedAt" type="datetime-local" required /></label><label>{t(locale, 'attendance.correction_reason')}<input name="reason" required minLength={1} maxLength={1000} /></label><button className="primary" disabled={busy || !employeeId}>{t(locale, 'attendance.submit_correction')}</button></form>}
+        {corrections.data?.items.map(item => <article className="budget-card" key={item.id}><h3>{item.employee.fullName} · {item.employee.employeeNo} · {t(locale, 'attendance.correction_tab')}</h3><p>{t(locale, statuses[item.status] ?? item.status)} · {date(item.requestedAt, locale)}</p><p>{t(locale, 'attendance.work_date')} {item.workDate} · {t(locale, 'attendance.timezone_snapshot')} {item.businessTimeZone ?? t(locale, 'attendance.legacy_unknown')}</p><p>{item.reason}</p>{item.employee.id === employeeId && item.status === 'PENDING' && can('attendance.correct') && <button disabled={busy} onClick={() => act(() => api(`/attendance/corrections/${item.id}/withdraw`, 'POST'))}>{locale === 'pt-BR' ? 'Retirar solicitação' : '撤回补卡'}</button>}</article>)}
       </>}
       {current.loading && <p role="status">{t(locale, 'attendance.reading')}</p>}
       {current.data && <><p className="muted">{t(locale, 'attendance.company_timezone')}: {current.data.timeZone} · {t(locale, mine ? 'attendance.self_records' : 'attendance.authorized_records')} · {t(locale, 'attendance.total_records', { count: current.data.total })}</p>{!current.data.items.length && <p className="empty">{t(locale, 'attendance.no_records')}</p>}</>}

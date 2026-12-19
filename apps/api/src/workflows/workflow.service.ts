@@ -152,7 +152,7 @@ export class WorkflowService {
         break;
       }
       case BusinessType.ATTENDANCE_CORRECTION:
-        business = await this.prisma.attendanceCorrection.findFirst({ where, select: { requestedAt: true, workDate: true, punchType: true, businessTimeZone: true, reason: true } }); break;
+        business = await this.prisma.attendanceCorrection.findFirst({ where, select: { requestedAt: true, workDate: true, businessTimeZone: true, reason: true } }); break;
       case BusinessType.EMPLOYEE_TRANSFER:
       case BusinessType.EMPLOYEE_SEPARATION:
         business = await this.prisma.employeeChange.findFirst({ where, select: { type: true, separationType: true, effectiveOn: true, reason: true, before: true, after: true, employee: { select: { employeeNo: true, fullName: true } } } }); break;
