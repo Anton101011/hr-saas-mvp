@@ -7,13 +7,28 @@ import { effectiveAt } from '../platform/effective-period';
 import { PrismaService } from '../prisma.service';
 import { writeLocalizedNotifications } from '../notifications/notification-writer';
 import { PayrollBatchQuery, PayrollImportInput, PayrollPageQuery, PayrollPublishInput } from './payroll.dto';
+import { LINE_LABELS } from './br/payroll-br.service';
 
 type Tx = Prisma.TransactionClient;
 const batchSelect = { id: true, period: true, currency: true, status: true, version: true, publishedAt: true, createdAt: true } as const;
-const slipSelect = { id: true, employeeId: true, currency: true, netAmount: true, status: true, publishedAt: true, createdAt: true, snapshotTakenAt: true, employeeNoSnapshot: true, fullNameSnapshot: true, organizationNameSnapshot: true, positionTitleSnapshot: true, batch: { select: { period: true } }, lines: { select: { id: true, itemName: true, amount: true, sortOrder: true, createdAt: true }, orderBy: [{ sortOrder: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }] } } satisfies Prisma.PayslipSelect;
+const slipSelect = { id: true, employeeId: true, currency: true, netAmount: true, status: true, publishedAt: true, createdAt: true, snapshotTakenAt: true, employeeNoSnapshot: true, fullNameSnapshot: true, organizationNameSnapshot: true, positionTitleSnapshot: true, batch: { select: { period: true, sourceFileKey: true } }, lines: { select: { id: true, itemName: true, amount: true, sortOrder: true, createdAt: true }, orderBy: [{ sortOrder: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }] } } satisfies Prisma.PayslipSelect;
 type Batch = Prisma.PayrollBatchGetPayload<{ select: typeof batchSelect }>;
 type Slip = Prisma.PayslipGetPayload<{ select: typeof slipSelect }>;
-type ValidationError = { row: number; field: string; code: string; message: string };
+type HoleriteLine = { code: string; label: string; reference: string | null; amount: string };
+/** The Brazilian payslip (holerite) behind a published slip of a payroll run: columns, totals and the INSS/IRRF/FGTS bases. */
+export type Holerite = { kind: string; competence: string; earnings: HoleriteLine[]; deductions: HoleriteLine[]; info: HoleriteLine[]; gross: string; totalDeductions: string; net: string; inssBase: string; inss: string; irrfBase: string; irrf: string; fgtsBase: string; fgts: string };
+const RUN_KEY = 'payroll-run:';
+async function brazilHolerite(tx: Tx, tenantId: string, slip: Slip): Promise<Holerite | null> {
+  const key = slip.batch.sourceFileKey;
+  if (!key?.startsWith(RUN_KEY)) return null;
+  const item = await tx.payrollRunItem.findFirst({ where: { tenantId, runId: key.slice(RUN_KEY.length), employeeId: slip.employeeId }, select: { gross: true, deductions: true, net: true, inss: true, irrf: true, fgts: true, lines: true, inputs: true, run: { select: { kind: true, period: true } } } });
+  if (!item) return null;
+  // Only the bases leave the stored inputs; attendance, profile and salary details stay with HR.
+  const inputs = (item.inputs ?? {}) as { inssBase?: string; irrfBase?: string; fgtsBase?: string };
+  const lines = (item.lines as unknown as { code: string; kind: 'EARNING' | 'DEDUCTION' | 'INFO'; reference: string | null; amount: string | number }[]).map(line => ({ kind: line.kind, code: line.code, label: LINE_LABELS[line.code] ?? line.code, reference: line.reference, amount: Number(line.amount).toFixed(2) }));
+  const of = (kind: string): HoleriteLine[] => lines.filter(line => line.kind === kind).map(({ kind: _kind, ...line }) => line);
+  return { kind: item.run.kind, competence: item.run.period, earnings: of('EARNING'), deductions: of('DEDUCTION'), info: of('INFO'), gross: item.gross.toFixed(2), totalDeductions: item.deductions.toFixed(2), net: item.net.toFixed(2), inssBase: inputs.inssBase ?? '0.00', inss: item.inss.toFixed(2), irrfBase: inputs.irrfBase ?? '0.00', irrf: item.irrf.toFixed(2), fgtsBase: inputs.fgtsBase ?? '0.00', fgts: item.fgts.toFixed(2) };
+}type ValidationError = { row: number; field: string; code: string; message: string };
 const publicBatch = (row: Batch) => ({ id: row.id, period: row.period, currency: row.currency, status: row.status, version: row.version, publishedAt: row.publishedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() });
 const publicSlip = (row: Slip) => ({ id: row.id, employeeId: row.employeeId, period: row.batch.period, currency: row.currency, netAmount: row.netAmount.toFixed(2), status: row.status, publishedAt: row.publishedAt?.toISOString() ?? null, createdAt: row.createdAt?.toISOString() ?? null, snapshotTakenAt: row.snapshotTakenAt?.toISOString() ?? null, employeeNoSnapshot: row.employeeNoSnapshot, fullNameSnapshot: row.fullNameSnapshot, organizationNameSnapshot: row.organizationNameSnapshot, positionTitleSnapshot: row.positionTitleSnapshot, lines: row.lines.map(line => ({ id: line.id, itemName: line.itemName, amount: line.amount.toFixed(2), sortOrder: line.sortOrder, createdAt: line.createdAt?.toISOString() ?? null })) });
 const validAmount = (value: unknown) => typeof value === 'string' && /^-?\d{1,12}(?:\.\d{1,2})?$/.test(value);
@@ -142,14 +157,14 @@ export class PayrollService {
   }
   async myDetail(actor: ActorContext, id: string) {
     this.selfPermission(actor);
-    return this.prisma.$transaction(async tx => publicSlip(await this.ownSlip(tx, actor, id)), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    return this.prisma.$transaction(async tx => { const slip = await this.ownSlip(tx, actor, id); return { ...publicSlip(slip), br: await brazilHolerite(tx, actor.tenantId, slip) }; }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
   async download(actor: ActorContext, id: string) {
     this.selfPermission(actor);
     return this.prisma.$transaction(async tx => {
       const slip = await this.ownSlip(tx, actor, id);
       await this.audit(tx, actor, 'payroll.payslip.export', id, { period: slip.batch.period });
-      return publicSlip(slip);
+      return { ...publicSlip(slip), br: await brazilHolerite(tx, actor.tenantId, slip) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 }
