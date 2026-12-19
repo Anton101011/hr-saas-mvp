@@ -25,6 +25,7 @@ function notificationKeys(eventType: string, businessType: string, variant?: str
   const businessKey = businessLabels[businessType] ?? 'notification.business.hc';
   if (eventType === 'APPROVAL_REQUIRED') return variant === 'REASSIGNED' ? ['notification.approval_reassigned.title', 'notification.approval_reassigned.body', businessKey] : ['notification.approval_required.title', 'notification.approval_required.body', businessKey];
   if (eventType === 'APPROVAL_FINISHED') return variant === 'REJECTED' ? ['notification.approval_rejected.title', 'notification.approval_rejected.body', businessKey] : ['notification.approval_approved.title', 'notification.approval_approved.body', businessKey];
+  if (eventType === 'APPROVAL_CC') return ['notification.approval_cc.title', 'notification.approval_cc.body', businessKey];
   if (eventType === 'APPROVAL_WITHDRAWN') return ['notification.approval_withdrawn.title', 'notification.approval_withdrawn.body', businessKey];
   if (eventType === 'PAYSLIP_PUBLISHED') return ['notification.payroll.title', 'notification.payroll.body'];
   if (eventType === 'SERVICE_REQUEST_CREATED') return ['notification.service_created.title', 'notification.service_created.body'];

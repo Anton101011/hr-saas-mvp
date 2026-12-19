@@ -332,6 +332,7 @@ enum ConfidentialReportStatus {
 }
 
 model Tenant {
+  workflowCcs WorkflowCc[]
   timeClocks TimeClock[]
   attendanceSites AttendanceSite[]
   shiftDefinitions ShiftDefinition[]
@@ -527,6 +528,7 @@ model User {
   approvedCorrections AttendanceCorrection[] @relation("CorrectionApprover")
   workflowApproverSteps WorkflowTemplateStep[] @relation("TemplateStepApprover")
   workflowActions    WorkflowAction[]
+  workflowCcs        WorkflowCc[] @relation("WorkflowCcRecipient")
   learningAssigned   LearningAssignment[] @relation("LearningAssigner")
   learningNominationsMade LearningNomination[] @relation("LearningNominationRequester")
   learningNominationsReviewed LearningNomination[] @relation("LearningNominationReviewer")
@@ -1075,6 +1077,7 @@ model WorkflowTemplate {
   name         String
   version      Int @default(1)
   active       Boolean @default(true)
+  ccUserIds    String[] @default([]) @db.Uuid
   tenant       Tenant @relation(fields: [tenantId], references: [id])
   steps        WorkflowTemplateStep[]
   instances    WorkflowInstance[]
@@ -1113,6 +1116,7 @@ model WorkflowInstance {
   template        WorkflowTemplate? @relation(fields: [templateId], references: [id])
   tasks           WorkflowTask[]
   actions         WorkflowAction[]
+  ccs             WorkflowCc[]
   leaveRequests   LeaveRequest[]
   corrections     AttendanceCorrection[]
 
@@ -3940,4 +3944,20 @@ model EsocialEvent {
   @@unique([tenantId, eventId])
   @@index([tenantId, exportId])
   @@index([tenantId, employeeId])
+}
+
+/// Carbon copy (抄送): a read-only notice of a workflow to users who do not approve it.
+model WorkflowCc {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @db.Uuid
+  instanceId String @db.Uuid
+  userId     String @db.Uuid
+  createdAt  DateTime @default(now())
+  readAt     DateTime?
+  tenant     Tenant @relation(fields: [tenantId], references: [id])
+  instance   WorkflowInstance @relation(fields: [tenantId, instanceId], references: [tenantId, id], onDelete: Cascade)
+  user       User @relation("WorkflowCcRecipient", fields: [tenantId, userId], references: [tenantId, id])
+
+  @@unique([instanceId, userId])
+  @@index([tenantId, userId, createdAt])
 }

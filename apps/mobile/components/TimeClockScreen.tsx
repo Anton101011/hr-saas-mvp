@@ -36,7 +36,11 @@ async function currentFix(): Promise<Fix> {
   } catch { return null; }
 }
 
-export function TimeClockScreen({ storage = fileQueueStorage }: { storage?: QueueStorage }) {
+/**
+ * The REP-P mark with its offline queue, shared by the home punch card and the time-clock screen.
+ * history=false skips the 30-day results and the time bank, which only the full screen shows.
+ */
+export function useTimeClock(storage: QueueStorage = fileQueueStorage, history = true) {
   const { api, context } = useSession();
   const { locale } = useLocale();
   const L = useCallback((key: string, values?: Record<string, string | number>) => timeLabel(locale, key, values), [locale]);
@@ -51,8 +55,8 @@ export function TimeClockScreen({ storage = fileQueueStorage }: { storage?: Queu
   const today = useMemo(() => localDay(), []);
   const profile = useRemote<MyTimeProfile>(employeeId ? '/time/me/profile' : null);
   const marks = useRemote<{ items: TimeMark[]; linked: boolean }>(employeeId ? `/time/me/marks?from=${today}&to=${today}` : null);
-  const days = useRemote<MyAttendanceDays>(employeeId ? `/time/me/days?from=${localDay(-30)}&to=${today}` : null);
-  const bank = useRemote<MyTimeBank>(employeeId ? '/time/me/bank' : null);
+  const days = useRemote<MyAttendanceDays>(employeeId && history ? `/time/me/days?from=${localDay(-30)}&to=${today}` : null);
+  const bank = useRemote<MyTimeBank>(employeeId && history ? '/time/me/bank' : null);
 
   const sync = useCallback(async (pending: QueuedMark[]): Promise<void> => {
     if (!api || !pending.length) return;
@@ -65,7 +69,8 @@ export function TimeClockScreen({ storage = fileQueueStorage }: { storage?: Queu
     } catch { /* still offline: keep the queue for the next attempt */ }
   }, [api, storage, L, marks, days]);
 
-  useEffect(() => { void loadQueue(storage).then(saved => { setQueue(saved); return sync(saved); }); }, [storage]);
+  // Storage can be missing (web preview): the queue then simply starts empty.
+  useEffect(() => { void loadQueue(storage).then(saved => { setQueue(saved); return sync(saved); }).catch(() => undefined); }, [storage]);
 
   const markNow = async (): Promise<void> => {
     if (!api || busy) return;
@@ -86,7 +91,11 @@ export function TimeClockScreen({ storage = fileQueueStorage }: { storage?: Queu
       } else setError(reason instanceof Error ? reason.message : String(reason));
     } finally { setBusy(false); }
   };
+  return { L, locale, busy, error, message, receipt, queue, rejected, employeeId, today, profile, marks, days, bank, sync, markNow };
+}
 
+export function TimeClockScreen({ storage = fileQueueStorage }: { storage?: QueueStorage }) {
+  const { L, locale, busy, error, message, receipt, queue, rejected, employeeId, today, profile, marks, days, bank, sync, markNow } = useTimeClock(storage);
   if (!employeeId) return <ScrollView contentContainerStyle={ui.content}><Text style={ui.error}>{L('unlinked')}</Text></ScrollView>;
   const shift = profile.data?.profile?.defaultShift;
   const summary = days.data?.summary;

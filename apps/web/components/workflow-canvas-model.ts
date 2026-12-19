@@ -1,5 +1,5 @@
 export type ApprovalNode = { id: string; name: string; kind: 'USER' | 'ROLE' | 'ORG_LEADER'; targetId: string };
-export type WorkflowDraft = { name: string; baseVersion: number; nodes: ApprovalNode[] };
+export type WorkflowDraft = { name: string; baseVersion: number; nodes: ApprovalNode[]; ccUserIds?: string[] };
 export type EditorState = { present: WorkflowDraft; past: WorkflowDraft[]; future: WorkflowDraft[] };
 export type EditorAction = { type: 'edit' | 'load'; draft: WorkflowDraft } | { type: 'undo' | 'redo' };
 export function initialEditor(draft: WorkflowDraft): EditorState { return { present: draft, past: [], future: [] }; }
@@ -28,6 +28,6 @@ export function canvasErrors(draft: WorkflowDraft) {
 }
 export function canvasPayload(draft: WorkflowDraft, businessType = 'HC_REQUEST') {
   const errors = canvasErrors(draft); if (errors.length) throw new Error(errors[0]);
-  return { businessType, name: draft.name.trim(), expectedVersion: draft.baseVersion,
+  return { businessType, name: draft.name.trim(), expectedVersion: draft.baseVersion, ccUserIds: draft.ccUserIds ?? [],
     steps: draft.nodes.map((node, i) => ({ stepOrder: i + 1, name: node.name.trim(), ...(node.kind === 'ORG_LEADER' ? { approverOrgLeader: true } : node.kind === 'USER' ? { approverUserId: node.targetId } : { approverRoleId: node.targetId }) })) };
 }

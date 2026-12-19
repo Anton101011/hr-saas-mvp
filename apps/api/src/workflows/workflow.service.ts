@@ -39,7 +39,8 @@ export class WorkflowService {
       }
     }
     const roleIds = [...new Set(input.steps.flatMap(({ approverRoleId }) => approverRoleId ? [approverRoleId] : []))];
-    const userIds = [...new Set(input.steps.flatMap(({ approverUserId }) => approverUserId ? [approverUserId] : []))];
+    const ccUserIds = [...new Set(input.ccUserIds ?? [])];
+    const userIds = [...new Set([...input.steps.flatMap(({ approverUserId }) => approverUserId ? [approverUserId] : []), ...ccUserIds])];
     const [roles, users] = await Promise.all([
       this.prisma.role.findMany({ where: { tenantId: actor.tenantId, active: true, id: { in: roleIds }, permissions: { some: { permissionCode: businessPermissions[input.businessType] } } }, select: { id: true } }),
       this.prisma.user.findMany({ where: { tenantId: actor.tenantId, id: { in: userIds }, status: 'ACTIVE', OR: [{ employee: null }, { employee: { status: { notIn: ['SUSPENDED', 'SEPARATED', 'CANCELLED'] } } }] }, select: { id: true } }),
@@ -60,6 +61,7 @@ export class WorkflowService {
           businessType: input.businessType,
           name: input.name.trim(),
           version: (previous?.version ?? 0) + 1,
+          ccUserIds,
           steps: { create: input.steps.map(({ stepOrder, approverRoleId, approverUserId, approverOrgLeader, name }) => ({ stepOrder, approverRoleId, approverUserId, approverOrgLeader: approverOrgLeader ?? false, name: name?.trim() || '审批' })) },
         },
         include: { steps: { orderBy: { stepOrder: 'asc' } } },
@@ -96,7 +98,7 @@ export class WorkflowService {
 
   private instanceScope(actor: ActorContext): Prisma.WorkflowInstanceWhereInput {
     if (rolesForPermission(actor.roles, 'workflows.instances.read').some(role => role.dataScope === 'TENANT')) return {};
-    return { OR: [{ requesterUserId: actor.userId }, { tasks: { some: { assigneeUserId: actor.userId } } }] };
+    return { OR: [{ requesterUserId: actor.userId }, { tasks: { some: { assigneeUserId: actor.userId } } }, { ccs: { some: { userId: actor.userId } } }] };
   }
 
   async listMyTasks(actor: ActorContext, status: TaskStatus = TaskStatus.PENDING) {
@@ -176,7 +178,29 @@ export class WorkflowService {
       data: { tenantId: actor.tenantId, instanceId: instance.id, actorUserId: actor.userId, action: WorkflowActionType.SUBMITTED },
     });
     await writeLocalizedNotifications(tx, assignees.map(recipientUserId => ({ tenantId: actor.tenantId, recipientUserId, eventType: 'APPROVAL_REQUIRED', businessType, businessId })));
+    const cc = template.ccUserIds.length ? (await tx.user.findMany({ where: { tenantId: actor.tenantId, id: { in: template.ccUserIds, not: actor.userId }, status: 'ACTIVE' }, select: { id: true } })).map(({ id }) => id) : [];
+    if (cc.length) {
+      await tx.workflowCc.createMany({ data: cc.map(userId => ({ tenantId: actor.tenantId, instanceId: instance.id, userId })), skipDuplicates: true });
+      await writeLocalizedNotifications(tx, cc.map(recipientUserId => ({ tenantId: actor.tenantId, recipientUserId, eventType: 'APPROVAL_CC', businessType, businessId })));
+    }
     return instance;
+  }
+
+  /** Workflows copied to the actor, newest first; carbon copies grant visibility, never decisions. */
+  async listMyCc(actor: ActorContext) {
+    const rows = await this.prisma.workflowCc.findMany({
+      where: { tenantId: actor.tenantId, userId: actor.userId },
+      include: { instance: { select: { businessType: true, businessId: true, status: true, submittedAt: true, requester: { select: { displayName: true } } } } },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    return rows.map(({ id, instanceId, readAt, instance }) => ({ id, instanceId, businessType: instance.businessType, businessId: instance.businessId, status: instance.status, submittedAt: instance.submittedAt, requesterName: instance.requester.displayName, readAt }));
+  }
+
+  async markCcRead(actor: ActorContext, id: string) {
+    const { count } = await this.prisma.workflowCc.updateMany({ where: { id, tenantId: actor.tenantId, userId: actor.userId, readAt: null }, data: { readAt: new Date() } });
+    if (!count && !(await this.prisma.workflowCc.count({ where: { id, tenantId: actor.tenantId, userId: actor.userId } }))) throw new NotFoundException('Carbon copy not found');
+    return { id, read: true };
   }
 
   async decide(actor: ActorContext, taskId: string, input: WorkflowDecisionInput) {

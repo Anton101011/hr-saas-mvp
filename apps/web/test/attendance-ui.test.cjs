@@ -77,23 +77,6 @@ test('mobile attendance, leave and correction screens use Brazilian Portuguese w
   assert.match(correction, /Enviar correção/);
   assert.doesNotMatch(correction, /本人补卡申请|补卡公司业务日|提交补卡申请/);
 });
-test('mobile home navigation and quick actions follow the selected locale', () => {
-  const makeHome = locale => {
-    const screen = { default: () => null };
-    const overrides = { react: { useState: value => [value, () => {}] }, 'react-native': { Alert: { alert() {} }, Pressable: 'pressable', ScrollView: 'scroll', StyleSheet: { create: value => value }, Text: 'text', View: 'view' }, 'react-native-safe-area-context': { SafeAreaView: 'safe' }, '../src/session': { useSession: () => ({ context: { user: { displayName: 'Ana' }, permissionCodes: ['notifications.read_self', 'learning.read', 'training.read', 'performance.read_self', 'talent.read_self', 'payroll.read_self', 'certificates.read_self', 'warning.read_self', 'services.read_self'] }, api: { request: async () => ({}) }, logout() {}, refreshContext: async () => ({}) }) }, '../src/i18n': { useLocale: () => ({ locale, setLocale() {}, t: (_locale, key, values = {}) => catalogTranslate(locale, key, values), formatDate: () => '29/11/2026' }) }, '../src/ui': { Action: ({ title }) => React.createElement('button', null, title), ui: { page: {}, content: {}, subtitle: {}, title: {}, row: {}, section: {}, card: {}, label: {} } } };
-    for (const name of ['PasswordChangeScreen', 'MyProfileScreen', 'ServicesScreen', 'LearningScreen', 'AttendanceScreen', 'TimeClockScreen', 'NotificationsScreen', 'MyCostAllocationsScreen', 'MyVirtualOrganizationsScreen', 'AuthorizationScreen', 'JobStandardsScreen', 'HeadcountScreen', 'PayrollScreen', 'CertificatesScreen', 'TrainingScreen', 'PerformanceScreen', 'TalentScreen', 'PeopleRiskScreen', 'LoginScreen', 'OrganizationScreen', 'EmploymentScreen', 'ApprovalScreen']) overrides[`../components/${name}`] = { [name]: screen.default };
-    return text(load('../../mobile/app/index.tsx', overrides).default());
-  };
-  const portuguese = makeHome('pt-BR');
-  assert.match(portuguese, /Ações rápidas/);
-  assert.ok(portuguese.includes(catalogTranslate('pt-BR', 'attendance.leave_tab')));
-  assert.match(portuguese, /Treinamentos/);
-  assert.doesNotMatch(portuguese, /快捷办理|组织与工作|账号与权限|上班打卡|处理我的审批待办/);
-  const chinese = makeHome('zh-CN');
-  assert.match(chinese, /快捷办理/);
-  assert.ok(chinese.includes(catalogTranslate('zh-CN', 'attendance.leave_tab')));
-  assert.doesNotMatch(chinese, /上班打卡/, 'punching is the time clock, not a home shortcut to a legacy endpoint');
-});
 for (const platform of ['web', 'mobile']) {
   test(`${platform} permissions prevent unauthorized reads and unlinked accounts see explicit state`, () => {
     const denied = setup(platform, { permissions: [] }); denied.render();

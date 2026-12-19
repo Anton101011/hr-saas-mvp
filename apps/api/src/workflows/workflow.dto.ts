@@ -35,6 +35,9 @@ export class WorkflowTemplateInput {
   @ValidateNested({ each: true })
   @Type(() => WorkflowStepInput)
   steps!: WorkflowStepInput[];
+
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('4', { each: true })
+  ccUserIds?: string[];
 }
 
 export class WorkflowDecisionInput {

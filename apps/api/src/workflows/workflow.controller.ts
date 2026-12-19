@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { BusinessType, TaskStatus, WorkflowStatus } from '@northstar/database';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
@@ -60,6 +60,21 @@ export class WorkflowController {
   @ApiOperation({ operationId: 'decideWorkflowTask' })
   decide(@CurrentActor() actor: ActorContext, @Param('taskId') taskId: string, @Body() input: WorkflowDecisionInput) {
     return this.workflows.decide(actor, taskId, input);
+  }
+
+  @Get('workflow-cc')
+  @RequirePermissions('workflows.tasks.read_self')
+  @ApiOperation({ operationId: 'listMyWorkflowCc' })
+  listCc(@CurrentActor() actor: ActorContext) {
+    return this.workflows.listMyCc(actor);
+  }
+
+  @Post('workflow-cc/:id/read')
+  @HttpCode(200)
+  @RequirePermissions('workflows.tasks.read_self')
+  @ApiOperation({ operationId: 'readWorkflowCc' })
+  readCc(@CurrentActor() actor: ActorContext, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.workflows.markCcRead(actor, id);
   }
 
   @Get('workflow-tasks/:taskId')
