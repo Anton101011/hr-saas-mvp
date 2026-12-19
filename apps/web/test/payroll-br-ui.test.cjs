@@ -29,6 +29,13 @@ const bankConfig = { bankCode: '341', companyDocument: '11222333000181', company
 const bankFile = { id: 'f1', sequence: 7, channel: 'ACCOUNT', paymentDate: '2026-12-04', status: 'GENERATED', version: 1, fileName: 'ITAU_SISPAG_000007_20261204.txt', sha256: 'a'.repeat(64), payments: 1, total: '3000.00', warnings: [], returnImportedAt: null, createdAt: '2026-12-03T00:00:00Z', counts: { GENERATED: 1 } };
 const bankPlan = { paymentDate: '2027-01-06', warnings: ['PAYMENT_AFTER_DEADLINE:2026-11:2026-12-05', 'RECENT_BANK_CHANGE:1'], recentBankChange: ['E2'], noAccount: [{ employeeNo: 'E3', fullName: 'Caio', amount: '3000.00' }], invalid: [], zeroNet: 0, alreadyQueued: 1,
   files: [{ channel: 'ACCOUNT', payments: 2, total: '6000.00', lots: [{ form: '01', paymentType: '30', payments: 1, total: '3000.00' }, { form: '41', paymentType: '30', payments: 1, total: '3000.00' }] }] };
+const esocialConfig = { employerDocument: '11222333000181', establishmentDocument: '11222333000262', lotacaoCode: 'LOT01', rubricTable: 'FOLHA', environment: 2, categoryCode: '101', exposureGrade: 1, rubricOverrides: { SALARIO: { codRubr: '0001' } }, version: 4 };
+const esocialRubrics = [
+  { key: 'SALARIO', code: 'SALARIO', context: null, label: 'Salário', codRubr: '0001', dscRubr: 'Salário', natRubr: '1000', tpRubr: '1', codIncCP: '11', codIncIRRF: '11', codIncFGTS: '11', overridden: true },
+  { key: 'PENSAO_ALIMENTICIA@VACATION', code: 'PENSAO_ALIMENTICIA', context: 'VACATION', label: 'Pensão alimentícia', codRubr: 'PENSAOFER', dscRubr: 'Pensão', natRubr: '9213', tpRubr: '2', codIncCP: '00', codIncIRRF: '53', codIncFGTS: '00', overridden: false },
+];
+const esocialExport = { id: 'x1', kind: 'REMUNERATION', perApur: '2026-11', environment: 2, events: 9257, skippedCount: 3, warnings: [], createdAt: '2026-12-05T10:00:00.000Z' };
+const esocialPlan = { kind: 'REMUNERATION', perApur: '2026-11', environment: 2, events: 2, byType: { 'S-1200': 2 }, skippedCount: 1, skipped: [{ employeeNo: 'E9', reference: '2026-11', reason: 'NO_CPF' }], warnings: ['TERMINATIONS_NEED_S2299:1'], sample: '<eSocial/>' };
 function setup({ canPublish = true, employeeVacations = null } = {}) {
   let index = 0;
   const states = [], reads = [], writes = [];
@@ -46,6 +53,9 @@ function setup({ canPublish = true, employeeVacations = null } = {}) {
     if (url === '/payroll/br/bank/config') return { data: bankConfig, error: '', loading: false };
     if (url === '/payroll/br/bank/batches') return { data: [{ id: 'b1', period: '2026-11', status: 'PUBLISHED', createdAt: '2026-12-01T00:00:00Z', payslips: 3, total: '9000.00', queued: 1, paid: 0, pending: 2 }], error: '', loading: false };
     if (url.startsWith('/payroll/br/bank/files?')) return { data: { items: [bankFile], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
+    if (url === '/payroll/br/esocial/config') return { data: esocialConfig, error: '', loading: false };
+    if (url === '/payroll/br/esocial/rubrics') return { data: { items: esocialRubrics, errors: [] }, error: '', loading: false };
+    if (url.startsWith('/payroll/br/esocial/exports?')) return { data: { items: [esocialExport], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
     if (url.endsWith('/bank-account')) return { data: { employeeId: 'e1', cpf: '*********25', account: null, openPayments: 0 }, error: '', loading: false };
     return { data: null, error: '', loading: false };
   };
@@ -55,6 +65,7 @@ function setup({ canPublish = true, employeeVacations = null } = {}) {
     if (args[0] === '/payroll/br/terminations') return termination;
     if (args[0].endsWith('/calculate')) return { ...runs[0], version: 3, totals };
     if (args[0] === '/payroll/br/bank/files') return { ...bankPlan, dryRun: args[2].dryRun, created: args[2].dryRun ? [] : [{ id: 'f2', sequence: 8, fileName: 'ITAU_SISPAG_000008_20270106.txt', channel: 'ACCOUNT', payments: 2, total: '6000.00' }] };
+    if (args[0].startsWith('/payroll/br/esocial/exports/')) return { ...esocialPlan, dryRun: args[2].dryRun, id: args[2].dryRun ? null : 'x2', sample: args[2].dryRun ? esocialPlan.sample : null };
     if (args[0] === '/payroll/br/compensation/import') return { valid: true, dryRun: args[2].dryRun, rows: args[2].rows.length, saved: args[2].dryRun ? 0 : args[2].rows.length, errors: [] };
     return {};
   };
@@ -281,4 +292,55 @@ test('bank accounts: pasted rows parse accounts and PIX keys; employee panel sav
   form.props.onSubmit({ values: { method: 'ACCOUNT', bankCode: '341', branch: '0057', account: '72192', accountDigit: '2', accountType: 'CHECKING', ispb: '' } });
   await flush();
   assert.deepEqual(g.writes.at(-1), ['/payroll/br/employees/e1/bank-account', 'PUT', { method: 'ACCOUNT', bankCode: '341', branch: '0057', account: '72192', accountDigit: '2', accountType: 'CHECKING' }]);
+});
+
+test('eSocial: tab needs publish permission; settings save keeps the rubric overrides and the loaded version', async () => {
+  assert.equal(nodes(setup({ canPublish: false }).render()).filter(n => n.type === 'button' && text(n) === L('tab_esocial')).length, 0, 'no eSocial tab without payroll.publish');
+  const f = setup(); f.states[0] = 'esocial';
+  const shown = text(f.render());
+  assert.ok(shown.includes(L('es_sign_hint')), 'unsigned XML warning shown');
+  assert.ok(shown.includes(`11222333000181 · ${L('es_env_2')}`), 'settings summary with the environment');
+  const form = nodes(f.render()).find(n => n.type === 'form' && n.props['aria-label'] === L('es_config'));
+  form.props.onSubmit({ values: { employerDocument: '11.222.333/0001-81', establishmentDocument: '11222333000262', lotacaoCode: 'LOT01', rubricTable: 'FOLHA', environment: '1', categoryCode: '101', exposureGrade: '1' } });
+  await flush();
+  const [url, method, body] = f.writes.at(-1);
+  assert.equal(url, '/payroll/br/esocial/config'); assert.equal(method, 'PUT');
+  assert.equal(body.environment, 1); assert.equal(body.exposureGrade, 1); assert.equal(body.expectedVersion, 4);
+  assert.deepEqual(body.rubricOverrides, { SALARIO: { codRubr: '0001' } }, 'saving the employer data does not drop rubric changes');
+});
+
+test('eSocial: rubric table rows post every field; codes with context are labelled', async () => {
+  const f = setup(); f.states[0] = 'esocial';
+  const all = nodes(f.render());
+  assert.ok(text(f.render()).includes(`Pensão alimentícia (${L('es_ctx_VACATION')})`));
+  assert.ok(all.some(n => n.type === 'input' && n.props.name === 'SALARIO|codRubr' && n.props.defaultValue === '0001'));
+  assert.deepEqual(f.mod.rubricOverridesFrom({ 'SALARIO|codRubr': ' 0001 ', 'SALARIO|natRubr': '1000', 'X|bogus': '1', other: 'y' }), { SALARIO: { codRubr: '0001', natRubr: '1000' } });
+  const form = all.find(n => n.type === 'form' && n.props['aria-label'] === L('es_rubrics'));
+  form.props.onSubmit({ values: { 'SALARIO|codRubr': '0002', 'SALARIO|natRubr': '1000' } });
+  await flush();
+  const [url, method, body] = f.writes.at(-1);
+  assert.equal(url, '/payroll/br/esocial/config'); assert.equal(method, 'PUT');
+  assert.deepEqual(body.rubricOverrides, { SALARIO: { codRubr: '0002', natRubr: '1000' } }); assert.equal(body.lotacaoCode, 'LOT01'); assert.equal(body.expectedVersion, 4);
+});
+
+test('eSocial: S-1200 preview shows warnings, exclusions and a sample, then generates', async () => {
+  const f = setup(); f.states[0] = 'esocial';
+  const article = () => nodes(f.render()).find(n => n.type === 'article' && n.props['aria-label'] === L('es_s1200'));
+  const input = nodes(article()).find(n => n.type === 'input');
+  input.props.onChange({ target: { value: '2026-11' } });
+  assert.ok(nodes(article()).find(n => n.type === 'button' && text(n) === L('es_generate')).props.disabled, 'generation needs a preview first');
+  nodes(article()).find(n => n.type === 'button' && text(n) === L('es_preview')).props.onClick();
+  await flush();
+  assert.deepEqual(f.writes.at(-1), ['/payroll/br/esocial/exports/remuneration', 'POST', { perApur: '2026-11', dryRun: true }]);
+  const shown = text(article());
+  assert.ok(shown.includes(L('es_w_TERMINATIONS_NEED_S2299', { value: '1' })), 'termination warning translated with its value');
+  assert.ok(shown.includes(`E9 · 2026-11: ${L('es_r_NO_CPF')}`), 'excluded worker and reason listed');
+  assert.ok(shown.includes('S-1200: 2') && shown.includes('<eSocial/>'));
+  nodes(article()).find(n => n.type === 'button' && text(n) === L('es_generate')).props.onClick();
+  await flush();
+  assert.equal(f.writes.at(-1)[2].dryRun, false);
+  assert.ok(text(f.render()).includes(L('es_created', { events: 2 })));
+  assert.equal(f.mod.esocialCodeText(L, 'es_w_', 'ALREADY_EXPORTED:2026-12-05'), L('es_w_ALREADY_EXPORTED', { value: '2026-12-05' }));
+  const row = nodes(f.render()).filter(n => n.type === 'tr').find(n => text(n).includes(L('es_kind_REMUNERATION')));
+  assert.ok(row && text(row).includes('9257') && text(row).includes(L('es_download')), 'export list with download');
 });

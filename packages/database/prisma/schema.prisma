@@ -358,6 +358,9 @@ model Tenant {
   payrollBankConfigs PayrollBankConfig[]
   payrollBankFiles PayrollBankFile[]
   payrollBankPayments PayrollBankPayment[]
+  esocialConfigs EsocialConfig[]
+  esocialExports EsocialExport[]
+  esocialEvents EsocialEvent[]
   overtimeDecisions OvertimeDecision[]
   timeBankEntries TimeBankEntry[]
   costAllocationProfiles EmployeeCostAllocationProfile[]
@@ -663,6 +666,7 @@ model Employee {
   payrollTerminations PayrollTermination[]
   bankAccount EmployeeBankAccount?
   bankPayments PayrollBankPayment[]
+  esocialEvents EsocialEvent[]
   rosterDays RosterDay[]
   timeMarks TimeMark[]
   attendanceDays AttendanceDay[]
@@ -3937,4 +3941,70 @@ model PayrollBankPayment {
   @@index([tenantId, fileId])
   @@index([tenantId, payslipId])
   @@index([tenantId, batchId])
+}
+
+enum EsocialExportKind {
+  RUBRICS
+  REMUNERATION
+  PAYMENTS
+}
+
+/// eSocial employer settings for the payroll events: the employer CNPJ, the default establishment and lotação, the
+/// environment (1 produção, 2 produção restrita) and per-code overrides of the default rubric classification.
+model EsocialConfig {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  employerDocument String @db.Char(14)
+  establishmentDocument String @db.Char(14)
+  lotacaoCode String @db.VarChar(30)
+  rubricTable String @default("FOLHA") @db.VarChar(8)
+  environment Int @default(2)
+  categoryCode String @default("101") @db.Char(3)
+  exposureGrade Int @default(1)
+  rubricOverrides Json @default("{}")
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId])
+}
+
+/// One generation of eSocial events (unsigned XML), kept for download and audit.
+model EsocialExport {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  kind EsocialExportKind
+  perApur String? @db.VarChar(7)
+  environment Int
+  events Int
+  skipped Json
+  warnings String[]
+  createdByUserId String @db.Uuid
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  rows EsocialEvent[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+}
+
+model EsocialEvent {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  exportId String @db.Uuid
+  type String @db.VarChar(6)
+  eventId String @db.Char(36)
+  perApur String? @db.VarChar(7)
+  employeeId String? @db.Uuid
+  reference String @db.VarChar(40)
+  xml String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  export EsocialExport @relation(fields: [tenantId, exportId], references: [tenantId, id], onDelete: Cascade)
+  employee Employee? @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, eventId])
+  @@index([tenantId, exportId])
+  @@index([tenantId, employeeId])
 }

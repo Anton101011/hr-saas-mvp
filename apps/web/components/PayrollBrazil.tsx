@@ -1,11 +1,11 @@
 'use client';
 import { useState } from 'react';
-import type { BankFilePlan, BankReturnResult, EmployeeBankAccountView, PayableBatch, PayeeMethod, PayrollBankConfig, PayrollBankFile, PayrollBankPayment, BrNoticeType, BrTerminationType, CompensationImportResult, EmployeeCompensation, PayrollTermination, EmployeePayrollProfile, EmployeeVacations, VacationGrant, VacationHistoryImportResult, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
+import type { EsocialConfig, EsocialExport, EsocialExportKind, EsocialExportPlan, EsocialRubric, BankFilePlan, BankReturnResult, EmployeeBankAccountView, PayableBatch, PayeeMethod, PayrollBankConfig, PayrollBankFile, PayrollBankPayment, BrNoticeType, BrTerminationType, CompensationImportResult, EmployeeCompensation, PayrollTermination, EmployeePayrollProfile, EmployeeVacations, VacationGrant, VacationHistoryImportResult, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
 import { brPayrollLabel, formatBrl } from '@northstar/i18n';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
 import { useLocale } from './i18n/LocaleProvider';
 
-type Tab = 'runs' | 'vacations' | 'terminations' | 'bank' | 'employees' | 'tables';
+type Tab = 'runs' | 'vacations' | 'terminations' | 'bank' | 'esocial' | 'employees' | 'tables';
 type Label = (key: string, values?: Record<string, string | number>) => string;
 type Act = (work: () => Promise<unknown>, success?: string) => Promise<void>;
 type Shared = { api: WorkspaceApi; L: Label; act: Act; busy: boolean; revision: number };
@@ -35,13 +35,14 @@ export function PayrollBrazil({ api, canPublish }: { api: WorkspaceApi; canPubli
   const shared: Shared = { api, L, act, busy, revision };
   return <section className="budget-card" aria-label={L('title')}>
     <h3>{L('title')}</h3><p className="muted">{L('legal_note')}</p>
-    <div className="chart-toolbar" role="tablist">{(['runs', 'vacations', 'terminations', ...(canPublish ? ['bank'] as const : []), 'employees', 'tables'] as const).map(key => <button key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} disabled={busy} onClick={() => { setTab(key); setError(''); setMessage(''); }}>{L(`tab_${key}`)}</button>)}</div>
+    <div className="chart-toolbar" role="tablist">{(['runs', 'vacations', 'terminations', ...(canPublish ? ['bank', 'esocial'] as const : []), 'employees', 'tables'] as const).map(key => <button key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} disabled={busy} onClick={() => { setTab(key); setError(''); setMessage(''); }}>{L(`tab_${key}`)}</button>)}</div>
     {error && <p role="alert" className="notice">{error}</p>}
     {message && <p role="status">{message}</p>}
     {tab === 'runs' && <Runs {...shared} canPublish={canPublish} />}
     {tab === 'vacations' && <Vacations {...shared} canPublish={canPublish} />}
     {tab === 'terminations' && <Terminations {...shared} canPublish={canPublish} />}
     {tab === 'bank' && canPublish && <BankPayments {...shared} />}
+    {tab === 'esocial' && canPublish && <Esocial {...shared} />}
     {tab === 'employees' && <Employees {...shared} />}
     {tab === 'tables' && <Tables {...shared} />}
   </section>;
@@ -570,4 +571,127 @@ function BankReturn({ api, L, act, busy }: Shared) {
     {result && result.problems.length > 0 && <table><thead><tr><th>{L('bk_problems')}</th><th>Status</th><th>{L('bk_occurrences')}</th></tr></thead>
       <tbody>{result.problems.map(item => <tr key={item.ref}><td>{item.employeeNo ?? ''} · {item.fullName ?? ''}</td><td>{L(`bk_pay_${item.status}`)}</td><td>{item.note?.startsWith('DOUBLE_PAYMENT_RISK:') ? <span className="notice">{L('bk_double_risk', { ref: item.note.split(':')[1] })}</span> : item.occurrences.map(o => `${o.code}${o.text ? ` ${o.text}` : ''}`).join('; ')}</td></tr>)}</tbody></table>}
   </details>;
+}
+
+// ---------- eSocial ----------
+type EsocialExportPage = { items: EsocialExport[]; page: number; pageSize: number; total: number };
+const RUBRIC_FIELDS = ['codRubr', 'natRubr', 'tpRubr', 'codIncCP', 'codIncIRRF', 'codIncFGTS'] as const;
+const EXPORT_PATHS: Record<EsocialExportKind, string> = { RUBRICS: 'rubrics', REMUNERATION: 'remuneration', PAYMENTS: 'payments' };
+
+/** Translates a server code such as "ALREADY_EXPORTED:2027-01-05" with the label prefix + code and its value. */
+export function esocialCodeText(L: Label, prefix: string, code: string): string {
+  const at = code.indexOf(':');
+  return at < 0 ? L(`${prefix}${code}`, { value: '' }) : L(`${prefix}${code.slice(0, at)}`, { value: code.slice(at + 1) });
+}
+
+/** Rubric overrides from the rubric form: every field of every row (the server keeps only what differs from the default). */
+export function rubricOverridesFrom(values: Record<string, FormDataEntryValue>): Record<string, Record<string, string>> {
+  const result: Record<string, Record<string, string>> = {};
+  for (const [name, value] of Object.entries(values)) {
+    const [key, field] = name.split('|');
+    if (!key || !field || !(RUBRIC_FIELDS as readonly string[]).includes(field)) continue;
+    (result[key] ??= {})[field] = String(value).trim();
+  }
+  return result;
+}
+
+const configBody = (c: EsocialConfig) => ({ employerDocument: c.employerDocument, establishmentDocument: c.establishmentDocument, lotacaoCode: c.lotacaoCode, rubricTable: c.rubricTable, environment: c.environment, categoryCode: c.categoryCode, exposureGrade: c.exposureGrade, expectedVersion: c.version });
+
+function Esocial({ api, L, act, busy, revision }: Shared) {
+  const config = useWorkspaceData<EsocialConfig | null>(api, '/payroll/br/esocial/config', revision);
+  const c = config.data ?? null;
+  return <>
+    <h4>{L('es_title')}</h4>
+    <p className="muted">{L('es_sign_hint')}</p>
+    {config.error && <p className="notice">{config.error}</p>}
+    {!config.loading && !config.error && <details className="budget-card" open={!c}><summary>{L('es_config')}{c ? ` · ${c.employerDocument} · ${L(`es_env_${c.environment}`)}` : ''}</summary>
+      {!c && <p className="notice">{L('es_no_config')}</p>}
+      <form className="inline-form" key={c?.version ?? 0} aria-label={L('es_config')} onSubmit={event => { const v = formData(event); void act(() => api('/payroll/br/esocial/config', 'PUT', {
+        employerDocument: text(v.employerDocument), establishmentDocument: text(v.establishmentDocument), lotacaoCode: text(v.lotacaoCode), rubricTable: text(v.rubricTable), environment: Number(text(v.environment)),
+        categoryCode: text(v.categoryCode), exposureGrade: Number(text(v.exposureGrade)), ...(c ? { rubricOverrides: c.rubricOverrides as Record<string, Record<string, string>>, expectedVersion: c.version } : {}),
+      })); }}>
+        <label>{L('es_employer')}<input name="employerDocument" required maxLength={18} defaultValue={c?.employerDocument ?? ''} /></label>
+        <label>{L('es_establishment')}<input name="establishmentDocument" required maxLength={18} defaultValue={c?.establishmentDocument ?? ''} /></label>
+        <label>{L('es_lotacao')}<input name="lotacaoCode" required maxLength={30} defaultValue={c?.lotacaoCode ?? ''} /></label>
+        <label>{L('es_table')}<input name="rubricTable" required pattern="[A-Za-z0-9_.\-]{1,8}" defaultValue={c?.rubricTable ?? 'FOLHA'} /></label>
+        <label>{L('es_env')}<select name="environment" defaultValue={String(c?.environment ?? 2)}><option value="2">{L('es_env_2')}</option><option value="1">{L('es_env_1')}</option></select></label>
+        <label>{L('es_category')}<input name="categoryCode" required pattern="\d{3}" defaultValue={c?.categoryCode ?? '101'} /></label>
+        <label>{L('es_exposure')}<select name="exposureGrade" defaultValue={String(c?.exposureGrade ?? 1)}>{[1, 2, 3, 4].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+        <button className="primary" disabled={busy}>{L('es_save_config')}</button></form>
+      <p className="muted">{L('es_establishment_hint')}</p>
+    </details>}
+    {c && <>
+      <EsocialRubrics api={api} L={L} act={act} busy={busy} revision={revision} config={c} />
+      <h4>{L('es_exports')}</h4>
+      <EsocialGenerate api={api} L={L} act={act} busy={busy} revision={revision} kind="RUBRICS" />
+      <EsocialGenerate api={api} L={L} act={act} busy={busy} revision={revision} kind="REMUNERATION" />
+      <EsocialGenerate api={api} L={L} act={act} busy={busy} revision={revision} kind="PAYMENTS" />
+      <EsocialExports api={api} L={L} act={act} busy={busy} revision={revision} />
+    </>}
+  </>;
+}
+
+function EsocialRubrics({ api, L, act, busy, revision, config }: Shared & { config: EsocialConfig }) {
+  const rubrics = useWorkspaceData<{ items: EsocialRubric[]; errors: string[] }>(api, '/payroll/br/esocial/rubrics', revision);
+  return <details className="budget-card"><summary>{L('es_rubrics')}</summary>
+    <p className="muted">{L('es_rubrics_hint')}</p>
+    {rubrics.error && <p className="notice">{rubrics.error}</p>}
+    {rubrics.data && rubrics.data.errors.length > 0 && <p role="alert" className="notice">{rubrics.data.errors.join('; ')}</p>}
+    {rubrics.data && <form key={config.version} aria-label={L('es_rubrics')} onSubmit={event => { const v = formData(event); void act(() => api('/payroll/br/esocial/config', 'PUT', { ...configBody(config), rubricOverrides: rubricOverridesFrom(v) })); }}>
+      <div className="table-scroll"><table><thead><tr><th>{L('es_code')}</th><th>{L('es_cod_rubr')}</th><th>{L('es_nat')}</th><th>{L('es_tp')}</th><th>{L('es_cp')}</th><th>{L('es_irrf')}</th><th>{L('es_fgts')}</th></tr></thead>
+        <tbody>{rubrics.data.items.map(row => <tr key={row.key}><td>{row.label}{row.context ? ` (${L(`es_ctx_${row.context}`)})` : ''}{row.overridden ? <span className="muted"> · {L('es_overridden')}</span> : ''}</td>
+          {RUBRIC_FIELDS.map(field => <td key={field}><input name={`${row.key}|${field}`} aria-label={`${row.code} ${field}`} defaultValue={row[field]} size={field === 'codRubr' ? 12 : 4} maxLength={field === 'codRubr' ? 30 : 4} required /></td>)}</tr>)}</tbody></table></div>
+      <button className="primary" disabled={busy}>{L('es_save_rubrics')}</button>
+    </form>}
+  </details>;
+}
+
+function EsocialGenerate({ api, L, act, busy, kind }: Shared & { kind: EsocialExportKind }) {
+  const [period, setPeriod] = useState(lastMonth());
+  const [plan, setPlan] = useState<EsocialExportPlan | null>(null);
+  const field = kind === 'RUBRICS' ? 'iniValid' : 'perApur';
+  const title = kind === 'RUBRICS' ? 's1010' : kind === 'REMUNERATION' ? 's1200' : 's1210';
+  const run = (dryRun: boolean): Promise<void> => act(async () => {
+    const result = await api<EsocialExportPlan>(`/payroll/br/esocial/exports/${EXPORT_PATHS[kind]}`, 'POST', { [field]: period.trim(), dryRun });
+    setPlan(dryRun ? result : null);
+    return dryRun ? L('es_plan', { events: result.events, skipped: result.skippedCount }) : L('es_created', { events: result.events });
+  });
+  return <article className="budget-card" aria-label={L(`es_${title}`)}>
+    <strong>{L(`es_${title}`)}</strong><p className="muted">{L(`es_${title}_hint`)}</p>
+    <div className="inline-form">
+      <label>{L(kind === 'RUBRICS' ? 'es_ini_valid' : kind === 'REMUNERATION' ? 'es_per_apur' : 'es_month')}<input value={period} pattern={kind === 'REMUNERATION' ? '\\d{4}(-\\d{2})?' : '\\d{4}-\\d{2}'} onChange={event => { setPeriod(event.target.value); setPlan(null); }} /></label>
+      <button type="button" disabled={busy || !period.trim()} onClick={() => void run(true)}>{L('es_preview')}</button>
+      <button type="button" className="primary" disabled={busy || !plan?.dryRun || !plan.events} onClick={() => void run(false)}>{L('es_generate')}</button>
+    </div>
+    {plan && <>
+      {plan.warnings.map(code => <p key={code} role="alert" className="notice">{esocialCodeText(L, 'es_w_', code)}</p>)}
+      <p>{Object.entries(plan.byType).map(([type, count]) => `${type}: ${count}`).join(' · ') || L('empty')}</p>
+      {plan.skipped.length > 0 && <details><summary>{L('es_skipped')} ({plan.skippedCount})</summary><ul>{plan.skipped.slice(0, 100).map((row, index) => <li key={index}>{row.employeeNo ?? '—'} · {row.reference}: {esocialCodeText(L, 'es_r_', row.reason)}</li>)}</ul></details>}
+      {plan.sample && <details><summary>{L('es_sample')}</summary><pre className="table-scroll">{plan.sample}</pre></details>}
+    </>}
+  </article>;
+}
+
+function EsocialExports({ api, L, act, busy, revision }: Shared) {
+  const [page, setPage] = useState(1);
+  const list = useWorkspaceData<EsocialExportPage>(api, `/payroll/br/esocial/exports?page=${page}&pageSize=20`, revision);
+  const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
+  const download = (row: EsocialExport): Promise<void> => act(async () => {
+    const result = await api<{ fileName: string; base64: string; files: number }>(`/payroll/br/esocial/exports/${row.id}/download`);
+    const bytes = Uint8Array.from(atob(result.base64), ch => ch.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+    const link = document.createElement('a');
+    link.href = url; link.download = result.fileName; link.click();
+    URL.revokeObjectURL(url);
+    return result.fileName;
+  });
+  return <>
+    <h4>{L('es_list')}</h4>
+    {list.error && <p className="notice">{list.error}</p>}
+    <div className="table-scroll"><table><thead><tr><th>{L('es_generated_at')}</th><th>{L('es_code')}</th><th>{L('es_per_apur')}</th><th>{L('es_env')}</th><th>{L('es_events')}</th><th>{L('es_skipped')}</th><th></th></tr></thead>
+      <tbody>{list.data?.items.map(row => <tr key={row.id}><td>{row.createdAt.slice(0, 16).replace('T', ' ')}</td><td>{L(`es_kind_${row.kind}`)}</td><td>{row.perApur ?? '—'}</td><td>{L(`es_env_${row.environment}`)}</td><td>{row.events}</td><td>{row.skippedCount}</td>
+        <td><button className="primary" disabled={busy} onClick={() => void download(row)}>{L('es_download')}</button></td></tr>)}</tbody></table></div>
+    {list.data && !list.data.items.length && <p className="muted">{L('empty')}</p>}
+    {pages > 1 && <nav className="chart-toolbar"><span>{L('page', { page, pages })}</span><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{L('previous')}</button><button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>{L('next')}</button></nav>}
+  </>;
 }
