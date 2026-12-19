@@ -17,9 +17,8 @@ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-2
 const actor={tenantId:'tenant',userId:'self',employeeId:id,roles:[{dataScope:'TENANT',permissionCodes:['organization.update','leave.read','leave.create','attendance.read','attendance.correct','attendance.punch']}],permissionCodes:['organization.update','leave.read','leave.create','attendance.read','attendance.correct','attendance.punch']};
 const employee={id,employeeNo:'E1',fullName:'Employee',orgUnitId:'org',positionId:'position',phone:'PRIVATE_PHONE'};
 const now=new Date(), requestedAt=new Date(now.getTime()-3600000),day=requestedAt.toISOString().slice(0,10);
-const punch={id:other,type:'IN',source:'SELF_SERVICE',idempotencyKey:other,occurredAt:now,recordedAt:now,workDate:new Date(`${now.toISOString().slice(0,10)}T00:00:00Z`),businessTimeZone:'UTC',employee};
 const leave={id:other,employeeId:id,leaveTypeId:other,leaveTypeNameSnapshot:'Frozen leave',leaveType:{id:other,name:'Renamed leave'},startAt:new Date('2090-01-01Z'),endAt:new Date('2090-01-02Z'),reason:'Leave reason',status:'PENDING',workflowId:'workflow',createdAt:now,employee};
-const correction={id:other,employeeId:id,workDate:new Date(`${day}T00:00:00Z`),punchType:'IN',requestedAt,businessTimeZone:'UTC',reason:'Missing punch',status:'PENDING',workflowId:'workflow',createdAt:now,employee};
+const correction={id:other,employeeId:id,workDate:new Date(`${day}T00:00:00Z`),markId:null,requestedAt,businessTimeZone:'UTC',reason:'Missing punch',status:'PENDING',workflowId:'workflow',createdAt:now,employee};
 function fixture(){
  assert.equal(typeof exports.AttendanceService,'function');
  const calls=[],writes=[];let settings={businessTimeZone:'UTC',attendanceSettingsVersion:1};
@@ -30,7 +29,8 @@ function fixture(){
   leaveType:{findMany:async q=>{calls.push(['types',q]);return[{id:other,code:'ANNUAL',name:'Annual',active:true,version:1}];},findFirst:async q=>{calls.push(['type',q]);return{id:other,code:'ANNUAL',name:'Annual',active:true,version:1};},findFirstOrThrow:async()=>({id:other,code:'ANNUAL',name:'Annual',active:true,version:2}),create:save('typeCreate',{id:other,active:true,version:1}),updateMany:async q=>{writes.push(['typeUpdate',q]);return{count:1};}},
   leavePolicyVersion:{findMany:async()=>[{id:'policy',scopeType:'TENANT',scopeId:null,status:'PUBLISHED',effectiveFrom:new Date('2020-01-01Z'),effectiveTo:null,unit:'WORKDAY',minimumNoticeMinutes:0,maximumConsecutiveUnits:null,allowOverlap:false,requireSufficientBalance:false,calendarVersion:{id:'calendar',effectiveFrom:new Date('2020-01-01Z'),effectiveTo:null,timeZone:'UTC',workWeekDays:[0,1,2,3,4,5,6],dayStart:'00:00',dayEnd:'23:59',breakStart:null,breakEnd:null,holidays:[]}}]},
   leaveBalanceEntry:{findFirst:async()=>null,create:save('balanceCreate',{})},
-  attendancePunch:{findFirst:async q=>{calls.push(['punchFind',q]);return null;},findMany:async q=>{calls.push(['punchList',q]);return[punch];},count:async q=>{calls.push(['punchCount',q]);return 1;},create:save('punchCreate',punch)},
+  timeMark:{findFirst:async q=>{calls.push(['markFind',q]);return null;}},
+  attendancePeriod:{findFirst:async q=>{calls.push(['periodFind',q]);return null;}},
   leaveRequest:{findFirst:async q=>{calls.push(['leaveFind',q]);return q.where.startAt?null:leave;},findMany:async q=>{calls.push(['leaveList',q]);return[leave];},count:async()=>1,create:save('leaveCreate',leave),update:save('leaveUpdate',leave),updateMany:async q=>{writes.push(['leaveClaim',q]);return{count:1};}},
   attendanceCorrection:{findFirst:async q=>{calls.push(['correctionFind',q]);return q.where.status==='PENDING'?null:correction;},findMany:async q=>{calls.push(['correctionList',q]);return[correction];},count:async()=>1,create:save('correctionCreate',correction),update:save('correctionUpdate',correction),updateMany:async q=>{writes.push(['correctionClaim',q]);return{count:1};}},
   auditLog:{create:async q=>{writes.push(['audit',q]);return q.data;}},
@@ -74,32 +74,19 @@ test('leave type unit can be chosen at creation and later changes must use a pol
  assert.equal(f.writes.some(([kind])=>kind==='typeUpdate'),false);
 });
 test('lists use same-permission scopes and safe snapshots without losing unlinked HQ queries',async()=>{
- const f=fixture(), result=await f.service.punches({...actor,employeeId:null},{mine:'false',employeeId:id,page:'2',pageSize:'5'});
- assert.equal(result.linked,false);assert.equal(result.items.length,1);assert.equal(result.timeZone,'UTC');
- const q=f.calls.find(([k])=>k==='punchList')[1];assert.equal(q.where.tenantId,'tenant');assert.deepEqual(q.where.employee.AND,[{tenantId:'tenant',OR:[{id}]},{id}]);assert.equal(q.skip,5);assert.equal(q.take,5);assert.ok(q.where.occurredAt.gte instanceof Date);assert.ok(q.where.occurredAt.lt instanceof Date);
- assert.equal(f.calls.find(([k])=>k==='scope')[1].permission,'attendance.read');
- assert.equal(JSON.stringify(result).includes('PRIVATE'),false);
+ const f=fixture();
  const leaves=await f.service.leaves(actor,{});assert.equal(leaves.items[0].leaveTypeName,'Frozen leave');assert.equal(leaves.items[0].leaveTypeNameSnapshot,'Frozen leave');assert.equal(leaves.items[0].leaveType,undefined);
- const corrections=await f.service.corrections(actor,{});assert.equal(corrections.items[0].workDate,day);assert.equal(corrections.items[0].businessTimeZone,'UTC');
+ const corrections=await f.service.corrections(actor,{});assert.equal(corrections.items[0].workDate,day);assert.equal(corrections.items[0].businessTimeZone,'UTC');assert.equal(corrections.items[0].markId,null);
+ assert.ok(f.calls.some(([k,q])=>k==='scope'&&q.permission==='attendance.read'));
+ assert.equal(JSON.stringify([leaves,corrections]).includes('PRIVATE'),false);
  assert.ok(f.calls.filter(([k])=>k==='transaction').every(([,q])=>q.isolationLevel==='RepeatableRead'));
+ const g=fixture();g.tx.leaveRequest.findMany=async()=>[{...leave,leaveTypeNameSnapshot:null}];const legacy=await g.service.leaves(actor,{});assert.equal(legacy.items[0].leaveTypeName,'Renamed leave');assert.equal(legacy.items[0].leaveTypeNameSnapshot,null);
 });
-test('invalid list queries and mine/foreign filter fail before querying; unlinked mine is empty',async()=>{
- for(const query of [{mine:'1'},{mine:'true',employeeId:other},{page:'0'},{pageSize:'101'},{employeeId:'bad'},{from:'2026-02-30'}]){const f=fixture();await assert.rejects(f.service.punches(actor,query),e=>e.getStatus()===400);assert.equal(f.calls.some(([k])=>k==='punchList'),false);}
- const f=fixture(), result=await f.service.punches({...actor,employeeId:null},{mine:'true'});assert.deepEqual(result.items,[]);assert.equal(result.total,0);
-});
-test('punch uses server time and timezone, normalized UUID key and no employee identity override',async()=>{
- const f=fixture(), before=Date.now(), result=await f.service.punch(actor,{type:'IN',idempotencyKey:other.toUpperCase()});
- const q=f.writes.find(([k])=>k==='punchCreate')[1];assert.equal(q.data.tenantId,'tenant');assert.equal(q.data.employeeId,id);assert.equal(q.data.idempotencyKey,other);assert.equal(q.data.source,'SELF_SERVICE');assert.equal(q.data.businessTimeZone,'UTC');assert.equal(q.data.occurredAt,q.data.recordedAt);assert.ok(q.data.occurredAt.getTime()>=before);assert.equal(result.id,other);
- const own=f.calls.find(([k])=>k==='selfEmployee')[1].where;assert.deepEqual(own.status,{in:['ACTIVE','PENDING_EXIT']});assert.equal(own.userId,'self');
- assert.equal(f.calls.find(([k])=>k==='transaction')[1].isolationLevel,'Serializable');
-});
-test('idempotency retry preserves original record, mismatched type and existing day/type conflict',async()=>{
- const f=fixture();f.tx.attendancePunch.findFirst=async()=>punch;const result=await f.service.punch(actor,{type:'IN',idempotencyKey:other});assert.equal(result.occurredAt,now.toISOString());assert.equal(f.writes.length,0);
- await assert.rejects(f.service.punch(actor,{type:'OUT',idempotencyKey:other}),e=>e.getStatus()===409);
- const g=fixture();g.tx.attendancePunch.findFirst=async q=>q.where.idempotencyKey?null:punch;await assert.rejects(g.service.punch(actor,{type:'IN',idempotencyKey:id}),e=>e.getStatus()===409);assert.equal(g.writes.length,0);
+test('invalid list queries and mine/foreign filter fail before querying',async()=>{
+ for(const query of [{mine:'1'},{mine:'true',employeeId:other},{page:'0'},{pageSize:'101'},{employeeId:'bad'}]){const f=fixture();await assert.rejects(f.service.corrections(actor,query),e=>e.getStatus()===400);assert.equal(f.calls.some(([k])=>k==='correctionList'),false);}
 });
 test('every self write checks active linked employee inside transaction before business mutations',async()=>{
- for(const method of ['punch','createLeave','createCorrection']){const f=fixture();f.tx.employee.findFirst=async()=>null;const input=method==='punch'?{type:'IN',idempotencyKey:other}:method==='createLeave'?{leaveTypeId:other,startAt:'2090-01-01T00:00:00Z',endAt:'2090-01-02T00:00:00Z',reason:'Annual leave'}:{workDate:day,punchType:'IN',requestedAt:requestedAt.toISOString(),reason:'Missing punch'};await assert.rejects(f.service[method](actor,input),e=>e.getStatus()===403);assert.equal(f.writes.length,0);}
+ for(const method of ['createLeave','createCorrection']){const f=fixture();f.tx.employee.findFirst=async()=>null;const input=method==='createLeave'?{leaveTypeId:other,startAt:'2090-01-01T00:00:00Z',endAt:'2090-01-02T00:00:00Z',reason:'Annual leave'}:{workDate:day,requestedAt:requestedAt.toISOString(),reason:'Missing punch'};await assert.rejects(f.service[method](actor,input),e=>e.getStatus()===403);assert.equal(f.writes.length,0);}
 });
 test('leave creates request and workflow atomically with name snapshot and strict interval',async()=>{
  const f=fixture(), input={leaveTypeId:other,startAt:'2090-01-01T00:00:00Z',endAt:'2090-01-02T00:00:00Z',reason:' Annual leave '};
@@ -161,44 +148,34 @@ test('opening-balance import previews without writes, revalidates, commits atomi
  const invalid=fixture();invalid.tx.employee.findMany=async()=>[{id,employeeNo:'E1',fullName:'Employee',status:'ACTIVE'}];invalid.tx.leaveType.findMany=async()=>[{id:other,code:'ANNUAL',name:'Annual'}];
  const duplicate=await invalid.service.previewOpeningLeaveBalances(actor,{rows:[...rows,...rows]});assert.equal(duplicate.valid,false);assert.equal(duplicate.errors[0].code,'DUPLICATE_ROW');assert.equal(invalid.writes.length,0);
 });
-test('correction persists tenant timezone snapshot and starts workflow; future and existing facts reject',async()=>{
- const input={workDate:day,punchType:'IN',requestedAt:requestedAt.toISOString(),reason:'Missing original punch'},f=fixture();await f.service.createCorrection(actor,input);
+test('correction persists tenant timezone snapshot and starts workflow; future, existing mark and closed period reject',async()=>{
+ const input={workDate:day,requestedAt:requestedAt.toISOString(),reason:'Missing original punch'},f=fixture();await f.service.createCorrection(actor,input);
  assert.equal(f.writes.find(([k])=>k==='correctionCreate')[1].data.businessTimeZone,'UTC');assert.equal(f.calls.find(([k])=>k==='start')[1].type,'ATTENDANCE_CORRECTION');
- const g=fixture();g.tx.attendancePunch.findFirst=async()=>punch;await assert.rejects(g.service.createCorrection(actor,input),e=>e.getStatus()===409);assert.equal(g.writes.length,0);
+ const g=fixture();g.tx.timeMark.findFirst=async q=>{assert.equal(q.where.status,'VALID');assert.equal(q.where.employeeId,id);return{id:'mark'};};await assert.rejects(g.service.createCorrection(actor,input),e=>e.getStatus()===409);assert.equal(g.writes.length,0);
+ const p=fixture();p.tx.attendancePeriod.findFirst=async()=>({id:'closed'});await assert.rejects(p.service.createCorrection(actor,input),e=>e.getStatus()===409);assert.equal(p.writes.length,0);
  const h=fixture();await assert.rejects(h.service.createCorrection(actor,{...input,requestedAt:new Date(Date.now()+3600000).toISOString()}),e=>e.getStatus()===400);assert.equal(h.writes.length,0);
 });
 test('withdraw claims only own pending request then uses same transaction workflow withdrawal',async()=>{
  for(const [method,kind] of [['withdrawLeave','leave'],['withdrawCorrection','correction']]){const f=fixture();await f.service[method](actor,other);const q=f.writes.find(([k])=>k===`${kind}Claim`)[1];assert.equal(q.where.tenantId,'tenant');assert.equal(q.where.employeeId,id);assert.equal(q.where.id,other);assert.equal(q.where.status,'PENDING');assert.equal(q.where.workflowId,'workflow');assert.equal(q.data.status,'WITHDRAWN');assert.equal(f.writes.find(([k])=>k==='withdraw')[1].workflowId,'workflow');}
  const f=fixture();f.tx.leaveRequest.updateMany=async()=>({count:0});await assert.rejects(f.service.withdrawLeave(actor,other),e=>e.getStatus()===409);assert.equal(f.writes.filter(([k])=>k==='withdraw').length,1,'workflow is claimed first; business CAS conflict rolls back the same transaction');
 });
-test('legacy punch day conflicts use UTC instants without fabricating stored workDate',async()=>{
- const f=fixture();f.tx.attendancePunch.findFirst=async q=>{if(q.where.idempotencyKey)return null;assert.ok(q.where.OR.some(p=>p.workDate===null&&p.occurredAt.gte instanceof Date&&p.occurredAt.lt instanceof Date));return{id:'legacy'};};
- await assert.rejects(f.service.punch(actor,{type:'IN',idempotencyKey:other}),e=>e.getStatus()===409);assert.equal(f.writes.length,0);
- const g=fixture();g.tx.attendancePunch.findMany=async()=>[{...punch,workDate:null,businessTimeZone:null,recordedAt:null}];const result=await g.service.punches(actor,{});assert.equal(result.items[0].workDate,null);assert.equal(result.items[0].businessTimeZone,null);assert.equal(result.items[0].recordedAt,null);
- g.tx.leaveRequest.findMany=async()=>[{...leave,leaveTypeNameSnapshot:null}];const leaves=await g.service.leaves(actor,{});assert.equal(leaves.items[0].leaveTypeName,'Renamed leave');assert.equal(leaves.items[0].leaveTypeNameSnapshot,null);
-});
-test('concurrent punch serialization failure retries once and returns the first committed same-key fact',async()=>{
- const f=fixture();let transactions=0;
- f.prisma.$transaction=async(fn,options)=>{assert.equal(options.isolationLevel,'Serializable');transactions++;if(transactions===1)throw Object.assign(new Error('concurrent'),{code:'P2034'});return fn(f.tx);};
- f.tx.attendancePunch.findFirst=async()=>punch;const result=await f.service.punch(actor,{type:'IN',idempotencyKey:other});assert.equal(transactions,2);assert.equal(result.occurredAt,now.toISOString());assert.equal(f.writes.length,0);
-});
 test('inactive leave type, pending duplicate correction and workflow start failures do not silently complete submissions',async()=>{
  const f=fixture();f.tx.leaveType.findFirst=async()=>null;await assert.rejects(f.service.createLeave(actor,{leaveTypeId:other,startAt:'2090-01-01T00:00:00Z',endAt:'2090-01-02T00:00:00Z',reason:'Annual leave'}),e=>e.getStatus()===400);assert.equal(f.writes.length,0);
- const g=fixture();g.tx.attendanceCorrection.findFirst=async()=>({id:'pending'});await assert.rejects(g.service.createCorrection(actor,{workDate:day,punchType:'IN',requestedAt:requestedAt.toISOString(),reason:'Missing punch'}),e=>e.getStatus()===409);assert.equal(g.writes.length,0);
+ const g=fixture();g.tx.attendanceCorrection.findFirst=async()=>({id:'pending'});await assert.rejects(g.service.createCorrection(actor,{workDate:day,requestedAt:requestedAt.toISOString(),reason:'Missing punch'}),e=>e.getStatus()===409);assert.equal(g.writes.length,0);
  const h=fixture();h.workflows.startInTransaction=async()=>{throw new Error('No active workflow template');};
  await assert.rejects(h.service.createLeave(actor,{leaveTypeId:other,startAt:'2090-01-01T00:00:00Z',endAt:'2090-01-02T00:00:00Z',reason:'Annual leave'}),/No active workflow template/);
  assert.equal(h.writes.some(([k])=>k==='leaveUpdate'||k==='audit'),false);
 });
 test('DTO boundary rejects supplied identity, timestamps, status, invalid UUID namespace and null update fields',async()=>{
  const dto=sourceModule('attendance/attendance.dto.ts'),{plainToInstance}=require('class-transformer'),{validate}=require('class-validator');
- for(const [Type,input] of [[dto.PunchInput,{type:'IN',idempotencyKey:'correction:request'}],[dto.PunchInput,{type:'IN',idempotencyKey:other,employeeId:id}],[dto.PunchInput,{type:'IN',idempotencyKey:other,occurredAt:now.toISOString()}],[dto.LeaveInput,{leaveTypeId:other,startAt:now.toISOString(),endAt:now.toISOString(),reason:'reason',status:'APPROVED'}],[dto.CorrectionInput,{workDate:day,punchType:'IN',requestedAt:requestedAt.toISOString(),reason:'reason',approverUserId:id}],[dto.LeaveTypeInput,{code:'HOUR',name:'Hourly',unit:'WEEK'}],[dto.LeaveTypeUpdateInput,{expectedVersion:1,name:null}],[dto.LeaveTypeUpdateInput,{expectedVersion:1,active:null}]]){
+ for(const [Type,input] of [[dto.CorrectionInput,{workDate:day,requestedAt:requestedAt.toISOString(),reason:'reason',punchType:'IN'}],[dto.LeaveInput,{leaveTypeId:other,startAt:now.toISOString(),endAt:now.toISOString(),reason:'reason',status:'APPROVED'}],[dto.CorrectionInput,{workDate:day,requestedAt:requestedAt.toISOString(),reason:'reason',approverUserId:id}],[dto.LeaveTypeInput,{code:'HOUR',name:'Hourly',unit:'WEEK'}],[dto.LeaveTypeUpdateInput,{expectedVersion:1,name:null}],[dto.LeaveTypeUpdateInput,{expectedVersion:1,active:null}]]){
   const errors=await validate(plainToInstance(Type,input),{whitelist:true,forbidNonWhitelisted:true});assert.ok(errors.length,JSON.stringify(input));
  }
- const valid=plainToInstance(dto.PunchInput,{type:'OUT',idempotencyKey:other.toUpperCase()});assert.equal((await validate(valid,{whitelist:true,forbidNonWhitelisted:true})).length,0);
+ const valid=plainToInstance(dto.CorrectionInput,{workDate:day,requestedAt:requestedAt.toISOString(),reason:'reason'});assert.equal((await validate(valid,{whitelist:true,forbidNonWhitelisted:true})).length,0);
 });
 test('controller routes declare exact business permissions, OR-gated lookup uses authenticated and withdrawals200 with UUIDv4 pipes',async()=>{
  const dto=sourceModule('attendance/attendance.dto.ts'),config=sourceModule('attendance/leave-configuration.service.ts',{'./attendance-time':times}),controllerExports=sourceModule('attendance/attendance.controller.ts',{'./attendance.service':exports,'./attendance.dto':dto,'./leave-configuration.service':config}),Controller=controllerExports.AttendanceController,proto=Controller.prototype;
- for(const [method,permission] of [['punch','attendance.punch'],['punches','attendance.read'],['createCorrection','attendance.correct'],['withdrawCorrection','attendance.correct'],['createLeave','leave.create'],['withdrawLeave','leave.create'],['leaves','leave.read'],['myLeaveBalances','leave.read_self'],['updateSettings','organization.update']])assert.deepEqual(Reflect.getMetadata('northstar:required-permissions',proto[method]),[permission]);
+ for(const [method,permission] of [['createCorrection','attendance.correct'],['withdrawCorrection','attendance.correct'],['createLeave','leave.create'],['withdrawLeave','leave.create'],['leaves','leave.read'],['myLeaveBalances','leave.read_self'],['updateSettings','organization.update']])assert.deepEqual(Reflect.getMetadata('northstar:required-permissions',proto[method]),[permission]);
  assert.equal(Reflect.getMetadata('northstar:authenticated-only',proto.settings),true);assert.equal(Reflect.getMetadata('northstar:authenticated-only',proto.leaveTypes),true);
  for(const method of ['calendars','createCalendar','createCalendarVersion','updateCalendarVersion','publishCalendar','leavePolicies','createLeavePolicy','updateLeavePolicy','previewLeavePolicy','publishLeavePolicy','leaveBalances','leaveBalanceEmployees','adjustLeaveBalance','previewOpeningLeaveBalances','importOpeningLeaveBalances'])assert.deepEqual(Reflect.getMetadata('northstar:required-permissions',proto[method]),['organization.update']);
  for(const method of ['withdrawLeave','withdrawCorrection']){assert.equal(Reflect.getMetadata('__httpCode__',proto[method]),200);const args=Reflect.getMetadata('__routeArguments__',Controller,method),param=Object.values(args).find(a=>a.data==='id');await assert.rejects(param.pipes[0].transform('bad',{type:'param'}),e=>e.getStatus()===400);}
@@ -212,8 +189,8 @@ test('AttendanceModule imports workflow support and registers the daily controll
  const dto=sourceModule('attendance/attendance.dto.ts'),config=sourceModule('attendance/leave-configuration.service.ts',{'./attendance-time':times}),controllerExports=sourceModule('attendance/attendance.controller.ts',{'./attendance.service':exports,'./attendance.dto':dto,'./leave-configuration.service':config});
  const {WorkflowsModule}=require(path.join(build,'workflows/workflows.module.js'));
  const {AttendanceModule}=sourceModule('attendance/attendance.module.ts',{'./attendance.service':exports,'./leave-configuration.service':config,'./attendance.controller':controllerExports,'../workflows/workflows.module':{WorkflowsModule}});
- const {TimeClockController}=require(path.join(build,'attendance/time-clock.controller.js')),{TimeClockService}=require(path.join(build,'attendance/time-clock.service.js')),{TimeBankController}=require(path.join(build,'attendance/time-bank.controller.js')),{TimeBankService}=require(path.join(build,'attendance/time-bank.service.js')),{TimeAejService}=require(path.join(build,'attendance/time-aej.service.js')),{TimeKioskController}=require(path.join(build,'attendance/time-kiosk.controller.js')),{TimeKioskService}=require(path.join(build,'attendance/time-kiosk.service.js'));
- assert.deepEqual(Reflect.getMetadata('imports',AttendanceModule),[WorkflowsModule]);assert.deepEqual(Reflect.getMetadata('controllers',AttendanceModule),[controllerExports.AttendanceController,TimeClockController,TimeBankController,TimeKioskController]);assert.deepEqual(Reflect.getMetadata('providers',AttendanceModule),[exports.AttendanceService,config.LeaveConfigurationService,TimeClockService,TimeBankService,TimeAejService,TimeKioskService]);
+ const {TimeClockController}=require(path.join(build,'attendance/time-clock.controller.js')),{TimeClockService}=require(path.join(build,'attendance/time-clock.service.js')),{TimeBankController}=require(path.join(build,'attendance/time-bank.controller.js')),{TimeBankService}=require(path.join(build,'attendance/time-bank.service.js')),{TimeAejService}=require(path.join(build,'attendance/time-aej.service.js')),{TimeDeviceService}=require(path.join(build,'attendance/time-device.service.js'));
+ assert.deepEqual(Reflect.getMetadata('imports',AttendanceModule),[WorkflowsModule]);assert.deepEqual(Reflect.getMetadata('controllers',AttendanceModule),[controllerExports.AttendanceController,TimeClockController,TimeBankController]);assert.deepEqual(Reflect.getMetadata('providers',AttendanceModule),[exports.AttendanceService,config.LeaveConfigurationService,TimeClockService,TimeBankService,TimeAejService,TimeDeviceService]);
 });
 
 test('withdrawal locks workflow before business row to match approval lock ordering',async()=>{

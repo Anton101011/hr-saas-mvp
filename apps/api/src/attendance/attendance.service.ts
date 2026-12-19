@@ -8,22 +8,20 @@ import { rolesForPermission } from '../platform/authorization-policy';
 import { EmployeeScopeService } from '../platform/employee-scope.service';
 import { PrismaService } from '../prisma.service';
 import { WorkflowService } from '../workflows/workflow.service';
-import { businessDate, dateRange, parseTimestamp, validateBusinessTimeZone, validateRequestedCorrection } from './attendance-time';
+import { businessDate, parseTimestamp, validateBusinessTimeZone, validateRequestedCorrection } from './attendance-time';
+import { periodLocked } from './attendance-effects';
 import { countRequestedLeaveUnits, resolveLeavePolicy } from './leave-policy-rules';
-import { AttendanceListQuery, AttendanceSettingsInput, CorrectionInput, LeaveBalanceAdjustmentInput, LeaveBalanceEmployeesQuery, LeaveBalanceEntriesQuery, LeaveBalanceImportPreviewInput, LeaveBalanceImportInput, LeaveInput, LeaveTypeInput, LeaveTypeUpdateInput, LeaveTypesQuery, PunchInput, PunchListQuery } from './attendance.dto';
+import { AttendanceListQuery, AttendanceSettingsInput, CorrectionInput, LeaveBalanceAdjustmentInput, LeaveBalanceEmployeesQuery, LeaveBalanceEntriesQuery, LeaveBalanceImportPreviewInput, LeaveBalanceImportInput, LeaveInput, LeaveTypeInput, LeaveTypeUpdateInput, LeaveTypesQuery } from './attendance.dto';
 
 type Tx = Prisma.TransactionClient;
 const employeeSelect = { id: true, employeeNo: true, fullName: true, orgUnitId: true, positionId: true } as const;
 const typeSelect = { id: true, code: true, name: true, unit: true, active: true, version: true } as const;
-const punchSelect = { id: true, type: true, occurredAt: true, source: true, workDate: true, businessTimeZone: true, recordedAt: true, employee: { select: employeeSelect } } as const;
 const leaveSelect = { id: true, employeeId: true, leaveTypeId: true, leaveTypeNameSnapshot: true, policyVersionId: true, calendarVersionId: true, leaveUnit: true, leaveUnits: true, leaveType: { select: { name: true } }, startAt: true, endAt: true, reason: true, status: true, workflowId: true, createdAt: true, employee: { select: employeeSelect } } as const;
-const correctionSelect = { id: true, employeeId: true, workDate: true, punchType: true, requestedAt: true, businessTimeZone: true, reason: true, status: true, workflowId: true, createdAt: true, employee: { select: employeeSelect } } as const;
-type PunchRow = Prisma.AttendancePunchGetPayload<{ select: typeof punchSelect }>;
+const correctionSelect = { id: true, employeeId: true, workDate: true, requestedAt: true, markId: true, businessTimeZone: true, reason: true, status: true, workflowId: true, createdAt: true, employee: { select: employeeSelect } } as const;
 type LeaveRow = Prisma.LeaveRequestGetPayload<{ select: typeof leaveSelect }>;
 type CorrectionRow = Prisma.AttendanceCorrectionGetPayload<{ select: typeof correctionSelect }>;
-const publicPunch = (row: PunchRow) => ({ id: row.id, type: row.type, occurredAt: row.occurredAt.toISOString(), recordedAt: row.recordedAt?.toISOString() ?? null, workDate: row.workDate?.toISOString().slice(0, 10) ?? null, businessTimeZone: row.businessTimeZone, source: row.source, employee: publicEmployee(row.employee) });
 const publicLeave = (row: LeaveRow) => ({ id: row.id, leaveTypeId: row.leaveTypeId, leaveTypeName: row.leaveTypeNameSnapshot ?? row.leaveType.name, leaveTypeNameSnapshot: row.leaveTypeNameSnapshot, leaveUnit: row.leaveUnit, leaveUnits: row.leaveUnits?.toString() ?? null, startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString(), reason: row.reason, status: row.status, workflowId: row.workflowId, createdAt: row.createdAt.toISOString(), employee: publicEmployee(row.employee) });
-const publicCorrection = (row: CorrectionRow) => ({ id: row.id, workDate: row.workDate.toISOString().slice(0, 10), punchType: row.punchType, requestedAt: row.requestedAt.toISOString(), businessTimeZone: row.businessTimeZone, reason: row.reason, status: row.status, workflowId: row.workflowId, createdAt: row.createdAt.toISOString(), employee: publicEmployee(row.employee) });
+const publicCorrection = (row: CorrectionRow) => ({ id: row.id, workDate: row.workDate.toISOString().slice(0, 10), markId: row.markId, requestedAt: row.requestedAt.toISOString(), businessTimeZone: row.businessTimeZone, reason: row.reason, status: row.status, workflowId: row.workflowId, createdAt: row.createdAt.toISOString(), employee: publicEmployee(row.employee) });
 function booleanQuery(value: unknown, name: string): boolean {
   if (value === undefined || value === 'false') return false;
   if (value === 'true') return true;
@@ -236,17 +234,6 @@ export class AttendanceService {
     const scope = await this.scopes.where(actor, permission);
     return { ...paging, timeZone: settings.timeZone, linked: !!actor.employeeId, empty: mine && !actor.employeeId, employee: employeeId || Object.keys(scope).some(key => key !== 'tenantId') ? { AND: [scope, ...(employeeId ? [{ id: employeeId }] : [])] } : undefined };
   }
-  async punches(actor: ActorContext, query: PunchListQuery = {}) {
-    return this.prisma.$transaction(async tx => {
-      const context = await this.listContext(tx, actor, query, 'attendance.read');
-      const { from, to } = dateRange(query.from, query.to, context.timeZone);
-      const { page, pageSize, timeZone, linked } = context;
-      if (context.empty) return { items: [], page, pageSize, total: 0, linked, timeZone };
-      const where = { tenantId: actor.tenantId, employee: context.employee, occurredAt: { gte: from, lt: to } };
-      const [items, total] = await Promise.all([tx.attendancePunch.findMany({ where, select: punchSelect, orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], skip: context.skip, take: pageSize }), tx.attendancePunch.count({ where })]);
-      return { items: items.map(publicPunch), page, pageSize, total, linked, timeZone };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
-  }
   async leaves(actor: ActorContext, query: AttendanceListQuery = {}) {
     return this.prisma.$transaction(async tx => {
       const context = await this.listContext(tx, actor, query, 'leave.read'), { page, pageSize, timeZone, linked } = context;
@@ -264,24 +251,6 @@ export class AttendanceService {
       const [items, total] = await Promise.all([tx.attendanceCorrection.findMany({ where, select: correctionSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: context.skip, take: pageSize }), tx.attendanceCorrection.count({ where })]);
       return { items: items.map(publicCorrection), page, pageSize, total, linked, timeZone };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
-  }
-  async punch(actor: ActorContext, input: PunchInput) {
-    const idempotencyKey = input.idempotencyKey.toLowerCase();
-    const work = () => this.prisma.$transaction(async tx => {
-      const employee = await this.selfEmployee(tx, actor);
-      const prior = await tx.attendancePunch.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id, idempotencyKey }, select: punchSelect });
-      if (prior) { if (prior.type !== input.type) throw new ConflictException('Idempotency key was used for another punch type'); return publicPunch(prior); }
-      const settings = await this.readSettings(tx, actor.tenantId), now = new Date();
-      const day = businessDate(now, settings.timeZone), workDate = new Date(`${day}T00:00:00.000Z`);
-      const range = dateRange(day, day, settings.timeZone);
-      if (await tx.attendancePunch.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id, type: input.type, OR: [{ workDate }, { workDate: null, occurredAt: { gte: range.from, lt: range.to } }] }, select: { id: true } })) throw new ConflictException('A punch already exists for this business date and type');
-      const row = await tx.attendancePunch.create({ data: { tenantId: actor.tenantId, employeeId: employee.id, type: input.type, idempotencyKey, occurredAt: now, recordedAt: now, workDate, businessTimeZone: settings.timeZone, source: 'SELF_SERVICE' }, select: punchSelect });
-      await this.audit(tx, actor, 'attendance.punch', 'attendance_punch', row.id, { type: input.type, workDate, source: 'SELF_SERVICE' }); return publicPunch(row);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    try { return await work(); } catch (error) {
-      if (['P2002', 'P2034'].includes((error as { code?: string }).code ?? '')) return work();
-      throw error;
-    }
   }
   async createLeave(actor: ActorContext, input: LeaveInput) {
     const startAt = parseTimestamp(input.startAt), endAt = parseTimestamp(input.endAt);
@@ -332,10 +301,11 @@ export class AttendanceService {
       const employee = await this.selfEmployee(tx, actor), settings = await this.readSettings(tx, actor.tenantId);
       validateRequestedCorrection(input.workDate, requestedAt, settings.timeZone);
       const workDate = new Date(`${input.workDate}T00:00:00.000Z`);
-      const range = dateRange(input.workDate, input.workDate, settings.timeZone);
-      if (await tx.attendancePunch.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id, type: input.punchType, OR: [{ workDate }, { workDate: null, occurredAt: { gte: range.from, lt: range.to } }] }, select: { id: true } })) throw new ConflictException('A punch already exists for this date and type');
-      if (await tx.attendanceCorrection.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id, workDate, punchType: input.punchType, status: 'PENDING' }, select: { id: true } })) throw new ConflictException('A correction is already pending for this date and type');
-      const row = await tx.attendanceCorrection.create({ data: { tenantId: actor.tenantId, employeeId: employee.id, workDate, punchType: input.punchType, requestedAt, businessTimeZone: settings.timeZone, reason: input.reason.trim() }, select: correctionSelect });
+      if (await periodLocked(tx, actor.tenantId, input.workDate)) throw new ConflictException('The date falls in a closed attendance period');
+      const near = { gte: new Date(requestedAt.getTime() - 60_000), lte: new Date(requestedAt.getTime() + 60_000) };
+      if (await tx.timeMark.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id, status: 'VALID', markedAt: near }, select: { id: true } })) throw new ConflictException('A mark already exists at this time');
+      if (await tx.attendanceCorrection.findFirst({ where: { tenantId: actor.tenantId, employeeId: employee.id, status: 'PENDING', requestedAt: near }, select: { id: true } })) throw new ConflictException('A correction is already pending for this time');
+      const row = await tx.attendanceCorrection.create({ data: { tenantId: actor.tenantId, employeeId: employee.id, workDate, requestedAt, businessTimeZone: settings.timeZone, reason: input.reason.trim() }, select: correctionSelect });
       const workflow = await this.workflows.startInTransaction(tx, actor, 'ATTENDANCE_CORRECTION', row.id);
       const result = await tx.attendanceCorrection.update({ where: { id: row.id }, data: { workflowId: workflow.id }, select: correctionSelect });
       await this.audit(tx, actor, 'attendance.correction.create', 'attendance_correction', row.id, { workflowId: workflow.id }); return publicCorrection(result);

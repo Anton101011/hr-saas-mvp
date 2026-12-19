@@ -156,10 +156,6 @@ enum LeaveStatus {
   REJECTED
   WITHDRAWN
 }
-enum PunchType {
-  IN
-  OUT
-}
 enum CorrectionStatus {
   PENDING
   APPROVED
@@ -346,7 +342,6 @@ model Tenant {
   attendanceDays AttendanceDay[]
   publicHolidays PublicHoliday[]
   attendanceRuleSets AttendanceRuleSet[]
-  timeKiosks TimeKiosk[]
   employeeCompensations EmployeeCompensation[]
   employeePayrollProfiles EmployeePayrollProfile[]
   payrollTaxTables PayrollTaxTable[]
@@ -361,7 +356,6 @@ model Tenant {
   esocialConfigs EsocialConfig[]
   esocialExports EsocialExport[]
   esocialEvents EsocialEvent[]
-  overtimeDecisions OvertimeDecision[]
   timeBankEntries TimeBankEntry[]
   costAllocationProfiles EmployeeCostAllocationProfile[]
   costAllocations EmployeeCostAllocation[]
@@ -434,7 +428,6 @@ model Tenant {
   calendarHolidays    WorkCalendarHoliday[]
   leavePolicyVersions LeavePolicyVersion[]
   leaveBalanceEntries LeaveBalanceEntry[]
-  punches             AttendancePunch[]
   corrections         AttendanceCorrection[]
   employeeChanges     EmployeeChange[]
   learningAssignments LearningAssignment[]
@@ -670,7 +663,6 @@ model Employee {
   rosterDays RosterDay[]
   timeMarks TimeMark[]
   attendanceDays AttendanceDay[]
-  overtimeDecisions OvertimeDecision[]
   timeBankEntries TimeBankEntry[]
   costAllocationProfile EmployeeCostAllocationProfile?
   competencyAssessments CompetencyAssessment[]
@@ -698,7 +690,6 @@ model Employee {
   changes          EmployeeChange[]
   leaveRequests    LeaveRequest[]
   leaveBalanceEntries LeaveBalanceEntry[]
-  punches          AttendancePunch[]
   corrections      AttendanceCorrection[]
   learningAssignments LearningAssignment[]
   learningCourseFeedback LearningCourseFeedback[]
@@ -1356,26 +1347,7 @@ model LeaveBalanceEntry {
   @@index([tenantId, requestId, kind])
 }
 
-model AttendancePunch {
-  id             String @id @default(uuid()) @db.Uuid
-  tenantId       String @db.Uuid
-  employeeId     String @db.Uuid
-  type           PunchType
-  occurredAt     DateTime
-  recordedAt     DateTime?
-  workDate       DateTime? @db.Date
-  businessTimeZone String?
-  source         String @default("IOS")
-  idempotencyKey String
-  tenant         Tenant @relation(fields: [tenantId], references: [id])
-  employee       Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
-
-  @@unique([tenantId, employeeId, idempotencyKey])
-  @@unique([tenantId, employeeId, workDate, type])
-  @@index([tenantId, employeeId, occurredAt])
-  @@index([tenantId, occurredAt, id])
-}
-
+/// An employee's request to add a forgotten mark; on approval it becomes an ADJUSTMENT TimeMark (markId).
 model AttendanceCorrection {
   id             String @id @default(uuid()) @db.Uuid
   tenantId       String @db.Uuid
@@ -1383,8 +1355,8 @@ model AttendanceCorrection {
   approverUserId String? @db.Uuid
   businessTimeZone String?
   workDate       DateTime @db.Date
-  punchType      PunchType
   requestedAt    DateTime
+  markId         String? @db.Uuid
   reason         String
   status         CorrectionStatus @default(PENDING)
   workflowId     String? @db.Uuid
@@ -1397,12 +1369,16 @@ model AttendanceCorrection {
   @@index([tenantId, employeeId, workDate])
 }
 
+/// MOBILE/WEB: our REP-P. DEVICE: a REP-C time clock (AFD import or push). IMPORT: migrated legacy punches.
+/// ADJUSTMENT: a mark included by treatment (manager or approved correction); never in the AFD, no NSR.
+/// KIOSK: retired tablet kiosk, kept only for historic rows.
 enum TimeMarkSource {
   MOBILE
   WEB
   KIOSK
   IMPORT
   ADJUSTMENT
+  DEVICE
 }
 enum TimeMarkStatus {
   VALID
@@ -1442,6 +1418,14 @@ model TimeClock {
   employerName String?
   inpiRegistration String?
   timeZone String
+  /// REP_P: our own software clock (one per employer CNPJ, we assign NSR). REP_C: a certified time clock device.
+  kind String @default("REP_P")
+  /// REP-C "número de fabricação" (17 characters) as printed in its AFD header.
+  serialNumber String?
+  /// SHA-256 of the push token a REP-C (or its on-site agent) sends in x-device-token.
+  pushTokenHash String? @unique
+  lastSeenAt DateTime?
+  /// REP-P: last NSR issued. REP-C: highest NSR received, used to detect gaps.
   lastNsr Int @default(0)
   lastHash String @default("")
   active Boolean @default(true)
@@ -1450,36 +1434,10 @@ model TimeClock {
   tenant Tenant @relation(fields: [tenantId], references: [id])
   marks TimeMark[]
   profiles EmployeeTimeProfile[]
-  kiosks TimeKiosk[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
-}
-
-// Shared tablet at a hub/branch (REP-P kiosk). It authenticates with a device token stored only as a SHA-256 hash;
-// employees identify themselves with their employee number and a personal PIN. Repeated failures lock the device.
-model TimeKiosk {
-  id String @id @default(uuid()) @db.Uuid
-  tenantId String @db.Uuid
-  code String
-  name String
-  timeClockId String @db.Uuid
-  siteId String? @db.Uuid
-  tokenHash String @unique
-  active Boolean @default(true)
-  failureCount Int @default(0)
-  failureWindowStart DateTime?
-  lockedUntil DateTime?
-  lastSeenAt DateTime?
-  createdByUserId String @db.Uuid
-  createdAt DateTime @default(now())
-  version Int @default(1)
-  tenant Tenant @relation(fields: [tenantId], references: [id])
-  timeClock TimeClock @relation(fields: [tenantId, timeClockId], references: [tenantId, id])
-  site AttendanceSite? @relation(fields: [tenantId, siteId], references: [tenantId, id])
-
-  @@unique([tenantId, id])
-  @@unique([tenantId, code])
+  @@unique([tenantId, serialNumber])
 }
 
 model AttendanceSite {
@@ -1501,7 +1459,6 @@ model AttendanceSite {
   tenant Tenant @relation(fields: [tenantId], references: [id])
   profiles EmployeeTimeProfile[]
   marks TimeMark[]
-  kiosks TimeKiosk[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1547,10 +1504,8 @@ model EmployeeTimeProfile {
   // Banco de horas: NONE | MONTHLY | INDIVIDUAL_6M | COLLECTIVE_12M, plus the signed agreement it rests on.
   timeBankMode String @default("NONE")
   timeBankAgreementRef String?
-  // Kiosk PIN (scrypt "salt:hash"); failures lock kiosk marking for this employee for a while.
-  kioskPinHash String?
-  kioskPinFailures Int @default(0)
-  kioskPinLockedUntil DateTime?
+  /// PIS/NIS: older REP-C devices (Portaria 1510 AFD) identify the employee by PIS instead of CPF.
+  pisNumber String?
   version Int @default(1)
   updatedAt DateTime @updatedAt
   tenant Tenant @relation(fields: [tenantId], references: [id])
@@ -1587,9 +1542,13 @@ model RosterDay {
 model TimeMark {
   id String @id @default(uuid()) @db.Uuid
   tenantId String @db.Uuid
-  employeeId String @db.Uuid
+  /// Null only for a device mark whose CPF/PIS matches no employee yet; it attaches when that CPF/PIS is saved.
+  employeeId String? @db.Uuid
   timeClockId String @db.Uuid
-  nsr Int
+  /// Null only for ADJUSTMENT marks, which are treatment, not REP records.
+  nsr Int?
+  /// CPF (or PIS for Portaria 1510 devices) exactly as the device recorded it.
+  document String?
   markedAt DateTime
   recordedAt DateTime @default(now())
   timeZone String
@@ -1613,7 +1572,7 @@ model TimeMark {
   disregardedByUserId String? @db.Uuid
   disregardedAt DateTime?
   tenant Tenant @relation(fields: [tenantId], references: [id])
-  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+  employee Employee? @relation(fields: [tenantId, employeeId], references: [tenantId, id])
   timeClock TimeClock @relation(fields: [tenantId, timeClockId], references: [tenantId, id])
   site AttendanceSite? @relation(fields: [tenantId, siteId], references: [tenantId, id])
 
@@ -1675,37 +1634,11 @@ model AttendanceDay {
   @@index([tenantId, workDate, status])
 }
 
-enum OvertimeTreatment {
-  PAY
-  BANK
-}
-
 enum TimeBankEntryKind {
   CREDIT
   DEBIT
   PAYOUT
   ADJUST
-}
-
-// A manager's decision on one day's overtime. Worked overtime is always counted: the decision only picks pay vs
-// bank and may flag it as unauthorized (a disciplinary note, never a deduction). Kept apart from AttendanceDay so
-// recomputing days does not erase it.
-model OvertimeDecision {
-  id String @id @default(uuid()) @db.Uuid
-  tenantId String @db.Uuid
-  employeeId String @db.Uuid
-  workDate DateTime @db.Date
-  treatment OvertimeTreatment
-  authorized Boolean @default(true)
-  note String?
-  decidedByUserId String @db.Uuid
-  decidedAt DateTime @default(now())
-  version Int @default(1)
-  tenant Tenant @relation(fields: [tenantId], references: [id])
-  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
-
-  @@unique([tenantId, employeeId, workDate])
-  @@index([tenantId, workDate])
 }
 
 // Banco de horas ledger. Entries with periodId were generated when that period closed and are removed if it reopens;

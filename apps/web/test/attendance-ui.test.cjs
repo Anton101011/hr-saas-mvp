@@ -19,9 +19,9 @@ const testTranslations = { 'attendance.title': '考勤与假期', 'attendance.re
 const testTranslate = (_locale, key, values = {}) => (testTranslations[key] ?? key).replace(/\{([^}]+)\}/g, (_match, name) => String(values[name] ?? ''));
 const employee = { id: 'e', employeeNo: 'E1', fullName: '本人' };
 const leave = { id: 'leave', employee, leaveTypeId: 'annual', leaveTypeName: '发布时年假', startAt: '2026-11-10T09:00:00Z', endAt: '2026-11-10T10:00:00Z', reason: '本人请假原因', status: 'PENDING', workflowId: 'wf', createdAt: '2026-11-01T00:00:00Z' };
-const correction = { id: 'correction', employee, workDate: '2026-11-01', punchType: 'IN', requestedAt: '2026-11-01T09:00:00Z', businessTimeZone: 'UTC', reason: '补卡原因', status: 'PENDING', workflowId: 'wf', createdAt: '2026-11-01T10:00:00Z' };
-function setup(platform, { permissions = ['attendance.read', 'attendance.punch', 'attendance.correct', 'leave.read', 'leave.create'], employeeId = 'e', initialSection = 'records', failPunchOnce = false, linked = true, canManageSettings = false, locale = 'zh-CN' } = {}) {
-  let index = 0, refIndex = 0, punchFailures = failPunchOnce ? 1 : 0;
+const correction = { id: 'correction', employee, workDate: '2026-11-01', markId: null, requestedAt: '2026-11-01T09:00:00Z', businessTimeZone: 'UTC', reason: '补卡原因', status: 'PENDING', workflowId: 'wf', createdAt: '2026-11-01T10:00:00Z' };
+function setup(platform, { permissions = ['attendance.read', 'attendance.punch', 'attendance.correct', 'leave.read', 'leave.create'], employeeId = 'e', initialSection = 'leave', linked = true, canManageSettings = false, locale = 'zh-CN' } = {}) {
+  let index = 0, refIndex = 0;
   const states = [], refs = [], reads = [], writes = [];
   const hooks = { ...React, useState(initial) { const i = index++; if (!(i in states)) states[i] = initial; return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; }, useRef(initial) { const i = refIndex++; refs[i] ||= { current: initial }; return refs[i]; } };
   const result = url => {
@@ -29,7 +29,7 @@ function setup(platform, { permissions = ['attendance.read', 'attendance.punch',
     const items = url?.startsWith('/leave-requests') ? [leave, { ...leave, id: 'other', employee: { ...employee, id: 'other' } }] : url?.startsWith('/attendance/corrections') ? [correction] : [];
     return { data: url === '/attendance/settings' ? { timeZone: 'UTC', version: 2 } : url?.startsWith('/leave-types') ? [{ id: 'annual', name: '当前年假', code: 'ANNUAL', active: true, version: 1 }] : url?.startsWith('/me/leave-balances') ? { linked, balances: [{ leaveTypeId: 'annual', unit: 'WORKDAY', balance: 7 }], entries: [{ id: 'ledger', kind: 'OPENING', unit: 'WORKDAY', delta: 7, reason: 'Starting balance', createdAt: '2026-01-01T00:00:00Z', actorUserId: 'admin-id', actor: { displayName: 'HR Admin' }, sourceType: 'MANUAL_ADMIN', sourceId: 'employee-1', leaveType: { name: '当前年假' } }], entriesTotal: 21, entriesPage: Number(new URLSearchParams(url.split('?')[1]).get('page')), entriesPageSize: 10 } : url ? { items, linked, timeZone: 'UTC', page: 1, pageSize: 20, total: items.length } : null, error: '', loading: false, reload() {} };
   };
-  const api = async (...args) => { writes.push(args); if (args[0] === '/attendance/punches' && punchFailures-- > 0) throw Error('网络暂时失败'); return {}; };
+  const api = async (...args) => { writes.push(args); return {}; };
   let Component;
   if (platform === 'web') Component = load('../components/Attendance.tsx', { react: hooks, './i18n/LocaleProvider': { useLocale: () => ({ locale, t: locale === 'pt-BR' ? catalogTranslate : testTranslate }) }, './LeaveAdminConfiguration': { LeaveAdminConfiguration: () => null }, './workspace-api': { useWorkspaceData: (_api, url) => result(url), formData: event => event.values } }).Attendance;
   else {
@@ -65,12 +65,10 @@ test('mobile self balance is permission gated and shows the latest ledger entrie
   assert.equal(denied.reads.includes('/me/leave-balances'), false);
 });
 test('mobile attendance, leave and correction screens use Brazilian Portuguese when selected', () => {
-  const records = text(setup('mobile', { locale: 'pt-BR' }).render());
-  assert.match(records, /Ponto e férias/);
-  assert.match(records, /Registrar entrada/);
-  assert.match(records, /Ver registros do meu escopo autorizado/);
-  assert.doesNotMatch(records, /上班打卡|公司业务时区|查看授权范围记录/);
   const leave = text(setup('mobile', { locale: 'pt-BR', initialSection: 'leave' }).render());
+  assert.match(leave, /Ponto e férias/);
+  assert.match(leave, /Ver registros do meu escopo autorizado/);
+  assert.doesNotMatch(leave, /公司业务时区|查看授权范围记录/);
   assert.match(leave, /Solicitação de licença/);
   assert.match(leave, /Enviar solicitação/);
   assert.doesNotMatch(leave, /本人请假申请|请假开始时间|提交请假申请/);
@@ -88,30 +86,19 @@ test('mobile home navigation and quick actions follow the selected locale', () =
   };
   const portuguese = makeHome('pt-BR');
   assert.match(portuguese, /Ações rápidas/);
-  assert.match(portuguese, /Registrar entrada/);
+  assert.ok(portuguese.includes(catalogTranslate('pt-BR', 'attendance.leave_tab')));
   assert.match(portuguese, /Treinamentos/);
   assert.doesNotMatch(portuguese, /快捷办理|组织与工作|账号与权限|上班打卡|处理我的审批待办/);
   const chinese = makeHome('zh-CN');
   assert.match(chinese, /快捷办理/);
-  assert.match(chinese, /上班打卡/);
+  assert.ok(chinese.includes(catalogTranslate('zh-CN', 'attendance.leave_tab')));
+  assert.doesNotMatch(chinese, /上班打卡/, 'punching is the time clock, not a home shortcut to a legacy endpoint');
 });
 for (const platform of ['web', 'mobile']) {
   test(`${platform} permissions prevent unauthorized reads and unlinked accounts see explicit state`, () => {
     const denied = setup(platform, { permissions: [] }); denied.render();
-    assert.equal(denied.reads.some(url => url?.startsWith('/attendance/punches') || url?.startsWith('/leave-requests') || url?.startsWith('/attendance/corrections')), false);
+    assert.equal(denied.reads.some(url => url?.startsWith('/leave-requests') || url?.startsWith('/attendance/corrections')), false);
     assert.match(text(setup(platform, { employeeId: null, linked: false }).render()), /尚未绑定员工档案/);
-  });
-  test(`${platform} punch retry preserves UUID and sends no employee or client timestamp`, async () => {
-    const s = setup(platform, { failPunchOnce: true });
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const button = nodes(s.render()).find(n => n.type === 'button' && text(n) === '上班打卡');
-      assert.ok(button); await (button.props.onClick || button.props.onPress)();
-    }
-    const bodies = s.writes.map(args => platform === 'web' ? args[2] : JSON.parse(args[1].body));
-    assert.deepEqual(Object.keys(bodies[0]).sort(), ['idempotencyKey', 'type']);
-    assert.equal(bodies[0].idempotencyKey, bodies[1].idempotencyKey);
-    assert.match(bodies[0].idempotencyKey, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    if (platform === 'web') assert.notEqual(bodies[1].idempotencyKey, bodies[2].idempotencyKey);
   });
 }
 test('web local datetime conversion carries an explicit offset and rejects impossible dates', () => {
@@ -139,7 +126,7 @@ for (const platform of ['web', 'mobile']) {
     const s = setup(platform);
     const scope = nodes(s.render()).find(n => n.type === 'button' && text(n) === '查看授权范围记录');
     (scope.props.onClick || scope.props.onPress)();
-    s.render(); assert.ok(s.reads.includes('/attendance/punches?mine=false&page=1&pageSize=20'));
+    s.render(); assert.ok(s.reads.includes('/leave-requests?mine=false&page=1&pageSize=20'));
     const tab = nodes(s.render()).find(n => n.type === 'button' && text(n) === '补卡');
     (tab.props.onClick || tab.props.onPress)();
     const out = s.render();
@@ -193,7 +180,7 @@ test('mobile correction sends only business fields with offset and supports own 
   const submit = nodes(s.render()).find(n => n.type === 'button' && text(n) === '提交补卡申请');
   await submit.props.onPress();
   const body = JSON.parse(s.writes[0][1].body);
-  assert.deepEqual(Object.keys(body).sort(), ['punchType', 'reason', 'requestedAt', 'workDate']);
+  assert.deepEqual(Object.keys(body).sort(), ['reason', 'requestedAt', 'workDate']);
   assert.match(body.requestedAt, /[+-]\d\d:\d\d$/);
   await nodes(s.render()).find(n => n.type === 'button' && text(n) === '撤回补卡').props.onPress();
   assert.equal(s.writes.at(-1)[0], '/attendance/corrections/correction/withdraw');

@@ -1660,85 +1660,6 @@ paths:
           description: Published leave policy version
         '409':
           description: Stale revision or overlapping policy at this scope
-  /attendance/punches:
-    get:
-      operationId: listPunches
-      description: >-
-        Current authorized employee scope; mine=true restricts to the linked employee. linked only describes the
-        current account. No employee binding is required for authorized HR scope queries.
-      parameters:
-        - name: page
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            default: 1
-        - name: pageSize
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: mine
-          in: query
-          schema:
-            type: boolean
-            default: false
-        - name: employeeId
-          in: query
-          schema:
-            type: string
-            format: uuid
-        - name: from
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: to
-          in: query
-          schema:
-            type: string
-            format: date
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AttendancePunchPage'
-    post:
-      operationId: createPunch
-      description: >-
-        Only linked ACTIVE/PENDING_EXIT employee. Server time is authoritative. Same UUIDv4 idempotency key/type
-        returns the first fact; different type or an already-recorded company day/type conflicts.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - type
-                - idempotencyKey
-              properties:
-                type:
-                  type: string
-                  enum:
-                    - IN
-                    - OUT
-                idempotencyKey:
-                  type: string
-                  format: uuid
-      responses:
-        '201':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AttendancePunch'
-        '409':
-          description: Conflicting punch
   /leave-requests:
     get:
       operationId: listLeaveRequests
@@ -7880,47 +7801,6 @@ components:
           type: string
         fullName:
           type: string
-    AttendancePunch:
-      type: object
-      required:
-        - id
-        - type
-        - occurredAt
-        - source
-        - workDate
-        - businessTimeZone
-        - recordedAt
-        - employee
-      properties:
-        id:
-          type: string
-          format: uuid
-        type:
-          type: string
-          enum:
-            - IN
-            - OUT
-        occurredAt:
-          type: string
-          format: date-time
-        source:
-          type: string
-        workDate:
-          type:
-            - string
-            - 'null'
-          format: date
-        businessTimeZone:
-          type:
-            - string
-            - 'null'
-        recordedAt:
-          type:
-            - string
-            - 'null'
-          format: date-time
-        employee:
-          $ref: '#/components/schemas/AttendanceEmployee'
     LeaveRequestInput:
       type: object
       required:
@@ -8011,18 +7891,12 @@ components:
       type: object
       required:
         - workDate
-        - punchType
         - requestedAt
         - reason
       properties:
         workDate:
           type: string
           format: date
-        punchType:
-          type: string
-          enum:
-            - IN
-            - OUT
         requestedAt:
           type: string
           format: date-time
@@ -8035,7 +7909,7 @@ components:
       required:
         - id
         - workDate
-        - punchType
+        - markId
         - requestedAt
         - reason
         - businessTimeZone
@@ -8050,11 +7924,12 @@ components:
         workDate:
           type: string
           format: date
-        punchType:
-          type: string
-          enum:
-            - IN
-            - OUT
+        markId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: The ADJUSTMENT time mark created when the correction was approved.
         requestedAt:
           type: string
           format: date-time
@@ -8083,34 +7958,6 @@ components:
           format: date-time
         employee:
           $ref: '#/components/schemas/AttendanceEmployee'
-    AttendancePunchPage:
-      type: object
-      required:
-        - items
-        - page
-        - pageSize
-        - total
-        - linked
-        - timeZone
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/AttendancePunch'
-        page:
-          type: integer
-          minimum: 1
-        pageSize:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
-        linked:
-          type: boolean
-        timeZone:
-          type: string
     LeaveRequestPage:
       type: object
       required:

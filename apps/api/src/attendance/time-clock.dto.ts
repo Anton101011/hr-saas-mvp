@@ -8,6 +8,7 @@ const iso = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(
 export const ROSTER_KINDS = ['WORK', 'REST', 'DSR', 'HOLIDAY', 'COMPENSATION'] as const;
 export const WORK_PATTERNS = ['6x1', '5x2', '12x36', 'ROSTER'] as const;
 export const GEOFENCE_MODES = ['OFF', 'WARN'] as const;
+export const CLOCK_KINDS = ['REP_P', 'REP_C'] as const;
 const employerDocumentPattern = /^[0-9A-Za-z][0-9A-Za-z.\/\- ]{9,19}$/;
 
 export class TimeMarkInput {
@@ -19,7 +20,7 @@ export class TimeMarkInput {
   @IsOptional() @IsLongitude() longitude?: number;
   @IsOptional() @IsInt() @Min(0) @Max(100000) accuracyMeters?: number;
   @IsOptional() @IsString() @MaxLength(120) deviceId?: string;
-  @IsOptional() @IsIn(['MOBILE', 'WEB', 'KIOSK']) source?: 'MOBILE' | 'WEB' | 'KIOSK';
+  @IsOptional() @IsIn(['MOBILE', 'WEB']) source?: 'MOBILE' | 'WEB';
 }
 export class TimeMarkSyncInput {
   @IsArray() @ArrayNotEmpty() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => TimeMarkInput) marks!: TimeMarkInput[];
@@ -36,6 +37,9 @@ export class TimeClockInput {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) code!: string;
   @IsString() @Matches(/\S/) @MaxLength(120) name!: string;
   @IsString() @MaxLength(100) timeZone!: string;
+  @IsOptional() @IsIn(CLOCK_KINDS) kind?: string;
+  /** REP-C "número de fabricação" exactly as in the device's AFD header. */
+  @IsOptional() @IsString() @Matches(/^[0-9A-Za-z]{1,17}$/) serialNumber?: string;
   /** CNPJ (numeric or, since July 2026, alphanumeric) or CPF; punctuation allowed, check digits verified. */
   @IsOptional() @IsString() @Matches(employerDocumentPattern) employerDocument?: string;
   @IsOptional() @IsString() @MaxLength(150) employerName?: string;
@@ -47,6 +51,9 @@ export class ClockImportRow {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) code!: string;
   @IsString() @Matches(/\S/) @MaxLength(120) name!: string;
   @IsOptional() @IsString() @MaxLength(100) timeZone?: string;
+  @IsOptional() @IsIn(CLOCK_KINDS) kind?: string;
+  /** REP-C "número de fabricação" exactly as in the device's AFD header. */
+  @IsOptional() @IsString() @Matches(/^[0-9A-Za-z]{1,17}$/) serialNumber?: string;
   @IsOptional() @IsString() @Matches(employerDocumentPattern) employerDocument?: string;
   @IsOptional() @IsString() @MaxLength(150) employerName?: string;
   @IsOptional() @IsString() @MaxLength(17) inpiRegistration?: string;
@@ -66,20 +73,6 @@ export class ProfileAssignInput {
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) ruleSetCode?: string;
   @IsOptional() @IsUUID('4') defaultShiftId?: string;
   @IsOptional() @IsIn(WORK_PATTERNS) workPattern?: string;
-}
-export class KioskInput {
-  @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) code!: string;
-  @IsString() @Matches(/\S/) @MaxLength(120) name!: string;
-  @IsUUID('4') timeClockId!: string;
-  @IsOptional() @IsUUID('4') siteId?: string;
-}
-export class KioskPinInput {
-  @IsString() @Matches(/^\d{6}$/) pin!: string;
-}
-export class KioskMarkInput {
-  @IsString() @Matches(/^\S{1,40}$/) employeeNo!: string;
-  @IsString() @Matches(/^\d{6}$/) pin!: string;
-  @IsUUID('4') idempotencyKey!: string;
 }
 export class AejQuery {
   @IsString() @Matches(day) from!: string;
@@ -113,6 +106,7 @@ export class ShiftInput {
 }
 export class TimeProfileInput {
   @IsOptional() @IsString() @Matches(/^(\d{11})?$/) documentNumber?: string;
+  @IsOptional() @IsString() @Matches(/^(\d{11})?$/) pisNumber?: string;
   @IsOptional() @IsUUID('4') timeClockId?: string | null;
   @IsOptional() @IsUUID('4') siteId?: string | null;
   @IsOptional() @IsUUID('4') defaultShiftId?: string | null;
@@ -127,25 +121,6 @@ export class TimeProfileInput {
   @IsOptional() @IsString() @MaxLength(120) timeBankAgreementRef?: string;
   @IsOptional() @IsInt() @Min(1) expectedVersion?: number;
 }
-export class OvertimeQuery {
-  @IsOptional() @IsString() @Matches(day) from?: string;
-  @IsOptional() @IsString() @Matches(day) to?: string;
-  @IsOptional() @IsUUID('4') employeeId?: string;
-  @IsOptional() @IsIn(['PENDING', 'DECIDED', 'ALL']) state?: 'PENDING' | 'DECIDED' | 'ALL';
-  @IsOptional() @IsString() @Matches(/^\d{1,6}$/) page?: string;
-  @IsOptional() @IsString() @Matches(/^\d{1,3}$/) pageSize?: string;
-}
-export class OvertimeDecisionItem {
-  @IsUUID('4') employeeId!: string;
-  @IsString() @Matches(day) workDate!: string;
-  @IsIn(['PAY', 'BANK']) treatment!: 'PAY' | 'BANK';
-  /** false flags the overtime as not authorized beforehand; it is still counted and paid or banked. */
-  @IsOptional() @IsBoolean() authorized?: boolean;
-  @IsOptional() @IsString() @MaxLength(300) note?: string;
-}
-export class OvertimeDecisionInput {
-  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => OvertimeDecisionItem) items!: OvertimeDecisionItem[];
-}
 export class BankAdjustInput {
   @IsUUID('4') employeeId!: string;
   /** Signed minutes: positive adds credit (needs expiresOn), negative removes it. */
@@ -156,11 +131,6 @@ export class BankAdjustInput {
 export class BankSettleInput {
   @IsUUID('4') employeeId!: string;
   @IsString() @Matches(/\S/) @MaxLength(500) reason!: string;
-}
-export class AssignClockInput {
-  @IsUUID('4') timeClockId!: string;
-  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(200) @IsUUID('4', { each: true }) orgUnitIds!: string[];
-  @IsOptional() @IsBoolean() includeDescendants?: boolean;
 }
 export class RosterEntryInput {
   @IsUUID('4') employeeId!: string;
@@ -243,4 +213,14 @@ export class RosterQuery {
   @IsString() @Matches(day) from!: string;
   @IsString() @Matches(day) to!: string;
   @IsOptional() @IsUUID('4') employeeId?: string;
+}
+export class DeviceAfdImportInput {
+  /** The AFD text as exported by the device (ISO 8859-1 decoded); up to ~100k records per upload. */
+  @IsString() @MaxLength(5_000_000) content!: string;
+  /** Needed only for a file without header; otherwise the header's serial number picks the device. */
+  @IsOptional() @IsUUID('4') timeClockId?: string;
+}
+export class DevicePushInput {
+  /** AFD records (any type) in NSR order, as the device wrote them. */
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(5000) @IsString({ each: true }) @MaxLength(400, { each: true }) records!: string[];
 }

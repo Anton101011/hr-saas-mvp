@@ -118,14 +118,6 @@ export class AttendanceListQuery {
   @IsOptional() @IsIn(['true', 'false']) mine?: string;
   @IsOptional() @IsUUID('4') employeeId?: string;
 }
-export class PunchListQuery extends AttendanceListQuery {
-  @IsOptional() @IsString() from?: string;
-  @IsOptional() @IsString() to?: string;
-}
-export class PunchInput {
-  @IsIn(['IN', 'OUT']) type!: 'IN' | 'OUT';
-  @IsUUID('4') idempotencyKey!: string;
-}
 export class LeaveInput {
   @IsUUID('4') leaveTypeId!: string;
   @IsString() startAt!: string;
@@ -134,7 +126,6 @@ export class LeaveInput {
 }
 export class CorrectionInput {
   @IsString() workDate!: string;
-  @IsIn(['IN', 'OUT']) punchType!: 'IN' | 'OUT';
   @IsString() requestedAt!: string;
   @IsString() @Matches(/\S/) @MaxLength(1000) reason!: string;
 }

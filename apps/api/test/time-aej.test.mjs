@@ -101,13 +101,13 @@ test('CCT pay premiums: CLT floors by default, validated ranges and tier order',
   assert.throws(() => E.normalizeRuleParams({ overtimePremiumPercent: 80, overtimeTier2PremiumPercent: 70 }), /must not be below/);
 });
 
-test('Paid overtime is split at the CCT daily tier threshold; banked days are not', () => {
+test('Paid overtime is split at the CCT daily tier threshold; bank members are paid only the excess over the legal limit', () => {
   const day = (workDate, overtimeMinutes) => ({ workDate, dayType: 'WORK', status: 'NORMAL', overtimeMinutes, restDayWorkMinutes: 0, lateMinutes: 0, earlyLeaveMinutes: 0, absenceMinutes: 0, compensationMinutes: 480 });
   const days = [day('2026-12-01', 150), day('2026-12-02', 60), day('2026-12-03', 200)];
-  const paid = B.planPeriodBank({ mode: 'NONE', rules: B.DEFAULT_BANK_RULES, days, treatments: new Map(), prior: [], periodEnd: '2026-12-31', tier2AfterMinutes: 120 });
+  const paid = B.planPeriodBank({ mode: 'NONE', rules: B.DEFAULT_BANK_RULES, days, maxBankableMinutes: 120, prior: [], periodEnd: '2026-12-31', tier2AfterMinutes: 120 });
   assert.equal(paid.payOvertimeMinutes, 410);
   assert.equal(paid.payOvertimeTier2Minutes, 30 + 80);
-  const mixed = B.planPeriodBank({ mode: 'MONTHLY', rules: B.DEFAULT_BANK_RULES, days, treatments: new Map([['2026-12-01', 'PAY']]), prior: [], periodEnd: '2026-12-15', tier2AfterMinutes: 120 });
-  assert.equal(mixed.payOvertimeTier2Minutes, 30);
-  assert.equal(B.planPeriodBank({ mode: 'NONE', rules: B.DEFAULT_BANK_RULES, days, treatments: new Map(), prior: [], periodEnd: '2026-12-31' }).payOvertimeTier2Minutes, 0);
+  const mixed = B.planPeriodBank({ mode: 'MONTHLY', rules: B.DEFAULT_BANK_RULES, days, maxBankableMinutes: 120, prior: [], periodEnd: '2026-12-15', tier2AfterMinutes: 120 });
+  assert.deepEqual([mixed.payOvertimeMinutes, mixed.payOvertimeTier2Minutes, mixed.bankedMinutes], [110, 110, 300]);
+  assert.equal(B.planPeriodBank({ mode: 'NONE', rules: B.DEFAULT_BANK_RULES, days, maxBankableMinutes: 120, prior: [], periodEnd: '2026-12-31' }).payOvertimeTier2Minutes, 0);
 });

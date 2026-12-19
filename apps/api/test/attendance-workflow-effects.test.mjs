@@ -18,29 +18,31 @@ const effects=load('attendance/attendance-effects'),{WorkflowService}=load('work
 const actor={tenantId:'tenant',userId:'reviewer',permissionCodes:['leave.approve','attendance.approve_correction'],roles:[]};
 function fixture(type='ATTENDANCE_CORRECTION',steps=1){
  const calls=[];
- const request={id:'request',tenantId:'tenant',employeeId:'employee',workflowId:'wf',status:'PENDING',employee:{status:'ACTIVE'},workDate:new Date('2020-01-02T00:00:00Z'),requestedAt:new Date('2020-01-01T18:00:00Z'),businessTimeZone:'Asia/Shanghai',punchType:'IN'};
+ const request={id:'request',tenantId:'tenant',employeeId:'employee',workflowId:'wf',status:'PENDING',employee:{status:'ACTIVE'},workDate:new Date('2020-01-02T00:00:00Z'),requestedAt:new Date('2020-01-01T18:00:00Z'),businessTimeZone:'Asia/Shanghai',reason:'Forgot to clock in'};
  const task={id:'task',status:'PENDING',instanceId:'wf',stepOrder:1,instance:{id:'wf',templateId:'template',businessType:type,businessId:'request',requesterUserId:'requester',requester:{displayName:'Requester'},status:'PENDING',currentStep:1,template:{steps:Array.from({length:steps},(_,i)=>({stepOrder:i+1,approverUserId:'reviewer'}))}}};
- const tx={user:{findMany:async()=>[]},leaveRequest:{findFirst:async q=>{calls.push(['read-leave',q]);return request;},updateMany:async q=>{calls.push(['leave',q]);return {count:1};}},leaveBalanceEntry:{findFirst:async()=>null,create:async q=>calls.push(['balance',q])},attendanceCorrection:{findFirst:async q=>{calls.push(['read-correction',q]);return request;},updateMany:async q=>{calls.push(['correction',q]);return {count:1};}},attendancePunch:{findFirst:async()=>null,create:async q=>{calls.push(['punch',q]);return {id:'punch',...q.data};}},workflowTask:{updateMany:async q=>{calls.push(['task',q]);return {count:1};},createMany:async q=>calls.push(['tasks',q]),findUniqueOrThrow:async()=>({id:'task'})},workflowInstance:{findFirst:async()=>task.instance,updateMany:async q=>{calls.push(['claim',q]);return {count:1};},update:async q=>({id:'wf',...q.data}),findUniqueOrThrow:async()=>task.instance},workflowAction:{create:async q=>calls.push(['action',q])},notification:{create:async q=>calls.push(['notification',q]),createMany:async()=>{}},auditLog:{create:async q=>calls.push(['audit',q])}};
+ const tx={user:{findMany:async()=>[]},leaveRequest:{findFirst:async q=>{calls.push(['read-leave',q]);return request;},updateMany:async q=>{calls.push(['leave',q]);return {count:1};}},leaveBalanceEntry:{findFirst:async()=>null,create:async q=>calls.push(['balance',q])},attendanceCorrection:{findFirst:async q=>{calls.push(['read-correction',q]);return request;},updateMany:async q=>{calls.push(['correction',q]);return {count:1};}},timeMark:{findFirst:async q=>{calls.push(['read-mark',q]);return null;},create:async q=>{calls.push(['mark',q]);return {id:'mark',...q.data};}},employeeTimeProfile:{findFirst:async()=>({timeClockId:'clock',site:{timeZone:'America/Sao_Paulo'}})},timeClock:{findFirstOrThrow:async()=>({timeZone:'UTC'})},attendancePeriod:{findFirst:async q=>{calls.push(['period',q]);return null;}},workflowTask:{updateMany:async q=>{calls.push(['task',q]);return {count:1};},createMany:async q=>calls.push(['tasks',q]),findUniqueOrThrow:async()=>({id:'task'})},workflowInstance:{findFirst:async()=>task.instance,updateMany:async q=>{calls.push(['claim',q]);return {count:1};},update:async q=>({id:'wf',...q.data}),findUniqueOrThrow:async()=>task.instance},workflowAction:{create:async q=>calls.push(['action',q])},notification:{create:async q=>calls.push(['notification',q]),createMany:async()=>{}},auditLog:{create:async q=>calls.push(['audit',q])}};
  const prisma={...tx,workflowTask:{findFirst:async()=>task},workflowTemplateStep:{findUnique:async()=>task.instance.template.steps[0]},$transaction:async fn=>fn(tx)};
  const service=new WorkflowService(prisma,{});service.resolveAssignees=async()=>['reviewer'];
  return {tx,prisma,service,calls,request,task};
 }
 const apply=async(f,status='APPROVED',type='ATTENDANCE_CORRECTION')=>{assert.equal(typeof effects.applyAttendanceDecision,'function');return effects.applyAttendanceDecision(f.tx,'tenant','reviewer',type,'request','wf',status);};
-test('approved correction creates one derived fact using saved timezone/date and requested instant',async()=>{
- const f=fixture();const before=new Date();await apply(f);
- const data=f.calls.find(row=>row[0]==='punch')[1].data;
- assert.equal(data.source,'CORRECTION');assert.equal(data.idempotencyKey,'correction:request');assert.equal(data.tenantId,'tenant');assert.equal(data.employeeId,'employee');assert.equal(data.type,'IN');
- assert.equal(data.businessTimeZone,'Asia/Shanghai');assert.deepEqual(data.workDate,f.request.workDate);assert.deepEqual(data.occurredAt,f.request.requestedAt);assert.ok(data.recordedAt>=before&&data.recordedAt<=new Date());
- assert.deepEqual(f.calls.find(row=>row[0]==='correction')[1].where,{id:'request',tenantId:'tenant',workflowId:'wf',status:'PENDING'});
+test('approved correction includes one treatment mark: no NSR, keyed to the request, linked back',async()=>{
+ const f=fixture();await apply(f);
+ const data=f.calls.find(row=>row[0]==='mark')[1].data;
+ assert.equal(data.source,'ADJUSTMENT');assert.equal(data.nsr,null);assert.equal(data.idempotencyKey,'correction:request');assert.equal(data.tenantId,'tenant');assert.equal(data.employeeId,'employee');
+ assert.deepEqual(data.markedAt,f.request.requestedAt);assert.equal(data.timeClockId,'clock');assert.equal(data.timeZone,'America/Sao_Paulo');assert.match(data.reason,/Forgot to clock in/);assert.equal(data.createdByUserId,'reviewer');
+ const claim=f.calls.find(row=>row[0]==='correction')[1];
+ assert.deepEqual(claim.where,{id:'request',tenantId:'tenant',workflowId:'wf',status:'PENDING'});assert.deepEqual(claim.data,{status:'APPROVED',markId:'mark'});
+ assert.ok(f.calls.some(row=>row[0]==='audit'&&row[1].data.action==='time.mark.adjust'));
 });
-test('final approval rejects unavailable employees, missing legacy zone and stale business links',async()=>{
- for(const status of ['PRE_ONBOARDING','SUSPENDED','SEPARATED','CANCELLED']){const f=fixture();f.request.employee.status=status;await assert.rejects(apply(f),e=>e.getStatus()===409);assert.equal(f.calls.filter(c=>c[0]==='punch').length,0);}
- const legacy=fixture();legacy.request.businessTimeZone=null;await assert.rejects(apply(legacy),e=>e.getStatus()===409);
+test('final approval rejects unavailable employees and stale business links',async()=>{
+ for(const status of ['PRE_ONBOARDING','SUSPENDED','SEPARATED','CANCELLED']){const f=fixture();f.request.employee.status=status;await assert.rejects(apply(f),e=>e.getStatus()===409);assert.equal(f.calls.filter(c=>c[0]==='mark').length,0);}
  const stale=fixture();stale.tx.attendanceCorrection.findFirst=async()=>null;await assert.rejects(apply(stale),e=>e.getStatus()===409);
  const changed=fixture();changed.tx.attendanceCorrection.updateMany=async()=>({count:0});await assert.rejects(apply(changed),e=>e.getStatus()===409);
 });
-test('rejection creates no punch and does not require active employment or legacy timezone',async()=>{
- const f=fixture();f.request.employee.status='SEPARATED';f.request.businessTimeZone=null;await apply(f,'REJECTED');assert.equal(f.calls.filter(c=>c[0]==='punch').length,0);
+test('rejection includes no mark and does not require active employment',async()=>{
+ const f=fixture();f.request.employee.status='SEPARATED';await apply(f,'REJECTED');assert.equal(f.calls.filter(c=>c[0]==='mark').length,0);
+ assert.deepEqual(f.calls.find(row=>row[0]==='correction')[1].data,{status:'REJECTED',markId:null});
 });
 test('leave approval rechecks employee and matches exact workflow before terminal update',async()=>{
  const f=fixture('LEAVE_REQUEST');await apply(f,'APPROVED','LEAVE_REQUEST');assert.deepEqual(f.calls.find(c=>c[0]==='leave')[1].where,{id:'request',tenantId:'tenant',workflowId:'wf',status:'PENDING'});
@@ -58,17 +60,17 @@ test('reserved leave releases the hold on rejection and converts it to consumpti
 });
 test('task details require matching business permission even if the task remains assigned',async()=>{
  const f=fixture();await assert.rejects(f.service.getMyTask({...actor,permissionCodes:[]},'task'),e=>e.getStatus()===403);
- const allowed=fixture();await allowed.service.getMyTask(actor,'task');const query=allowed.calls.find(c=>c[0]==='read-correction')[1];assert.equal(query.select.workDate,true);assert.equal(query.select.punchType,true);assert.equal(query.select.businessTimeZone,true);
+ const allowed=fixture();await allowed.service.getMyTask(actor,'task');const query=allowed.calls.find(c=>c[0]==='read-correction')[1];assert.equal(query.select.workDate,true);assert.equal(query.select.reason,true);assert.equal(query.select.businessTimeZone,true);
 });
 test('every approval node claims pending instance/currentStep before domain or task writes',async()=>{
- for(const steps of [1,2]){const f=fixture('ATTENDANCE_CORRECTION',steps);await f.service.decide(actor,'task',{decision:'APPROVED'});const claim=f.calls.find(c=>c[0]==='claim');assert.ok(claim);assert.deepEqual(claim[1].where,{id:'wf',tenantId:'tenant',status:'PENDING',currentStep:1});assert.ok(f.calls.indexOf(claim)<f.calls.findIndex(c=>c[0]==='task'));assert.equal(f.calls.filter(c=>c[0]==='punch').length,steps===1?1:0);}
+ for(const steps of [1,2]){const f=fixture('ATTENDANCE_CORRECTION',steps);await f.service.decide(actor,'task',{decision:'APPROVED'});const claim=f.calls.find(c=>c[0]==='claim');assert.ok(claim);assert.deepEqual(claim[1].where,{id:'wf',tenantId:'tenant',status:'PENDING',currentStep:1});assert.ok(f.calls.indexOf(claim)<f.calls.findIndex(c=>c[0]==='task'));assert.equal(f.calls.filter(c=>c[0]==='mark').length,steps===1?1:0);}
 });
 test('withdrawn or advanced instance prevents even intermediate decisions',async()=>{
- const f=fixture('ATTENDANCE_CORRECTION',2);f.tx.workflowInstance.updateMany=async()=>({count:0});await assert.rejects(f.service.decide(actor,'task',{decision:'APPROVED'}),e=>e.getStatus()===409);assert.equal(f.calls.filter(c=>c[0]==='task'||c[0]==='punch').length,0);
+ const f=fixture('ATTENDANCE_CORRECTION',2);f.tx.workflowInstance.updateMany=async()=>({count:0});await assert.rejects(f.service.decide(actor,'task',{decision:'APPROVED'}),e=>e.getStatus()===409);assert.equal(f.calls.filter(c=>c[0]==='task'||c[0]==='mark').length,0);
 });
-test('duplicate daily punch and Serializable conflicts map to HTTP409',async()=>{
+test('unique and Serializable conflicts on the included mark map to HTTP409',async()=>{
  const {Prisma}=require('@northstar/database');
- for(const code of ['P2002','P2034']){const f=fixture();f.tx.attendancePunch.create=async()=>{throw new Prisma.PrismaClientKnownRequestError('conflict',{code,clientVersion:'test'});};await assert.rejects(f.service.decide(actor,'task',{decision:'APPROVED'}),e=>e.getStatus()===409);}
+ for(const code of ['P2002','P2034']){const f=fixture();f.tx.timeMark.create=async()=>{throw new Prisma.PrismaClientKnownRequestError('conflict',{code,clientVersion:'test'});};await assert.rejects(f.service.decide(actor,'task',{decision:'APPROVED'}),e=>e.getStatus()===409);}
 });
 test('withdraw helper atomically claims own pending instance then skips tasks and records effects',async()=>{
  const f=fixture('LEAVE_REQUEST');assert.equal(typeof f.service.withdrawInTransaction,'function');await f.service.withdrawInTransaction(f.tx,{...actor,userId:'requester'},'LEAVE_REQUEST','request','wf');
@@ -77,12 +79,11 @@ test('withdraw helper atomically claims own pending instance then skips tasks an
  const conflict=fixture();conflict.tx.workflowInstance.updateMany=async()=>({count:0});await assert.rejects(conflict.service.withdrawInTransaction(conflict.tx,actor,'ATTENDANCE_CORRECTION','request','wf'),e=>e.getStatus()===409);assert.equal(conflict.calls.length,0);
 });
 
-test('correction approval checks existing legacy and new punches by saved-zone day before deriving a fact',async()=>{
- for(const workDate of [null,new Date('2020-01-02T00:00:00Z')]){
-  const f=fixture();let query;
-  f.tx.attendancePunch.findFirst=async q=>{query=q;return {id:'existing-punch',workDate};};
-  await assert.rejects(apply(f),e=>e.getStatus?.()===409);
-  assert.deepEqual(query.where,{tenantId:'tenant',employeeId:'employee',type:'IN',occurredAt:{gte:new Date('2020-01-01T16:00:00Z'),lt:new Date('2020-01-02T16:00:00Z')}});
-  assert.equal(f.calls.filter(c=>c[0]==='punch'||c[0]==='correction').length,0);
- }
+test('approval refuses a closed period or an existing mark within a minute; a retry returns the first mark',async()=>{
+ const closed=fixture();closed.tx.attendancePeriod.findFirst=async q=>{assert.deepEqual(q.where.status,{in:['CLOSED','EXPORTED']});assert.deepEqual(q.where.startDate.lte,new Date('2020-01-01T00:00:00Z'));return {id:'closed'};};
+ await assert.rejects(apply(closed),e=>e.getStatus?.()===409);assert.equal(closed.calls.filter(c=>c[0]==='mark'||c[0]==='correction').length,0);
+ const near=fixture();near.tx.timeMark.findFirst=async q=>q.where.idempotencyKey?null:{id:'existing'};
+ await assert.rejects(apply(near),e=>e.getStatus?.()===409);assert.equal(near.calls.filter(c=>c[0]==='mark'||c[0]==='correction').length,0);
+ const retry=fixture();retry.tx.timeMark.findFirst=async q=>q.where.idempotencyKey==='correction:request'?{id:'first'}:null;
+ await apply(retry);assert.equal(retry.calls.filter(c=>c[0]==='mark').length,0);assert.equal(retry.calls.find(c=>c[0]==='correction')[1].data.markId,'first');
 });

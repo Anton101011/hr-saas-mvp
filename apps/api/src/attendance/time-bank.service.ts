@@ -1,12 +1,12 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@northstar/database';
 import { ActorContext } from '../auth/auth.types';
 import { EmployeeScopeService } from '../platform/employee-scope.service';
-import { pagination, publicEmployee } from '../platform/list-query';
+import { publicEmployee } from '../platform/list-query';
 import { PrismaService } from '../prisma.service';
-import { BankAdjustInput, BankSettleInput, OvertimeDecisionInput, OvertimeQuery } from './time-clock.dto';
-import { dateOnly, dayString, range, validDay } from './time-common';
-import { balanceOf, BankDayInput, bankRulesFrom, LedgerEntry, OvertimeTreatmentKind, parseBankMode, PeriodBankPlan, planPeriodBank, replayLedger, TimeBankMode } from './time-bank';
+import { BankAdjustInput, BankSettleInput } from './time-clock.dto';
+import { dateOnly, dayString, validDay } from './time-common';
+import { balanceOf, BankDayInput, bankRulesFrom, LedgerEntry, parseBankMode, PeriodBankPlan, planPeriodBank, replayLedger, TimeBankMode } from './time-bank';
 import { localDate, normalizeRuleParams, parseClock, RuleParams, scheduledMinutes } from './time-engine';
 
 type Tx = Prisma.TransactionClient;
@@ -14,14 +14,13 @@ type Db = Tx | PrismaService;
 type PeriodRef = { id: string; startDate: Date; endDate: Date };
 const employeeSelect = { id: true, employeeNo: true, fullName: true } as const;
 const CHUNK = 500;
-const OVERTIME_SCAN_LIMIT = 20_000;
 
 export const periodDaySelect = { employeeId: true, workDate: true, dayType: true, status: true, overtimeMinutes: true, restDayWorkMinutes: true, lateMinutes: true, earlyLeaveMinutes: true, absenceMinutes: true } as const;
 export type PeriodDayRow = Prisma.AttendanceDayGetPayload<{ select: typeof periodDaySelect }>;
 
 /** CCT pay premiums (percent) in force at the period end, for payroll. */
 export interface PayPremiums { overtime: number; overtimeTier2: number; overtimeTier2AfterMinutes: number; restDay: number; night: number }
-export interface EmployeePeriodBank extends PeriodBankPlan { mode: TimeBankMode; unauthorizedOvertimeDays: number; ruleSetCode: string; premiums: PayPremiums }
+export interface EmployeePeriodBank extends PeriodBankPlan { mode: TimeBankMode; ruleSetCode: string; premiums: PayPremiums }
 export function premiumsFrom(params: RuleParams): PayPremiums {
   return { overtime: params.overtimePremiumPercent, overtimeTier2: params.overtimeTier2PremiumPercent, overtimeTier2AfterMinutes: params.overtimeTier2AfterMinutes, restDay: params.restDayPremiumPercent, night: params.nightPremiumPercent };
 }
@@ -29,7 +28,7 @@ export function premiumsFrom(params: RuleParams): PayPremiums {
 const toLedger = (row: { workDate: Date; kind: LedgerEntry['kind']; minutes: number; expiresOn: Date | null }): LedgerEntry => ({ workDate: dayString(row.workDate), kind: row.kind, minutes: row.minutes, expiresOn: row.expiresOn ? dayString(row.expiresOn) : null });
 
 /**
- * Overtime treatment (pay vs bank) and the banco de horas ledger. Ledger rows for a period are written when the
+ * Banco de horas ledger: members' overtime is banked automatically (within the legal daily limit), everyone else's paid. Ledger rows for a period are written when the
  * period closes and removed when it reopens, so the bank always matches the locked attendance days.
  */
 @Injectable()
@@ -50,63 +49,6 @@ export class TimeBankService {
     if (!employee) throw new NotFoundException('Employee not found in your data scope');
     return employee;
   }
-  private async lockedDays(db: Db, tenantId: string, days: string[]): Promise<Set<string>> {
-    if (!days.length) return new Set();
-    const sorted = [...days].sort();
-    const periods = await db.attendancePeriod.findMany({ where: { tenantId, status: { in: ['CLOSED', 'EXPORTED'] }, startDate: { lte: dateOnly(sorted[sorted.length - 1]) }, endDate: { gte: dateOnly(sorted[0]) } }, select: { startDate: true, endDate: true } });
-    return new Set(days.filter(day => periods.some(period => dayString(period.startDate) <= day && dayString(period.endDate) >= day)));
-  }
-
-  // ---------- overtime decisions ----------
-  async overtime(actor: ActorContext, query: OvertimeQuery) {
-    const zone = await this.tenantZone(this.prisma, actor.tenantId), window = range(query.from, query.to, zone, 62);
-    const { page, pageSize, skip } = pagination({ page: query.page, pageSize: query.pageSize ?? '100' });
-    const scope = await this.scopes.where(actor, 'attendance.approve_overtime');
-    const days = await this.prisma.attendanceDay.findMany({
-      where: { tenantId: actor.tenantId, workDate: { gte: dateOnly(window.from), lte: dateOnly(window.to) }, OR: [{ overtimeMinutes: { gt: 0 } }, { restDayWorkMinutes: { gt: 0 } }], employee: { AND: [scope, ...(query.employeeId ? [{ id: query.employeeId }] : [])] } },
-      select: { employeeId: true, workDate: true, dayType: true, status: true, overtimeMinutes: true, restDayWorkMinutes: true, workedMinutes: true, locked: true, violations: true, employee: { select: { ...employeeSelect, timeProfile: { select: { timeBankMode: true } } } } },
-      orderBy: [{ workDate: 'desc' }, { employeeId: 'asc' }], take: OVERTIME_SCAN_LIMIT + 1,
-    });
-    const truncated = days.length > OVERTIME_SCAN_LIMIT;
-    const scanned = days.slice(0, OVERTIME_SCAN_LIMIT);
-    const decisions = await this.prisma.overtimeDecision.findMany({ where: { tenantId: actor.tenantId, workDate: { gte: dateOnly(window.from), lte: dateOnly(window.to) }, employeeId: { in: [...new Set(scanned.map(day => day.employeeId))] } }, select: { employeeId: true, workDate: true, treatment: true, authorized: true, note: true, decidedAt: true, version: true } });
-    const decisionBy = new Map(decisions.map(row => [`${row.employeeId}|${dayString(row.workDate)}`, row]));
-    const state = query.state ?? 'PENDING';
-    const rows = scanned.map(day => {
-      const decision = decisionBy.get(`${day.employeeId}|${dayString(day.workDate)}`) ?? null;
-      const mode = parseBankMode(day.employee.timeProfile?.timeBankMode);
-      return { employee: publicEmployee(day.employee), workDate: dayString(day.workDate), dayType: day.dayType, status: day.status, overtimeMinutes: day.overtimeMinutes, restDayWorkMinutes: day.restDayWorkMinutes, workedMinutes: day.workedMinutes, locked: day.locked, excessOvertime: (day.violations as { code?: string }[]).some(item => item?.code === 'EXCESS_OVERTIME'), timeBankMode: mode, defaultTreatment: mode === 'NONE' ? 'PAY' : 'BANK', decision: decision ? { treatment: decision.treatment, authorized: decision.authorized, note: decision.note, decidedAt: decision.decidedAt.toISOString(), version: decision.version } : null };
-    }).filter(row => state === 'ALL' || (state === 'PENDING' ? !row.decision && !row.locked : !!row.decision));
-    return { items: rows.slice(skip, skip + pageSize), page, pageSize, total: rows.length, truncated };
-  }
-
-  async decide(actor: ActorContext, input: OvertimeDecisionInput) {
-    const keys = new Set<string>();
-    for (const item of input.items) {
-      validDay(item.workDate, 'workDate');
-      const key = `${item.employeeId}|${item.workDate}`;
-      if (keys.has(key)) throw new BadRequestException(`Duplicate decision ${key}`);
-      keys.add(key);
-    }
-    return this.prisma.$transaction(async tx => {
-      const scope = await this.scopes.where(actor, 'attendance.approve_overtime', tx);
-      const ids = [...new Set(input.items.map(item => item.employeeId))];
-      const employees = await tx.employee.findMany({ where: { AND: [scope, { tenantId: actor.tenantId, id: { in: ids } }] }, select: { id: true, employeeNo: true, timeProfile: { select: { timeBankMode: true } } } });
-      if (employees.length !== ids.length) throw new ForbiddenException('Some employees are outside your data scope');
-      const byId = new Map(employees.map(employee => [employee.id, employee]));
-      const locked = await this.lockedDays(tx, actor.tenantId, input.items.map(item => item.workDate));
-      for (const item of input.items) {
-        const employee = byId.get(item.employeeId)!;
-        if (locked.has(item.workDate)) throw new ConflictException(`${item.workDate} is in a closed period`);
-        if (item.treatment === 'BANK' && parseBankMode(employee.timeProfile?.timeBankMode) === 'NONE') throw new BadRequestException(`${employee.employeeNo} has no time bank agreement; overtime must be paid`);
-        const data = { treatment: item.treatment, authorized: item.authorized ?? true, note: item.note?.trim() || null, decidedByUserId: actor.userId, decidedAt: new Date() };
-        await tx.overtimeDecision.upsert({ where: { tenantId_employeeId_workDate: { tenantId: actor.tenantId, employeeId: item.employeeId, workDate: dateOnly(item.workDate) } }, create: { tenantId: actor.tenantId, employeeId: item.employeeId, workDate: dateOnly(item.workDate), ...data }, update: { ...data, version: { increment: 1 } } });
-      }
-      await this.audit(tx, actor, 'time.overtime.decide', actor.tenantId, { count: input.items.length, bank: input.items.filter(item => item.treatment === 'BANK').length, unauthorized: input.items.filter(item => item.authorized === false).length });
-      return { saved: input.items.length };
-    }, { timeout: 60_000 });
-  }
-
   // ---------- balances ----------
   private async statement(db: Db, tenantId: string, employeeId: string, today: string) {
     const rows = await db.timeBankEntry.findMany({ where: { tenantId, employeeId }, orderBy: [{ workDate: 'asc' }, { createdAt: 'asc' }] });
@@ -185,15 +127,14 @@ export class TimeBankService {
     for (let index = 0; index < ids.length; index += CHUNK) {
       const chunk = ids.slice(index, index + CHUNK);
       const profiles = await db.employeeTimeProfile.findMany({ where: { tenantId, employeeId: { in: chunk } }, select: { employeeId: true, timeBankMode: true, ruleSetCode: true, defaultShiftId: true, site: { select: { timeZone: true } }, timeClock: { select: { timeZone: true } } } });
-      // Decisions and the ledger only matter to bank members; everyone else is paid every overtime minute.
+      // The ledger only matters to bank members; everyone else is paid every overtime minute.
       const members = profiles.filter(row => parseBankMode(row.timeBankMode) !== 'NONE').map(row => row.employeeId);
-      const [days, decisions, entries] = await Promise.all([
+      const [days, entries] = await Promise.all([
         preloaded ? Promise.resolve(chunk.flatMap(id => preloaded.get(id) ?? [])) : db.attendanceDay.findMany({ where: { tenantId, employeeId: { in: chunk }, workDate: { gte: period.startDate, lte: period.endDate } }, select: periodDaySelect }),
-        members.length ? db.overtimeDecision.findMany({ where: { tenantId, employeeId: { in: members }, workDate: { gte: period.startDate, lte: period.endDate } }, select: { employeeId: true, workDate: true, treatment: true, authorized: true } }) : Promise.resolve([]),
         members.length ? db.timeBankEntry.findMany({ where: { tenantId, employeeId: { in: members }, workDate: { lte: period.endDate }, OR: [{ periodId: null }, { periodId: { not: period.id } }] }, select: { employeeId: true, workDate: true, kind: true, minutes: true, expiresOn: true } }) : Promise.resolve([]),
       ]);
       const profileBy = new Map(profiles.map(row => [row.employeeId, row]));
-      const daysBy = group(days), decisionsBy = group(decisions), entriesBy = group(entries);
+      const daysBy = group(days), entriesBy = group(entries);
       for (const employeeId of chunk) {
         const profile = profileBy.get(employeeId);
         const mode = parseBankMode(profile?.timeBankMode);
@@ -201,14 +142,12 @@ export class TimeBankService {
         const params = rulesFor(ruleSetCode);
         const zone = profile?.site?.timeZone ?? profile?.timeClock?.timeZone ?? tenantZone;
         const shift = profile?.defaultShiftId ? shiftById.get(profile.defaultShiftId) ?? null : null;
-        const own = decisionsBy.get(employeeId) ?? [];
         const bankDays: BankDayInput[] = (daysBy.get(employeeId) ?? []).map(day => {
           const workDate = dayString(day.workDate);
           return { workDate, dayType: day.dayType, status: day.status, overtimeMinutes: day.overtimeMinutes, restDayWorkMinutes: day.restDayWorkMinutes, lateMinutes: day.lateMinutes, earlyLeaveMinutes: day.earlyLeaveMinutes, absenceMinutes: day.absenceMinutes, compensationMinutes: shift ? scheduledMinutes({ workDate, dayType: 'WORK', shift }, zone, params) : 0 };
         });
-        const treatments = new Map<string, OvertimeTreatmentKind>(own.map(row => [dayString(row.workDate), row.treatment]));
-        const plan = planPeriodBank({ mode, rules: bankRulesFrom(params), days: bankDays, treatments, prior: (entriesBy.get(employeeId) ?? []).map(toLedger), periodEnd: end, tier2AfterMinutes: params.overtimeTier2AfterMinutes });
-        result.set(employeeId, { ...plan, mode, unauthorizedOvertimeDays: own.filter(row => !row.authorized).length, ruleSetCode, premiums: premiumsFrom(params) });
+        const plan = planPeriodBank({ mode, rules: bankRulesFrom(params), days: bankDays, maxBankableMinutes: params.maxDailyOvertimeMinutes, prior: (entriesBy.get(employeeId) ?? []).map(toLedger), periodEnd: end, tier2AfterMinutes: params.overtimeTier2AfterMinutes });
+        result.set(employeeId, { ...plan, mode, ruleSetCode, premiums: premiumsFrom(params) });
       }
     }
     return result;

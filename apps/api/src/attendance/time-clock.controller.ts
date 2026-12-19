@@ -1,18 +1,19 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
+import { CurrentActor, Public, RequirePermissions } from '../auth/auth.decorators';
 import { ActorContext } from '../auth/auth.types';
-import { AejQuery, AfdQuery, AssignClockInput, ClockImportInput, ComputeInput, ProfileAssignInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeMarkSyncInput, TimeProfileInput } from './time-clock.dto';
+import { AejQuery, AfdQuery, ClockImportInput, ComputeInput, DeviceAfdImportInput, DevicePushInput, ProfileAssignInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeMarkSyncInput, TimeProfileInput } from './time-clock.dto';
 import { TimeClockService } from './time-clock.service';
 import { TimeAejService } from './time-aej.service';
+import { TimeDeviceService } from './time-device.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
 
-@ApiTags('Time clock (REP-P)')
+@ApiTags('Time clock (REP-C devices and REP-P)')
 @Controller('v1/time')
 export class TimeClockController {
-  constructor(private readonly time: TimeClockService, private readonly aejService: TimeAejService) {}
+  constructor(private readonly time: TimeClockService, private readonly aejService: TimeAejService, private readonly devices: TimeDeviceService) {}
 
   // Employee self-service (mobile and web)
   @Post('marks') @RequirePermissions('attendance.punch')
@@ -33,8 +34,15 @@ export class TimeClockController {
   createClock(@CurrentActor() actor: ActorContext, @Body() input: TimeClockInput) { return this.time.saveClock(actor, input); }
   @Patch('clocks/:id') @RequirePermissions('attendance.manage')
   updateClock(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Body() input: TimeClockInput) { return this.time.saveClock(actor, input, id); }
-  @Post('clocks/assign') @HttpCode(200) @RequirePermissions('attendance.manage')
-  assignClock(@CurrentActor() actor: ActorContext, @Body() input: AssignClockInput) { return this.time.assignClock(actor, input); }
+  @Post('clocks/:id/push-token') @HttpCode(200) @Header('Cache-Control', 'no-store') @RequirePermissions('attendance.manage')
+  pushToken(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string) { return this.devices.issueToken(actor, id); }
+  @Post('devices/afd') @HttpCode(200) @RequirePermissions('attendance.manage')
+  importAfd(@CurrentActor() actor: ActorContext, @Body() input: DeviceAfdImportInput) { return this.devices.importAfd(actor, input); }
+  /** REP-C device or its on-site agent; no user session, authenticated by the device token. */
+  @Post('devices/push') @HttpCode(200) @Public() @Header('Cache-Control', 'no-store')
+  push(@Headers('x-device-token') token: string | undefined, @Body() input: DevicePushInput) { return this.devices.push(token, input); }
+  @Get('marks/unmatched') @RequirePermissions('attendance.manage')
+  unmatched(@CurrentActor() actor: ActorContext, @Query() query: DateRangeQuery) { return this.time.unmatchedMarks(actor, query); }
   @Post('clocks/import') @HttpCode(200) @RequirePermissions('attendance.manage')
   importClocks(@CurrentActor() actor: ActorContext, @Body() input: ClockImportInput) { return this.time.importClocks(actor, input); }
   @Post('profiles/assign') @HttpCode(200) @RequirePermissions('attendance.manage')

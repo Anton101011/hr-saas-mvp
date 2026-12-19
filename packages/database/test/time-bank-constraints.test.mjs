@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const { PGlite } = require('@electric-sql/pglite');
 const { btree_gist } = require('@electric-sql/pglite/contrib/btree_gist');
 
-test('time bank ledger, overtime decisions and REP-P clocks enforce their invariants', async t => {
+test('time bank ledger and REP-P clocks enforce their invariants', async t => {
   const db = new PGlite({ extensions: { btree_gist } });
   try {
     for (const name of (await readdir(new URL('../prisma/migrations/', import.meta.url))).filter(n => /^\d/.test(n)).sort()) await db.exec(await readFile(new URL(`../prisma/migrations/${name}/migration.sql`, import.meta.url), 'utf8'));
@@ -29,14 +29,11 @@ test('time bank ledger, overtime decisions and REP-P clocks enforce their invari
         await assert.rejects(entry(kind, minutes, expiresOn), e => e.code === '23514', `${kind} ${minutes} ${expiresOn}`);
       }
     });
-    await t.test('ledger rows and decisions cannot point at another tenant\'s employee', async () => {
+    await t.test('ledger rows cannot point at another tenant\'s employee', async () => {
       await assert.rejects(entry('CREDIT', 60, '2027-05-31', other), e => e.code === '23503');
-      await assert.rejects(db.query('INSERT INTO "OvertimeDecision" (id,"tenantId","employeeId","workDate",treatment,"decidedByUserId") VALUES ($1,$2,$3,\'2026-12-01\',\'BANK\',$4)', [randomUUID(), other, employee, user]), e => e.code === '23503');
     });
-    await t.test('one overtime decision per employee and day', async () => {
-      const decide = () => db.query('INSERT INTO "OvertimeDecision" (id,"tenantId","employeeId","workDate",treatment,"decidedByUserId") VALUES ($1,$2,$3,\'2026-12-02\',\'PAY\',$4)', [randomUUID(), tenant, employee, user]);
-      await decide();
-      await assert.rejects(decide(), e => e.code === '23505');
+    await t.test('overtime treatment follows the agreement: no per-day decision table remains', async () => {
+      assert.equal((await db.query('SELECT to_regclass(\'"OvertimeDecision"\') AS t')).rows[0].t, null);
     });
     await t.test('time bank mode is one of the supported agreements', async () => {
       await db.query('INSERT INTO "EmployeeTimeProfile" (id,"tenantId","employeeId","updatedAt","timeBankMode") VALUES ($1,$2,$3,now(),\'INDIVIDUAL_6M\')', [randomUUID(), tenant, employee]);

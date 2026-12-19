@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { uuid } from 'expo';
 import * as Location from 'expo-location';
 import { File, Paths } from 'expo-file-system';
-import type { KioskPinStatus, MyAttendanceDays, MyTimeBank, MyTimeProfile, TimeMark, TimeMarkReceipt, TimeMarkSyncResult } from '@northstar/contracts';
+import type { MyAttendanceDays, MyTimeBank, MyTimeProfile, TimeMark, TimeMarkReceipt, TimeMarkSyncResult } from '@northstar/contracts';
 import { formatMinutes, timeLabel } from '@northstar/i18n';
 import { ApiError } from '../src/api';
 import { useSession } from '../src/session';
@@ -53,15 +53,6 @@ export function TimeClockScreen({ storage = fileQueueStorage }: { storage?: Queu
   const marks = useRemote<{ items: TimeMark[]; linked: boolean }>(employeeId ? `/time/me/marks?from=${today}&to=${today}` : null);
   const days = useRemote<MyAttendanceDays>(employeeId ? `/time/me/days?from=${localDay(-30)}&to=${today}` : null);
   const bank = useRemote<MyTimeBank>(employeeId ? '/time/me/bank' : null);
-  const pinStatus = useRemote<KioskPinStatus>(employeeId ? '/time/me/kiosk-pin' : null);
-  const [pin, setPin] = useState('');
-  const savePin = async (): Promise<void> => {
-    if (!api || busy || !/^\d{6}$/.test(pin)) return;
-    setBusy(true); setError(''); setMessage('');
-    try { await api.request('/time/me/kiosk-pin', { method: 'PUT', body: JSON.stringify({ pin }) }); setPin(''); setMessage(L('pin_set')); pinStatus.reload(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
-    finally { setBusy(false); }
-  };
 
   const sync = useCallback(async (pending: QueuedMark[]): Promise<void> => {
     if (!api || !pending.length) return;
@@ -125,12 +116,6 @@ export function TimeClockScreen({ storage = fileQueueStorage }: { storage?: Queu
       <Text style={ui.label}>{L('my_bank')} · {L('balance')} {formatMinutes(bank.data.balanceMinutes)}</Text>
       <Text style={ui.body}>{L(`bank_${bank.data.timeBankMode}`)}{bank.data.expiringWithin30DaysMinutes > 0 ? ` · ${L('expiring_30')}: ${formatMinutes(bank.data.expiringWithin30DaysMinutes)}` : ''}</Text>
       {bank.data.lots.slice(0, 3).map(lot => <Text key={`${lot.earnedOn}${lot.expiresOn}`} style={ui.subtitle}>{formatMinutes(lot.remaining)} · {L('expires_on')} {lot.expiresOn}</Text>)}
-    </View>}
-    {pinStatus.data?.linked && <View style={ui.card} accessibilityLabel={L('my_pin')}>
-      <Text style={ui.label}>{L('my_pin')} · {pinStatus.data.pinSet ? L('pin_set') : L('pin_not_set')}</Text>
-      <TextInput style={ui.input} value={pin} onChangeText={value => setPin(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" secureTextEntry maxLength={6} accessibilityLabel={L('kiosk_pin')} placeholder="••••••" />
-      <Text style={ui.subtitle}>{L('pin_rule')}</Text>
-      <Action title={L('set_pin')} secondary disabled={busy || pin.length !== 6} onPress={() => void savePin()} />
     </View>}
     {days.data?.items.slice().reverse().map(day => <View key={day.workDate} style={ui.card}><Text style={ui.label}>{day.workDate} · {L(`status_${day.status}`)}</Text><Text style={ui.body}>{L('worked')} {formatMinutes(day.workedMinutes)} / {L('scheduled')} {formatMinutes(day.scheduledMinutes)}{day.overtimeMinutes ? ` · ${L('overtime')} ${formatMinutes(day.overtimeMinutes)}` : ''}</Text>{day.violations.length > 0 && <Text style={ui.subtitle}>{day.violations.map(v => L(`v_${v.code}`)).join('; ')}</Text>}</View>)}
   </ScrollView>;
