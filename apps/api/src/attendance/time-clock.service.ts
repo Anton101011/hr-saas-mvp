@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma.service';
 import { buildRepPAfd } from './afd';
 import { insertAdjustment, periodLocked, repPFor } from './attendance-effects';
 import { validateBusinessTimeZone } from './attendance-time';
+import { employeePlaces, holidayDaysAt, holidaysFor, placeKey, placeOfSite } from './holiday-place';
 import { dateOnly, dayMs, dayString, range, validDay } from './time-common';
 import { premiumsFrom, TimeBankService } from './time-bank.service';
 import { isValidCnpj, isValidCpf, normalizeDocument } from './br-documents';
@@ -478,10 +479,13 @@ export class TimeClockService {
       await this.assertRosterWritable(tx, actor, input.employeeIds, window.days, [input.shiftId]);
       const existing = await tx.rosterDay.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: input.employeeIds }, workDate: { gte: dateOnly(window.from), lte: dateOnly(window.to) } }, select: { employeeId: true, workDate: true, source: true } });
       const manual = new Set(existing.filter(row => row.source === 'MANUAL').map(row => `${row.employeeId}|${dayString(row.workDate)}`));
-      const holidays = new Set((await tx.publicHoliday.findMany({ where: { tenantId: actor.tenantId, stateCode: '', cityCode: '', optional: false, date: { gte: dateOnly(window.from), lte: dateOnly(window.to) } }, select: { date: true } })).map(row => dayString(row.date)));
+      // Each employee's roster marks the holidays of their own site: national, state and municipal.
+      const places = await employeePlaces(tx, actor.tenantId, input.employeeIds);
+      const holidayRows = await holidaysFor(tx, actor.tenantId, dateOnly(window.from), dateOnly(window.to), places.values());
       const restWeekday = input.restWeekday ?? 0;
       let written = 0, skipped = 0;
       for (const employeeId of input.employeeIds) {
+        const holidays = holidayDaysAt(holidayRows, places.get(employeeId)!);
         for (const [index, day] of window.days.entries()) {
           if (!input.overwriteManual && manual.has(`${employeeId}|${day}`)) { skipped++; continue; }
           let dayType: RosterKind;
@@ -690,9 +694,9 @@ export class TimeClockService {
     const lookbackFrom = addDays(from, -7), loadFrom = addDays(lookbackFrom, -1), loadTo = addDays(to, 1);
     const instantFrom = new Date(dateOnly(loadFrom).getTime() - dayMs), instantTo = new Date(dateOnly(loadTo).getTime() + 2 * dayMs);
     const [profiles, roster, holidays, marks, leaves, locked, shifts] = await Promise.all([
-      this.prisma.employeeTimeProfile.findMany({ where: { tenantId, employeeId: { in: employeeIds } }, include: { site: { select: { timeZone: true, stateCode: true, cityCode: true } }, timeClock: { select: { timeZone: true } } } }),
+      this.prisma.employeeTimeProfile.findMany({ where: { tenantId, employeeId: { in: employeeIds } }, include: { site: { select: { timeZone: true, countryCode: true, stateCode: true, cityCode: true } }, timeClock: { select: { timeZone: true } } } }),
       this.prisma.rosterDay.findMany({ where: { tenantId, employeeId: { in: employeeIds }, workDate: { gte: dateOnly(loadFrom), lte: dateOnly(loadTo) } }, select: { employeeId: true, workDate: true, dayType: true, shiftId: true } }),
-      this.prisma.publicHoliday.findMany({ where: { tenantId, optional: false, date: { gte: dateOnly(loadFrom), lte: dateOnly(loadTo) } }, select: { date: true, stateCode: true, cityCode: true } }),
+      this.prisma.publicHoliday.findMany({ where: { tenantId, optional: false, date: { gte: dateOnly(loadFrom), lte: dateOnly(loadTo) } }, select: { date: true, countryCode: true, stateCode: true, cityCode: true } }),
       this.prisma.timeMark.findMany({ where: { tenantId, employeeId: { in: employeeIds }, status: 'VALID', markedAt: { gte: instantFrom, lt: instantTo } }, select: { employeeId: true, markedAt: true } }),
       this.prisma.leaveRequest.findMany({ where: { tenantId, employeeId: { in: employeeIds }, status: 'APPROVED', startAt: { lt: instantTo }, endAt: { gt: instantFrom } }, select: { employeeId: true, startAt: true, endAt: true } }),
       this.prisma.attendanceDay.findMany({ where: { tenantId, employeeId: { in: employeeIds }, locked: true, workDate: { gte: dateOnly(from), lte: dateOnly(to) } }, select: { employeeId: true, workDate: true } }),
@@ -710,12 +714,14 @@ export class TimeClockService {
       try { return normalizeRuleParams(match?.params ?? {}); } catch { return normalizeRuleParams({}); }
     };
     const rows: Prisma.AttendanceDayCreateManyInput[] = [];
+    const holidaysByPlace = new Map<string, Set<string>>();
     let lockedSkipped = 0;
     for (const employeeId of employeeIds) {
       const profile = profileBy.get(employeeId);
       const zone = profile?.site?.timeZone ?? profile?.timeClock?.timeZone ?? tenantZone;
-      const state = profile?.site?.stateCode ?? '', city = profile?.site?.cityCode ?? '';
-      const holidaySet = new Set(holidays.filter(row => (!row.stateCode || row.stateCode === state) && (!row.cityCode || row.cityCode === city)).map(row => dayString(row.date)));
+      const place = placeOfSite(profile?.site), key = placeKey(place);
+      if (!holidaysByPlace.has(key)) holidaysByPlace.set(key, holidayDaysAt(holidays, place));
+      const holidaySet = holidaysByPlace.get(key)!;
       const plans: DayPlan[] = [];
       for (let day = loadFrom; day <= loadTo; day = addDays(day, 1)) {
         const entry = rosterBy.get(`${employeeId}|${day}`);

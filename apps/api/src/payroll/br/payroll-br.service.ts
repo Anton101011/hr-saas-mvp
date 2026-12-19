@@ -6,6 +6,7 @@ import { pagination } from '../../platform/list-query';
 import { PrismaService } from '../../prisma.service';
 import { TimeClockService } from '../../attendance/time-clock.service';
 import { dateRange } from '../../attendance/attendance-time';
+import { NATIONAL_ONLY, employeePlaces, holidayDaysAt, holidaysFor, placeKey, type HolidayPlace } from '../../attendance/holiday-place';
 import { BR_DEFAULT_TABLES, NOTICE_OPTIONS, VARIABLE_PAY_CODES, acquisitionPeriods, calculateBrPayslip, calculateBrTermination, serviceYears, terminationDates, calculateBrThirteenth, calculateBrVacation, monthCalendar, normalizeTables, tablesFor, vacationEntitlement, vacationMonths, type BrPayInput, type BrPayrollTables, type BrPayResult, type PayLine } from './payroll-br';
 import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, TerminationInput, TerminationListQuery, VacationHistoryImportInput, VacationInput, VacationListQuery } from './payroll-br.dto';
 
@@ -248,10 +249,11 @@ export class BrPayrollService {
     const employees = await this.prisma.employee.findMany({ where: { tenantId: actor.tenantId, status: { in: [...LIVE_STATUSES] }, OR: [{ hireDate: null }, { hireDate: { lte: dateOnly(end) } }], payrollTerminations: { none: { status: 'APPROVED', lastDay: { lte: dateOnly(end) } } } }, select: { id: true, employeeNo: true, fullName: true, hireDate: true }, orderBy: { employeeNo: 'asc' } });
     const terminated = await this.prisma.payrollTermination.count({ where: { tenantId: actor.tenantId, status: 'APPROVED', lastDay: { gte: dateOnly(start), lte: dateOnly(end) } } });
     const ids = employees.map(row => row.id);
+    const places = await employeePlaces(this.prisma, actor.tenantId, ids);
     const [compensations, profiles, holidays, vacations] = await Promise.all([
       this.prisma.employeeCompensation.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids }, effectiveFrom: { lte: dateOnly(end) } }, orderBy: { effectiveFrom: 'desc' } }),
       this.prisma.employeePayrollProfile.findMany({ where: { tenantId: actor.tenantId, employeeId: { in: ids } } }),
-      this.prisma.publicHoliday.findMany({ where: { tenantId: actor.tenantId, optional: false, stateCode: '', cityCode: '', date: { gte: dateOnly(start), lte: dateOnly(end) } }, select: { date: true } }),
+      holidaysFor(this.prisma, actor.tenantId, dateOnly(start), dateOnly(end), places.values()),
       this.prisma.vacationGrant.findMany({ where: { tenantId: actor.tenantId, status: 'APPROVED', startDate: { lte: dateOnly(end) }, endDate: { gte: dateOnly(start) } }, select: { employeeId: true, startDate: true, days: true, competences: true, imported: true } }),
     ]);
     // Vacation days and INSS competence share of this month, per employee.
@@ -268,7 +270,10 @@ export class BrPayrollService {
     const compensationBy = new Map<string, typeof compensations>();
     for (const row of compensations) { const list = compensationBy.get(row.employeeId); if (list) list.push(row); else compensationBy.set(row.employeeId, [row]); }
     const profileBy = new Map(profiles.map(row => [row.employeeId, row]));
-    const calendar = monthCalendar(start, end, new Set(holidays.map(row => dayOf(row.date))));
+    // The DSR counts the rest days where the employee works: national plus their site's state and municipal holidays.
+    const calendars = new Map<string, ReturnType<typeof monthCalendar>>();
+    const calendarAt = (place: HolidayPlace): ReturnType<typeof monthCalendar> => { const key = placeKey(place); let found = calendars.get(key); if (!found) { found = monthCalendar(start, end, holidayDaysAt(holidays, place)); calendars.set(key, found); } return found; };
+    const calendar = calendarAt(NATIONAL_ONLY);
 
     let attendanceStatus: string | null = null;
     const attendanceBy = new Map<string, Awaited<ReturnType<TimeClockService['periodSummary']>>['items'][number]>();
@@ -287,6 +292,7 @@ export class BrPayrollService {
       if (!salary) { missingSalary.push(employee.employeeNo); continue; }
       const profile = profileBy.get(employee.id);
       const attendance = attendanceBy.get(employee.id) ?? null;
+      const holidayPlace = places.get(employee.id) ?? NATIONAL_ONLY, employeeCalendar = calendarAt(holidayPlace);
       // Salary changes inside the month (after the admission): monthly salaries are split by commercial days.
       const firstDay = employee.hireDate && dayOf(employee.hireDate) > start ? dayOf(employee.hireDate) : start;
       const changes = history.filter(row => dayOf(row.effectiveFrom) > firstDay).reverse();
@@ -297,7 +303,7 @@ export class BrPayrollService {
         period: { start, end },
         salary: { type: salary.salaryType, amount: toCents(salary.amount), monthlyHours: salary.monthlyHours },
         hireDate: employee.hireDate ? dayOf(employee.hireDate) : null,
-        calendar,
+        calendar: employeeCalendar,
         attendance: attendance ? { workedMinutes: attendance.workedMinutes, overtimeMinutes: attendance.overtimeMinutes, restDayWorkMinutes: attendance.restDayWorkMinutes, nightReducedMinutes: attendance.nightReducedMinutes, payOvertimeMinutes: attendance.payOvertimeMinutes, payOvertimeTier2Minutes: attendance.payOvertimeTier2Minutes, payRestDayMinutes: attendance.payRestDayMinutes, unpaidShortfallMinutes: attendance.unpaidShortfallMinutes, dsrLossWeeks: attendance.dsrLossWeeks } : null,
         premiums: attendance ? { overtime: attendance.premiums.overtime, overtimeTier2: attendance.premiums.overtimeTier2, restDay: attendance.premiums.restDay, night: attendance.premiums.night } : { overtime: 50, overtimeTier2: 50, restDay: 100, night: 20 },
         vacation: vacationBy.get(employee.id) ?? null,
@@ -315,7 +321,7 @@ export class BrPayrollService {
         tenantId: actor.tenantId, runId: run.id, employeeId: employee.id, employeeNo: employee.employeeNo, fullName: employee.fullName,
         gross: money(result.gross), deductions: money(result.deductions), net: money(result.net), inss: money(result.inss), irrf: money(result.irrf), fgts: money(result.fgts),
         lines: result.lines.map(line => ({ ...line, amount: money(line.amount) })) as unknown as Prisma.InputJsonValue,
-        inputs: { salary: { type: salary.salaryType, amount: salary.amount.toFixed(2), monthlyHours: salary.monthlyHours, effectiveFrom: dayOf(salary.effectiveFrom) }, ruleSetCode: attendance?.ruleSetCode ?? null, premiums: payInput.premiums, vacation: payInput.vacation, salarySegments: salarySegments?.map(row => ({ from: row.from, amount: money(row.amount) })) ?? null, attendance: payInput.attendance, profile: payInput.profile, calendar, hourlyRate: Number((result.hourlyRate / 100).toFixed(4)), inssBase: money(result.inssBase), irrfBase: money(result.irrfBase), fgtsBase: money(result.fgtsBase) } as unknown as Prisma.InputJsonValue,
+        inputs: { salary: { type: salary.salaryType, amount: salary.amount.toFixed(2), monthlyHours: salary.monthlyHours, effectiveFrom: dayOf(salary.effectiveFrom) }, ruleSetCode: attendance?.ruleSetCode ?? null, premiums: payInput.premiums, vacation: payInput.vacation, salarySegments: salarySegments?.map(row => ({ from: row.from, amount: money(row.amount) })) ?? null, attendance: payInput.attendance, profile: payInput.profile, calendar: employeeCalendar, holidayPlace, hourlyRate: Number((result.hourlyRate / 100).toFixed(4)), inssBase: money(result.inssBase), irrfBase: money(result.irrfBase), fgtsBase: money(result.fgtsBase) } as unknown as Prisma.InputJsonValue,
         warnings,
       });
     }
@@ -529,7 +535,7 @@ export class BrPayrollService {
   /**
    * Schedules a vacation for the oldest completed acquisition period with days left and calculates its receipt.
    * CLT rules enforced: entitlement by absences (art. 130), up to three fractions with one of at least 14 days and none
-   * under 5 (art. 134 §1º), no start in the two days before a Sunday or national holiday (art. 134 §3º), abono of at
+   * under 5 (art. 134 §1º), no start in the two days before a Sunday or a holiday where the employee works (art. 134 §3º), abono of at
    * most a third (art. 143), and double pay for days after the concession deadline (art. 137).
    */
   async createVacation(actor: ActorContext, input: VacationInput) {
@@ -554,7 +560,8 @@ export class BrPayrollService {
       if (period.abonoUsed + abonoDays > Math.floor(entitled / 3)) throw new BadRequestException(`At most ${Math.floor(entitled / 3)} day(s) can be sold (abono pecuniário)`);
       if (period.fractions >= 3) throw new ConflictException('Vacation can be split into at most three periods');
       if (input.days < 14 && period.longestFraction < 14 && balance - input.days - abonoDays < 14 && entitled >= 14) throw new BadRequestException('One of the vacation periods must have at least 14 days');
-      const holidays = new Set((await tx.publicHoliday.findMany({ where: { tenantId: actor.tenantId, optional: false, stateCode: '', cityCode: '', date: { gte: dateOnly(input.startDate), lte: dateOnly(plusDays(input.startDate, 2)) } }, select: { date: true } })).map(row => dayOf(row.date)));
+      const place = (await employeePlaces(tx, actor.tenantId, [employee.id])).get(employee.id)!;
+      const holidays = holidayDaysAt(await holidaysFor(tx, actor.tenantId, dateOnly(input.startDate), dateOnly(plusDays(input.startDate, 2)), [place]), place);
       if ([1, 2].some(offset => { const day = plusDays(input.startDate, offset); return weekday(day) === 0 || holidays.has(day); })) throw new BadRequestException('Vacation cannot start in the two days before a Sunday or holiday (CLT art. 134 §3º)');
       const months = vacationMonths(input.startDate, input.days).map(row => row.period);
       const closed = await tx.payrollRun.findFirst({ where: { tenantId: actor.tenantId, kind: 'MONTHLY', status: 'APPROVED', period: { in: months } }, select: { period: true } });
