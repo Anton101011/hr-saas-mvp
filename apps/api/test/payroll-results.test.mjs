@@ -20,3 +20,20 @@ test('self list checks fresh tenant binding and returns only published snapshot 
 test('unlinked and replaced bindings do not query payslips',async()=>{const f=fixture();assert.equal((await f.service.mine({...actor,employeeId:null},{})).linked,false);assert.equal(f.queries.length,0);const g=fixture();g.tx.employee.findFirst=async()=>null;assert.equal((await g.service.mine(actor,{})).linked,false);assert.equal(g.queries.some(([k])=>k==='slips'),false);await assert.rejects(g.service.myDetail(actor,'slip'),e=>e.getStatus()===404);});
 test('download rechecks own published record and audits metadata only',async()=>{const f=fixture();const r=await f.service.download(actor,'slip');assert.equal(r.id,'slip');const q=f.queries.find(([k])=>k==='slip')[1];assert.equal(q.where.employeeId,'employee');assert.equal(q.where.batch.status,'PUBLISHED');const audit=f.writes.find(([k])=>k==='audit')[1].data;assert.equal(audit.action,'payroll.payslip.export');assert.equal(audit.summary.includes('123.40'),false);});
 test('pagination rejects invalid or oversized query before reads',async()=>{for(const q of [{page:'0'},{pageSize:'101'},{page:'1.2'}]){const f=fixture();await assert.rejects(f.service.list(actor,q),e=>e.getStatus()===400);assert.equal(f.queries.length,0);}});
+test('a slip from a Brazilian payroll run carries its holerite: columns, totals and bases, nothing else from the inputs',async()=>{
+ const f=fixture();f.slip.batch={...f.slip.batch,sourceFileKey:'payroll-run:run-1'};const D=v=>new Prisma.Decimal(v);
+ f.tx.payrollRunItem={findFirst:async q=>{f.queries.push(['runItem',q]);return{gross:D('3000'),deductions:D('512.30'),net:D('2487.70'),inss:D('282.36'),irrf:D('229.94'),fgts:D('240'),lines:[{code:'SALARIO',kind:'EARNING',reference:'30 dias',amount:'3000.00'},{code:'INSS',kind:'DEDUCTION',reference:'9,41%',amount:'282.36'},{code:'IRRF',kind:'DEDUCTION',reference:null,amount:229.94},{code:'FGTS',kind:'INFO',reference:'8%',amount:'240.00'}],inputs:{inssBase:'3000.00',irrfBase:'2717.64',fgtsBase:'3000.00',profile:{irrfDependents:2},salary:{amount:'3000.00'}},run:{kind:'MONTHLY',period:'2026-11'}};}};
+ const r=await f.service.myDetail(actor,'slip');
+ assert.deepEqual(f.queries.find(([k])=>k==='runItem')[1].where,{tenantId:'tenant',runId:'run-1',employeeId:'employee'});
+ assert.deepEqual(r.br.earnings,[{code:'SALARIO',label:r.br.earnings[0].label,reference:'30 dias',amount:'3000.00'}]);
+ assert.deepEqual(r.br.deductions.map(l=>[l.code,l.amount]),[['INSS','282.36'],['IRRF','229.94']]);
+ assert.deepEqual(r.br.info.map(l=>l.code),['FGTS']);
+ assert.deepEqual([r.br.kind,r.br.competence,r.br.gross,r.br.totalDeductions,r.br.net,r.br.inssBase,r.br.irrfBase,r.br.fgtsBase,r.br.fgts],['MONTHLY','2026-11','3000.00','512.30','2487.70','3000.00','2717.64','3000.00','240.00']);
+ assert.equal(JSON.stringify(r).includes('irrfDependents'),false,'profile and salary inputs stay with HR');
+ assert.equal('sourceFileKey' in r,false);
+ const download=await f.service.download(actor,'slip');assert.equal(download.br.net,'2487.70');
+});
+test('an imported slip has no holerite and never reads payroll runs',async()=>{
+ const f=fixture();f.tx.payrollRunItem={findFirst:async()=>{throw new Error('must not read');}};
+ assert.equal((await f.service.myDetail(actor,'slip')).br,null);
+});
