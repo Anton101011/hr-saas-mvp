@@ -276,3 +276,5 @@ export type HoleriteLine = { code: string; label: string; reference: string | nu
 /** Brazilian payslip behind a published slip of a payroll run; null for imported slips. */
 export type PayslipHolerite = { kind: 'MONTHLY' | 'THIRTEENTH_FIRST' | 'THIRTEENTH_SECOND'; competence: string; earnings: HoleriteLine[]; deductions: HoleriteLine[]; info: HoleriteLine[]; gross: string; totalDeductions: string; net: string; inssBase: string; inss: string; irrfBase: string; irrf: string; fgtsBase: string; fgts: string };
 export type MyPayslipDetail = MyPayslip & { br: PayslipHolerite | null };
+
+export type EsocialCertificate = { configured: boolean; subject: string | null; cnpj: string | null; validTo: string | null; problem: string | null };

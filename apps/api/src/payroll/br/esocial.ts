@@ -2,8 +2,8 @@ import { crc32, deflateRawSync } from 'node:zlib';
 
 /**
  * eSocial S-1.3 payroll events (leiautes NT 08/2026): S-1010 rubric table, S-1200 remuneration and S-1210 payments.
- * The XML follows the official XSDs (evtTabRubrica, evtRemun, evtPgtos v_S_01_03_00). Events leave here unsigned:
- * each must be signed (XMLDSig, ICP-Brasil certificate of the employer) before transmission.
+ * The XML follows the official XSDs (evtTabRubrica, evtRemun, evtPgtos v_S_01_03_00). Events are stored unsigned and
+ * signed on download with the employer's ICP-Brasil certificate (esocial-sign.ts).
  */
 export const ESOCIAL_VERSION = 'v_S_01_03_00';
 export const ESOCIAL_VER_PROC = 'hr-saas-1.0';
@@ -104,7 +104,8 @@ export function effectiveRubrics(overrides: Record<string, Partial<RubricDef>>):
   return { rubrics, errors };
 }
 
-const escapeXml = (value: string): string => value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[ch]!);
+/** Text escaped exactly as C14N writes it, so an event's bytes are its canonical form (see esocial-sign.ts). */
+const escapeXml = (value: string): string => value.replace(/[&<>\r]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\r': '&#xD;' })[ch]!);
 const el = (name: string, value: string | number): string => `<${name}>${escapeXml(String(value))}</${name}>`;
 /** Centavos as an XSD decimal with two places. */
 export const decimal = (centavos: number): string => `${Math.trunc(centavos / 100)}.${String(Math.abs(centavos % 100)).padStart(2, '0')}`;

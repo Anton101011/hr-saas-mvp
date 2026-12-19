@@ -162,6 +162,8 @@ export class HolidayInput {
 }
 export class HolidaySeedInput {
   @IsInt() @Min(2000) @Max(2100) year!: number;
+  /** UFs whose state holidays to add; omitted: those of the company's active sites. */
+  @IsOptional() @IsArray() @ArrayMaxSize(27) @Matches(/^[A-Z]{2}$/, { each: true }) states?: string[];
 }
 export class RuleSetInput {
   @IsString() @Matches(/^[A-Za-z0-9_-]{1,40}$/) code!: string;

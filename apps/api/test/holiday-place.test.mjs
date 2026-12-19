@@ -48,3 +48,24 @@ test('the DSR calendar of a São Paulo employee in July 2026 counts 9 de julho a
   assert.deepEqual(P.monthCalendar('2026-07-01', '2026-07-31', H.holidayDaysAt(rows, SP_CAPITAL)), { businessDays: 26, restDays: 5 });
   assert.deepEqual(P.monthCalendar('2026-07-01', '2026-07-31', H.holidayDaysAt(rows, H.NATIONAL_ONLY)), { businessDays: 27, restDays: 4 });
 });
+
+test('state holiday catalog: real calendar dates, known UFs, never a copy of a national holiday', () => {
+  const req = createRequire(path.join(build, 'main.js')); req('reflect-metadata');
+  const T = req(path.join(build, 'attendance/time-clock.service.js'));
+  assert.equal(T.BR_STATES.length, 27);
+  // Fixed national dates only: those in two years with different Easters (moveable feasts vary).
+  const fixedIn = year => new Set(T.brazilNationalHolidays(year).map(row => row.date.slice(5)));
+  const y27 = fixedIn(2027), national = new Set([...fixedIn(2028)].filter(md => y27.has(md)));
+  for (const [state, days] of Object.entries(T.BR_STATE_HOLIDAYS)) {
+    assert.ok(T.BR_STATES.includes(state), state);
+    for (const [md, name] of days) {
+      const at = new Date(`2028-${md}T00:00:00Z`);
+      assert.ok(/^\d{2}-\d{2}$/.test(md) && at.toISOString().slice(5, 10) === md, `${state} ${md}`);
+      assert.ok(!national.has(md), `${state} ${md} repeats a national holiday`);
+      assert.ok(name.trim().length > 3);
+    }
+  }
+  assert.deepEqual(T.BR_STATE_HOLIDAYS.SP, [['07-09', 'Revolução Constitucionalista de 1932']]);
+  assert.deepEqual(T.BR_STATE_HOLIDAYS.RJ, [['04-23', 'Dia de São Jorge']]);
+  for (const none of ['GO', 'ES', 'MG', 'MT', 'PR', 'SC']) assert.equal(T.BR_STATE_HOLIDAYS[none], undefined, `${none} has no fixed-date state holiday`);
+});

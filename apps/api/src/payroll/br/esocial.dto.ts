@@ -38,3 +38,7 @@ export class EsocialExportListQuery {
   @IsOptional() @Matches(/^\d+$/) page?: string;
   @IsOptional() @Matches(/^\d+$/) pageSize?: string;
 }
+
+export class EsocialDownloadQuery {
+  @IsOptional() @IsIn(['true', 'false']) signed?: string;
+}

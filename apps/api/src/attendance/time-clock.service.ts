@@ -71,6 +71,36 @@ export function brazilNationalHolidays(year: number): { date: string; name: stri
   ].sort((x, y) => x.date.localeCompare(y.date));
 }
 
+/**
+ * Fixed-date state holidays (Lei 9.093/1995 art. 1º II: the state's data magna, plus those its laws declare), as MM-DD.
+ * States absent from the map (GO, ES, MG, MT, PR, SC) have no fixed-date state holiday. Seeded rows stay editable:
+ * a state law can change and the company's CCT can add days.
+ */
+export const BR_STATE_HOLIDAYS: Record<string, [string, string][]> = {
+  AC: [['06-15', 'Aniversário do Acre'], ['09-05', 'Dia da Amazônia'], ['11-17', 'Tratado de Petrópolis']],
+  AL: [['06-24', 'São João'], ['06-29', 'São Pedro'], ['09-16', 'Emancipação Política de Alagoas']],
+  AM: [['09-05', 'Elevação do Amazonas à categoria de Província']],
+  AP: [['03-19', 'Dia de São José'], ['09-13', 'Criação do Território Federal do Amapá']],
+  BA: [['07-02', 'Independência da Bahia']],
+  CE: [['03-19', 'Dia de São José'], ['03-25', 'Data Magna do Ceará']],
+  DF: [['11-30', 'Dia do Evangélico']],
+  MA: [['07-28', 'Adesão do Maranhão à Independência']],
+  MS: [['10-11', 'Criação do Estado de Mato Grosso do Sul']],
+  PA: [['08-15', 'Adesão do Pará à Independência']],
+  PB: [['08-05', 'Fundação do Estado da Paraíba']],
+  PE: [['03-06', 'Data Magna de Pernambuco (Revolução de 1817)']],
+  PI: [['10-19', 'Dia do Piauí']],
+  RJ: [['04-23', 'Dia de São Jorge']],
+  RN: [['10-03', 'Mártires de Cunhaú e Uruaçu']],
+  RO: [['01-04', 'Criação do Estado de Rondônia'], ['06-18', 'Dia do Evangélico']],
+  RR: [['10-05', 'Criação do Estado de Roraima']],
+  RS: [['09-20', 'Revolução Farroupilha']],
+  SE: [['07-08', 'Emancipação Política de Sergipe']],
+  SP: [['07-09', 'Revolução Constitucionalista de 1932']],
+  TO: [['03-18', 'Autonomia do Tocantins'], ['09-08', 'Nossa Senhora da Natividade'], ['10-05', 'Criação do Estado do Tocantins']],
+};
+export const BR_STATES = ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'];
+
 /** Default plan for a date when no roster row exists. */
 export function patternDay(pattern: string, day: string, isHoliday: boolean): RosterKind | null {
   if (pattern === 'ROSTER' || pattern === '12x36') return null;
@@ -530,10 +560,14 @@ export class TimeClockService {
   }
   async seedBrazilHolidays(actor: ActorContext, input: HolidaySeedInput) {
     this.tenantWide(actor);
-    const list = brazilNationalHolidays(input.year);
+    const unknown = (input.states ?? []).filter(code => !BR_STATES.includes(code));
+    if (unknown.length) throw new BadRequestException(`Unknown state: ${unknown.join(', ')}`);
     return this.prisma.$transaction(async tx => {
-      const result = await tx.publicHoliday.createMany({ data: list.map(item => ({ tenantId: actor.tenantId, countryCode: 'BR', stateCode: '', cityCode: '', date: dateOnly(item.date), name: item.name, optional: item.optional })), skipDuplicates: true });
-      await this.audit(tx, actor, 'time.holiday.seed', 'public_holiday', actor.tenantId, { year: input.year, created: result.count }); return { created: result.count, total: list.length };
+      // Without an explicit list: the states where the company has an active Brazilian site.
+      const states = input.states ?? [...new Set((await tx.attendanceSite.findMany({ where: { tenantId: actor.tenantId, active: true, countryCode: 'BR', stateCode: { not: '' } }, select: { stateCode: true } })).map(row => row.stateCode))].sort();
+      const list = [...brazilNationalHolidays(input.year).map(item => ({ ...item, stateCode: '' })), ...states.flatMap(state => (BR_STATE_HOLIDAYS[state] ?? []).map(([md, name]) => ({ date: `${input.year}-${md}`, name, optional: false, stateCode: state })))];
+      const result = await tx.publicHoliday.createMany({ data: list.map(item => ({ tenantId: actor.tenantId, countryCode: 'BR', stateCode: item.stateCode, cityCode: '', date: dateOnly(item.date), name: item.name, optional: item.optional })), skipDuplicates: true });
+      await this.audit(tx, actor, 'time.holiday.seed', 'public_holiday', actor.tenantId, { year: input.year, states, created: result.count }); return { created: result.count, total: list.length, states };
     });
   }
   async listRules(actor: ActorContext) {

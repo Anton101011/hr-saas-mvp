@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import type { EsocialConfig, EsocialExport, EsocialExportKind, EsocialExportPlan, EsocialRubric, BankFilePlan, BankReturnResult, EmployeeBankAccountView, PayableBatch, PayeeMethod, PayrollBankConfig, PayrollBankFile, PayrollBankPayment, BrNoticeType, BrTerminationType, CompensationImportResult, EmployeeCompensation, PayrollTermination, EmployeePayrollProfile, EmployeeVacations, VacationGrant, VacationHistoryImportResult, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
+import type { EsocialCertificate, EsocialConfig, EsocialExport, EsocialExportKind, EsocialExportPlan, EsocialRubric, BankFilePlan, BankReturnResult, EmployeeBankAccountView, PayableBatch, PayeeMethod, PayrollBankConfig, PayrollBankFile, PayrollBankPayment, BrNoticeType, BrTerminationType, CompensationImportResult, EmployeeCompensation, PayrollTermination, EmployeePayrollProfile, EmployeeVacations, VacationGrant, VacationHistoryImportResult, PayrollEmployeeRow, PayrollRun, PayrollRunDetail, PayrollRunItem, PayrollTaxTables } from '@northstar/contracts';
 import { brPayrollLabel, formatBrl } from '@northstar/i18n';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
 import { useLocale } from './i18n/LocaleProvider';
@@ -676,8 +676,10 @@ function EsocialExports({ api, L, act, busy, revision }: Shared) {
   const [page, setPage] = useState(1);
   const list = useWorkspaceData<EsocialExportPage>(api, `/payroll/br/esocial/exports?page=${page}&pageSize=20`, revision);
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
-  const download = (row: EsocialExport): Promise<void> => act(async () => {
-    const result = await api<{ fileName: string; base64: string; files: number }>(`/payroll/br/esocial/exports/${row.id}/download`);
+  const cert = useWorkspaceData<EsocialCertificate>(api, '/payroll/br/esocial/certificate', revision);
+  const canSign = !!cert.data?.configured && !cert.data.problem;
+  const download = (row: EsocialExport, signed: boolean): Promise<void> => act(async () => {
+    const result = await api<{ fileName: string; base64: string; files: number }>(`/payroll/br/esocial/exports/${row.id}/download${signed ? '?signed=true' : ''}`);
     const bytes = Uint8Array.from(atob(result.base64), ch => ch.charCodeAt(0));
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
     const link = document.createElement('a');
@@ -687,10 +689,11 @@ function EsocialExports({ api, L, act, busy, revision }: Shared) {
   });
   return <>
     <h4>{L('es_list')}</h4>
+    {cert.data && <p role="status" className={canSign ? 'muted' : 'notice'}>{L('es_cert')}: {cert.data.problem ? L(`es_c_${cert.data.problem}`) : L('es_cert_ok', { subject: cert.data.subject ?? '', date: cert.data.validTo?.slice(0, 10) ?? '' })}</p>}
     {list.error && <p className="notice">{list.error}</p>}
     <div className="table-scroll"><table><thead><tr><th>{L('es_generated_at')}</th><th>{L('es_code')}</th><th>{L('es_per_apur')}</th><th>{L('es_env')}</th><th>{L('es_events')}</th><th>{L('es_skipped')}</th><th></th></tr></thead>
       <tbody>{list.data?.items.map(row => <tr key={row.id}><td>{row.createdAt.slice(0, 16).replace('T', ' ')}</td><td>{L(`es_kind_${row.kind}`)}</td><td>{row.perApur ?? '—'}</td><td>{L(`es_env_${row.environment}`)}</td><td>{row.events}</td><td>{row.skippedCount}</td>
-        <td><button className="primary" disabled={busy} onClick={() => void download(row)}>{L('es_download')}</button></td></tr>)}</tbody></table></div>
+        <td><button className="primary" disabled={busy || !canSign} onClick={() => void download(row, true)}>{L('es_download_signed')}</button> <button disabled={busy} onClick={() => void download(row, false)}>{L('es_download')}</button></td></tr>)}</tbody></table></div>
     {list.data && !list.data.items.length && <p className="muted">{L('empty')}</p>}
     {pages > 1 && <nav className="chart-toolbar"><span>{L('page', { page, pages })}</span><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>{L('previous')}</button><button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>{L('next')}</button></nav>}
   </>;

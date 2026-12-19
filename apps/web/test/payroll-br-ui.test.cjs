@@ -36,7 +36,7 @@ const esocialRubrics = [
 ];
 const esocialExport = { id: 'x1', kind: 'REMUNERATION', perApur: '2026-11', environment: 2, events: 9257, skippedCount: 3, warnings: [], createdAt: '2026-12-05T10:00:00.000Z' };
 const esocialPlan = { kind: 'REMUNERATION', perApur: '2026-11', environment: 2, events: 2, byType: { 'S-1200': 2 }, skippedCount: 1, skipped: [{ employeeNo: 'E9', reference: '2026-11', reason: 'NO_CPF' }], warnings: ['TERMINATIONS_NEED_S2299:1'], sample: '<eSocial/>' };
-function setup({ canPublish = true, employeeVacations = null } = {}) {
+function setup({ canPublish = true, employeeVacations = null, certificate = null } = {}) {
   let index = 0;
   const states = [], reads = [], writes = [];
   const hooks = { ...React, useState(initial) { const i = index++; if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial; return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; } };
@@ -53,6 +53,7 @@ function setup({ canPublish = true, employeeVacations = null } = {}) {
     if (url === '/payroll/br/bank/config') return { data: bankConfig, error: '', loading: false };
     if (url === '/payroll/br/bank/batches') return { data: [{ id: 'b1', period: '2026-11', status: 'PUBLISHED', createdAt: '2026-12-01T00:00:00Z', payslips: 3, total: '9000.00', queued: 1, paid: 0, pending: 2 }], error: '', loading: false };
     if (url.startsWith('/payroll/br/bank/files?')) return { data: { items: [bankFile], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
+    if (url === '/payroll/br/esocial/certificate') return { data: certificate, error: '', loading: false };
     if (url === '/payroll/br/esocial/config') return { data: esocialConfig, error: '', loading: false };
     if (url === '/payroll/br/esocial/rubrics') return { data: { items: esocialRubrics, errors: [] }, error: '', loading: false };
     if (url.startsWith('/payroll/br/esocial/exports?')) return { data: { items: [esocialExport], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
@@ -343,4 +344,20 @@ test('eSocial: S-1200 preview shows warnings, exclusions and a sample, then gene
   assert.equal(f.mod.esocialCodeText(L, 'es_w_', 'ALREADY_EXPORTED:2026-12-05'), L('es_w_ALREADY_EXPORTED', { value: '2026-12-05' }));
   const row = nodes(f.render()).filter(n => n.type === 'tr').find(n => text(n).includes(L('es_kind_REMUNERATION')));
   assert.ok(row && text(row).includes('9257') && text(row).includes(L('es_download')), 'export list with download');
+});
+
+test('eSocial: signed download needs a usable certificate; the status says why not', async () => {
+  const signed = L('es_download_signed');
+  const missing = setup({ certificate: { configured: false, subject: null, cnpj: null, validTo: null, problem: 'CERT_NOT_CONFIGURED' } }); missing.states[0] = 'esocial';
+  assert.ok(text(missing.render()).includes(L('es_c_CERT_NOT_CONFIGURED')));
+  assert.equal(button(missing.render(), signed)[0].props.disabled, true);
+  const other = setup({ certificate: { configured: true, subject: 'OUTRA:99888777000100', cnpj: '99888777000100', validTo: '2027-06-30T00:00:00.000Z', problem: 'CERT_OTHER_EMPLOYER' } }); other.states[0] = 'esocial';
+  assert.ok(text(other.render()).includes(L('es_c_CERT_OTHER_EMPLOYER')));
+  assert.equal(button(other.render(), signed)[0].props.disabled, true);
+  const ok = setup({ certificate: { configured: true, subject: 'TRANSPORTES LTDA:11222333000181', cnpj: '11222333000181', validTo: '2027-06-30T00:00:00.000Z', problem: null } }); ok.states[0] = 'esocial';
+  assert.ok(text(ok.render()).includes(L('es_cert_ok', { subject: 'TRANSPORTES LTDA:11222333000181', date: '2027-06-30' })));
+  button(ok.render(), signed)[0].props.onClick(); await flush();
+  assert.equal(ok.writes.at(-1)[0], '/payroll/br/esocial/exports/x1/download?signed=true');
+  button(ok.render(), L('es_download'))[0].props.onClick(); await flush();
+  assert.equal(ok.writes.at(-1)[0], '/payroll/br/esocial/exports/x1/download', 'the unsigned ZIP stays available');
 });

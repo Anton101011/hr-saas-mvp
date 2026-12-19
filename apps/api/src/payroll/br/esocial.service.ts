@@ -8,6 +8,8 @@ import { isValidCnpj, isValidCpf, normalizeDocument } from '../../attendance/br-
 import { ESOCIAL_DEFAULT_RUBRICS, buildS1010, buildS1200, buildS1210, effectiveRubrics, eventId, remunItems, zipFiles, type EsocialContext, type EsocialEmployer, type PaymentInfo, type RemunDemonstrative, type RubricDef } from './esocial';
 import { EsocialConfigInput, EsocialExportListQuery, EsocialPaymentExportInput, EsocialRemunExportInput, EsocialRubricExportInput } from './esocial.dto';
 import { bankClock } from './payroll-bank.service';
+import { readFileSync } from 'node:fs';
+import { certificateProblem, readPfx, signEvent, type SigningCertificate } from './esocial-sign';
 import { LINE_LABELS } from './payroll-br.service';
 
 type Tx = Prisma.TransactionClient;
@@ -50,6 +52,24 @@ export class EsocialService {
   }
   private audit(tx: Tx | PrismaService, actor: ActorContext, action: string, resourceType: string, id: string, summary: unknown) {
     return tx.auditLog.create({ data: { tenantId: actor.tenantId, actorUserId: actor.userId, action, resourceType, resourceId: id, summary: JSON.stringify(summary) } });
+  }
+
+  // ---------- signing certificate ----------
+  /**
+   * The employer's A1 certificate, from ESOCIAL_CERT_FILE (.pfx) and ESOCIAL_CERT_PASSWORD: it stays a server secret,
+   * outside the database and the API. Read on each use, so a renewed file takes effect without a restart.
+   */
+  private signingCertificate(): { cert: SigningCertificate | null; problem: string | null } {
+    const file = process.env.ESOCIAL_CERT_FILE;
+    if (!file) return { cert: null, problem: 'CERT_NOT_CONFIGURED' };
+    try { return { cert: readPfx(readFileSync(file), process.env.ESOCIAL_CERT_PASSWORD ?? ''), problem: null }; }
+    catch { return { cert: null, problem: 'CERT_UNREADABLE' }; }
+  }
+  async certificate(actor: ActorContext) {
+    this.tenantWide(actor);
+    const { cert, problem } = this.signingCertificate();
+    const row = await this.prisma.esocialConfig.findFirst({ where: { tenantId: actor.tenantId }, select: { employerDocument: true } });
+    return { configured: !!cert, subject: cert?.subject.split('\n').find(part => part.startsWith('CN='))?.slice(3) ?? null, cnpj: cert?.cnpj ?? null, validTo: cert?.validTo.toISOString() ?? null, problem: problem ?? (cert && row ? certificateProblem(cert, row.employerDocument, new Date()) : null) };
   }
 
   // ---------- settings ----------
@@ -335,22 +355,29 @@ export class EsocialService {
     return { ...this.publicExport(row), skipped: row.skipped as unknown as Skip[] };
   }
 
-  /** ZIP of the export's unsigned XML events, one file per event. */
-  async download(actor: ActorContext, id: string) {
+  /** ZIP of the export's XML events, one file per event; signed with the employer's certificate when asked. */
+  async download(actor: ActorContext, id: string, signed = false) {
     this.tenantWide(actor);
+    let cert: SigningCertificate | null = null;
+    if (signed) {
+      const loaded = this.signingCertificate(), { row } = await this.requireConfig(actor.tenantId);
+      const problem = loaded.problem ?? certificateProblem(loaded.cert!, row.employerDocument, new Date());
+      if (problem) throw new BadRequestException(problem);
+      cert = loaded.cert;
+    }
     const exp = await this.prisma.esocialExport.findFirst({ where: { tenantId: actor.tenantId, id }, select: { id: true, kind: true, perApur: true, createdAt: true } });
     if (!exp) throw new NotFoundException('eSocial export not found');
     const files: { name: string; data: Buffer }[] = [];
     let cursor: string | undefined;
     for (;;) {
       const rows = await this.prisma.esocialEvent.findMany({ where: { tenantId: actor.tenantId, exportId: id }, select: { id: true, type: true, eventId: true, perApur: true, reference: true, xml: true }, orderBy: { id: 'asc' }, take: CHUNK, ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}) });
-      for (const row of rows) files.push({ name: `${row.type}_${row.perApur ?? 'tabela'}_${safeName(row.reference)}_${row.eventId}.xml`, data: Buffer.from(row.xml, 'utf8') });
+      for (const row of rows) files.push({ name: `${row.type}_${row.perApur ?? 'tabela'}_${safeName(row.reference)}_${row.eventId}${cert ? '_assinado' : ''}.xml`, data: Buffer.from(cert ? signEvent(row.xml, cert) : row.xml, 'utf8') });
       if (rows.length < CHUNK) break;
       cursor = rows[rows.length - 1].id;
     }
     files.sort((a, b) => a.name.localeCompare(b.name));
-    await this.audit(this.prisma, actor, 'payroll.esocial.download', 'esocial_export', id, { files: files.length });
-    const fileName = `esocial_${exp.kind.toLowerCase()}_${exp.perApur ?? dayOf(exp.createdAt)}_${id.slice(0, 8)}.zip`;
-    return { fileName, base64: zipFiles(files).toString('base64'), files: files.length };
+    await this.audit(this.prisma, actor, 'payroll.esocial.download', 'esocial_export', id, { files: files.length, signed: !!cert, certificate: cert?.subject.split('\n').find(part => part.startsWith('CN=')) ?? null });
+    const fileName = `esocial_${exp.kind.toLowerCase()}_${exp.perApur ?? dayOf(exp.createdAt)}_${id.slice(0, 8)}${cert ? '_assinado' : ''}.zip`;
+    return { fileName, base64: zipFiles(files).toString('base64'), files: files.length, signed: !!cert };
   }
 }
