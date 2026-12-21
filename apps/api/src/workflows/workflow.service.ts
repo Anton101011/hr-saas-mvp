@@ -39,13 +39,14 @@ export class WorkflowService {
       }
     }
     const roleIds = [...new Set(input.steps.flatMap(({ approverRoleId }) => approverRoleId ? [approverRoleId] : []))];
-    const ccUserIds = [...new Set(input.ccUserIds ?? [])];
+    const ccUserIds = [...new Set(input.ccUserIds ?? [])], ccRoleIds = [...new Set(input.ccRoleIds ?? [])];
     const userIds = [...new Set([...input.steps.flatMap(({ approverUserId }) => approverUserId ? [approverUserId] : []), ...ccUserIds])];
     const [roles, users] = await Promise.all([
       this.prisma.role.findMany({ where: { tenantId: actor.tenantId, active: true, id: { in: roleIds }, permissions: { some: { permissionCode: businessPermissions[input.businessType] } } }, select: { id: true } }),
       this.prisma.user.findMany({ where: { tenantId: actor.tenantId, id: { in: userIds }, status: 'ACTIVE', OR: [{ employee: null }, { employee: { status: { notIn: ['SUSPENDED', 'SEPARATED', 'CANCELLED'] } } }] }, select: { id: true } }),
     ]);
     if (roles.length !== roleIds.length || users.length !== userIds.length) throw new BadRequestException('Approvers must be active in this tenant, and approver roles must grant this business approval action');
+    if (ccRoleIds.length && (await this.prisma.role.count({ where: { tenantId: actor.tenantId, active: true, id: { in: ccRoleIds }, dataScope: { not: 'SELF' } } })) !== ccRoleIds.length) throw new BadRequestException('Copied roles must be active and cover an organization');
 
     return this.prisma.$transaction(async (tx) => {
       const previous = await tx.workflowTemplate.findFirst({
@@ -62,6 +63,8 @@ export class WorkflowService {
           name: input.name.trim(),
           version: (previous?.version ?? 0) + 1,
           ccUserIds,
+          ccRoleIds,
+          ccSupervisor: input.ccSupervisor ?? false,
           steps: { create: input.steps.map(({ stepOrder, approverRoleId, approverUserId, approverOrgLeader, name }) => ({ stepOrder, approverRoleId, approverUserId, approverOrgLeader: approverOrgLeader ?? false, name: name?.trim() || '审批' })) },
         },
         include: { steps: { orderBy: { stepOrder: 'asc' } } },
@@ -85,6 +88,11 @@ export class WorkflowService {
       where: { tenantId: actor.tenantId, ...this.instanceScope(actor), ...(query.status ? { status: query.status } : {}), ...(query.businessType ? { businessType: query.businessType } : {}) },
       orderBy: { submittedAt: 'desc' },
     });
+  }
+
+  /** The actor's own requests, newest first: every account may follow what it asked for. */
+  listMine(actor: ActorContext) {
+    return this.prisma.workflowInstance.findMany({ where: { tenantId: actor.tenantId, requesterUserId: actor.userId }, orderBy: { submittedAt: 'desc' }, take: 200 });
   }
 
   async getInstance(actor: ActorContext, instanceId: string) {
@@ -178,7 +186,7 @@ export class WorkflowService {
       data: { tenantId: actor.tenantId, instanceId: instance.id, actorUserId: actor.userId, action: WorkflowActionType.SUBMITTED },
     });
     await writeLocalizedNotifications(tx, assignees.map(recipientUserId => ({ tenantId: actor.tenantId, recipientUserId, eventType: 'APPROVAL_REQUIRED', businessType, businessId })));
-    const cc = template.ccUserIds.length ? (await tx.user.findMany({ where: { tenantId: actor.tenantId, id: { in: template.ccUserIds, not: actor.userId }, status: 'ACTIVE' }, select: { id: true } })).map(({ id }) => id) : [];
+    const cc = await this.copyRecipients(tx, actor.tenantId, template, actor.userId, businessType, businessId);
     if (cc.length) {
       await tx.workflowCc.createMany({ data: cc.map(userId => ({ tenantId: actor.tenantId, instanceId: instance.id, userId })), skipDuplicates: true });
       await writeLocalizedNotifications(tx, cc.map(recipientUserId => ({ tenantId: actor.tenantId, recipientUserId, eventType: 'APPROVAL_CC', businessType, businessId })));
@@ -363,7 +371,7 @@ export class WorkflowService {
     return result;
   }
 
-  private async positionApprovers(tx: Prisma.TransactionClient, tenantId: string, permission: string, ancestors: string[], at: Date, roleId?: string) {
+  private async positionApprovers(tx: Prisma.TransactionClient, tenantId: string, permission: string | null, ancestors: string[], at: Date, roleId?: string) {
     const assignments = await tx.employmentAssignment.findMany({
       where: { tenantId, cancelledAt: null, ...effectiveAt(at), employee: { user: { status: 'ACTIVE' } } },
       include: { employee: { select: { id: true, userId: true } } },
@@ -375,7 +383,32 @@ export class WorkflowService {
     ]);
     const statusAt = new Map(statuses.map(status => [status.employeeId, status.status]));
     const orgAt = new Map(positions.map(position => [position.positionId, position.orgUnitId]));
-    return assignments.filter(a => ['ACTIVE', 'PENDING_EXIT'].includes(statusAt.get(a.employeeId) ?? '') && ancestors.includes(orgAt.get(a.positionId) ?? '') && mappings.some(m => m.positionId === a.positionId && m.role.active !== false && m.role.dataScope === 'ORG_SUBTREE' && m.role.permissions.some(p => p.permissionCode === permission) && !m.role.permissions.some(p => p.permissionCode.startsWith('rbac.') || p.permissionCode === 'workflows.templates.manage') && mappingAllowsAssignment(m.assignmentKinds, a.kind))).flatMap(a => a.employee.userId ? [a.employee.userId] : []);
+    return assignments.filter(a => ['ACTIVE', 'PENDING_EXIT'].includes(statusAt.get(a.employeeId) ?? '') && ancestors.includes(orgAt.get(a.positionId) ?? '') && mappings.some(m => m.positionId === a.positionId && m.role.active !== false && m.role.dataScope === 'ORG_SUBTREE' && (permission === null || m.role.permissions.some(p => p.permissionCode === permission)) && !m.role.permissions.some(p => p.permissionCode.startsWith('rbac.') || p.permissionCode === 'workflows.templates.manage') && mappingAllowsAssignment(m.assignmentKinds, a.kind))).flatMap(a => a.employee.userId ? [a.employee.userId] : []);
+  }
+
+  /**
+   * Who is copied: the named people, the requester's direct supervisor, and holders of the chosen roles whose scope covers
+   * the organization of the request. Neither the requester nor the employee it is about is copied (e.g. a salary change).
+   */
+  private async copyRecipients(tx: Prisma.TransactionClient, tenantId: string, template: { ccUserIds: string[]; ccRoleIds: string[]; ccSupervisor: boolean }, requesterUserId: string, businessType: BusinessType, businessId: string): Promise<string[]> {
+    if (!template.ccUserIds.length && !template.ccRoleIds.length && !template.ccSupervisor) return [];
+    const { orgUnitId, beneficiaryUserId } = await this.businessContext(tx, tenantId, businessType, businessId);
+    const candidates = [...template.ccUserIds];
+    if (template.ccSupervisor) {
+      const requester = await tx.employee.findFirst({ where: { tenantId, userId: requesterUserId }, select: { supervisorUserId: true } });
+      if (requester?.supervisorUserId) candidates.push(requester.supervisorUserId);
+    }
+    if (template.ccRoleIds.length && orgUnitId) {
+      const at = new Date(), ancestors = this.ancestors(await this.organizationParents(tx, tenantId, at), orgUnitId);
+      const roles = await tx.role.findMany({ where: { tenantId, active: true, id: { in: template.ccRoleIds } }, include: { orgScopes: true, assignments: { select: { userId: true } } } });
+      for (const role of roles) {
+        if (organizationScopeAllows(role.dataScope, role.orgScopes.map(scope => scope.orgUnitId), orgUnitId, ancestors)) candidates.push(...role.assignments.map(({ userId }) => userId));
+        if (role.dataScope === 'ORG_SUBTREE') candidates.push(...await this.positionApprovers(tx, tenantId, null, ancestors, at, role.id));
+      }
+    }
+    const ids = eligibleApprovers(candidates, requesterUserId, beneficiaryUserId ? [beneficiaryUserId] : []);
+    const active = ids.length ? await tx.user.findMany({ where: { tenantId, id: { in: ids }, status: 'ACTIVE', OR: [{ employee: null }, { employee: { status: { notIn: ['SEPARATED', 'CANCELLED', 'SUSPENDED'] } } }] }, select: { id: true } }) : [];
+    return active.map(({ id }) => id);
   }
 
   private async resolveAssignees(tx: Prisma.TransactionClient, tenantId: string, userId: string | null, roleId: string | null, requesterUserId: string, businessType: BusinessType, businessId: string, approverOrgLeader = false) {

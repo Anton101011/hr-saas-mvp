@@ -100,7 +100,7 @@ test('home punch button reads 上班打卡 / 下班打卡 from today\'s valid ma
 test('approvals hub: done, mine and carbon copies; reading a copy marks it read', async () => {
   const reads = [], posts = [];
   const data = { '/workflow-tasks?status=APPROVED': [{ id: 't1', status: 'APPROVED', assignedAt: '2026-12-01T00:00:00Z', instance: { businessType: 'LEAVE_REQUEST', submittedAt: '2026-12-01T00:00:00Z' } }], '/workflow-tasks?status=REJECTED': [{ id: 't2', status: 'REJECTED', assignedAt: '2026-12-02T00:00:00Z', instance: { businessType: 'ATTENDANCE_CORRECTION', submittedAt: '2026-12-02T00:00:00Z' } }],
-    '/workflow-instances': [{ id: 'i1', businessType: 'LEAVE_REQUEST', status: 'PENDING', requesterUserId: 'me', submittedAt: '2026-12-03T00:00:00Z' }, { id: 'i2', businessType: 'HC_REQUEST', status: 'PENDING', requesterUserId: 'other', submittedAt: '2026-12-04T00:00:00Z' }],
+    '/workflow-instances/mine': [{ id: 'i1', businessType: 'LEAVE_REQUEST', status: 'PENDING', submittedAt: '2026-12-03T00:00:00Z' }],
     '/workflow-cc': [{ id: 'c1', instanceId: 'i9', businessType: 'LEAVE_REQUEST', businessId: 'b', status: 'APPROVED', submittedAt: '2026-12-05T00:00:00Z', requesterName: 'Bruno', readAt: null }] };
   const { h, common } = env('zh-CN', ALL, url => { reads.push(url); return { data: url ? data[url] : null, loading: false, error: '', reload() {} }; }, async (url, init) => { posts.push([url, init.method]); return {}; });
   const Hub = load('../../mobile/components/ApprovalsHub.tsx', { ...common, './ApprovalScreen': { ApprovalScreen: () => React.createElement('text', null, '[pending]') } }).ApprovalsHub;
@@ -112,7 +112,8 @@ test('approvals hub: done, mine and carbon copies; reading a copy marks it read'
   const done = text(render());
   assert.ok(done.includes(catalogs['zh-CN']['approvals.status_APPROVED']) && done.includes(catalogs['zh-CN']['approvals.status_REJECTED']));
   tabs()[2].props.onPress();
-  assert.equal(nodes(render()).filter(node => node.type === 'button' && node.props.style && !node.props.accessibilityRole).length, 1, 'mine lists only my own requests');
+  assert.equal(nodes(render()).filter(node => node.type === 'button' && node.props.style && !node.props.accessibilityRole).length, 1, 'mine lists my own requests');
+  assert.ok(reads.includes('/workflow-instances/mine'), 'my requests come from the self endpoint, no instance-read permission needed');
   tabs()[3].props.onPress();
   const cc = render();
   assert.match(text(cc), /Bruno/);
@@ -123,7 +124,7 @@ test('approvals hub: done, mine and carbon copies; reading a copy marks it read'
   const limited = env('zh-CN', ['workflows.tasks.read_self']);
   const LimitedHub = load('../../mobile/components/ApprovalsHub.tsx', { ...limited.common, './ApprovalScreen': { ApprovalScreen: () => null } }).ApprovalsHub;
   limited.h.reset();
-  assert.equal(nodes(LimitedHub({})).filter(node => node.props?.accessibilityRole === 'tab').length, 3, 'no instance-read permission, no "my requests" tab');
+  assert.equal(nodes(LimitedHub({})).filter(node => node.props?.accessibilityRole === 'tab').length, 4, 'every employee follows their own requests');
 });
 
 test('attendance calendar loads the month up to today and opens the attendance tab from home', () => {

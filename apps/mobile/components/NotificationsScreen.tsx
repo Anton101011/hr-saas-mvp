@@ -6,7 +6,7 @@ import { useSession } from '../src/session';
 import { Action, RemoteStatus, ui } from '../src/ui';
 import { useLocale } from '../src/i18n';
 
-export function NotificationsScreen({ onNavigate }: { onNavigate: (tab: '学习' | '培训' | '审批', target?: { kind: 'assignment' | 'session' | 'approvalBusiness'; id: string } | null) => void }) {
+export function NotificationsScreen({ onNavigate }: { onNavigate: (tab: 'learning' | 'training' | 'approvals', target?: { kind: 'assignment' | 'session' | 'approvalBusiness'; id: string } | null) => void }) {
   const { api, context } = useSession();
   const { locale } = useLocale();
   const label = (zh: string, pt: string) => locale === 'pt-BR' ? pt : zh;
@@ -31,11 +31,11 @@ export function NotificationsScreen({ onNavigate }: { onNavigate: (tab: '学习'
   const openRelated = async (item: NotificationPage['items'][number]) => {
     if (!item.businessType) return;
     const target = item.businessType === 'LEARNING_ASSIGNMENT' || item.businessType === 'LEARNING_COURSE_VERSION'
-      ? '学习'
+      ? 'learning'
       : item.businessType === 'LEARNING_SESSION'
-        ? '培训'
+        ? 'training'
         : item.businessType === 'LEARNING_NOMINATION'
-          ? item.eventType === 'APPROVAL_REQUIRED' ? '审批' : '学习'
+          ? item.eventType === 'APPROVAL_REQUIRED' ? 'approvals' : 'learning'
           : null;
     if (!target) return;
     if (!api || busy || result.loading) return;

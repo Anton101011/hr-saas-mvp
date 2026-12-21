@@ -1,15 +1,12 @@
 type UiLocale = 'pt-BR' | 'zh-CN';
 const localized = (locale: UiLocale, zh: string, pt: string) => locale === 'pt-BR' ? pt : zh;
-export const changeStatuses: Record<string, string> = { PENDING: '待审批', APPROVED: '已批准并生效', REJECTED: '已驳回', WITHDRAWN: '已撤回', ACTIVE: '在职', SUSPENDED: '停职', PENDING_EXIT: '待离职', SEPARATED: '已离职' };
-export const separationLabels: Record<string, string> = { VOLUNTARY: '主动离职', INVOLUNTARY: '被动离职', OTHER: '其他' };
-export function changeStatusLabel(status: string, locale: UiLocale = 'zh-CN') {
-  const pt: Record<string, string> = { PENDING: 'Pendente', APPROVED: 'Aprovado e efetivado', REJECTED: 'Rejeitado', WITHDRAWN: 'Retirado', ACTIVE: 'Ativo', SUSPENDED: 'Suspenso', PENDING_EXIT: 'Desligamento pendente', SEPARATED: 'Desligado' };
-  return locale === 'pt-BR' ? pt[status] ?? status : changeStatuses[status] ?? status;
-}
-export function separationLabel(value: string, locale: UiLocale = 'zh-CN') {
-  const pt: Record<string, string> = { VOLUNTARY: 'Desligamento voluntário', INVOLUNTARY: 'Desligamento involuntário', OTHER: 'Outro' };
-  return locale === 'pt-BR' ? pt[value] ?? value : separationLabels[value] ?? value;
-}
+/** [zh-CN, pt-BR] */
+type Labels = Record<string, [string, string]>;
+const pick = (labels: Labels, key: string, locale: UiLocale): string => labels[key]?.[locale === 'pt-BR' ? 1 : 0] ?? key;
+const changeStatuses: Labels = { PENDING: ['待审批', 'Pendente'], APPROVED: ['已批准并生效', 'Aprovado e efetivado'], REJECTED: ['已驳回', 'Rejeitado'], WITHDRAWN: ['已撤回', 'Retirado'], ACTIVE: ['在职', 'Ativo'], SUSPENDED: ['停职', 'Suspenso'], PENDING_EXIT: ['待离职', 'Desligamento pendente'], SEPARATED: ['已离职', 'Desligado'] };
+const separationLabels: Labels = { VOLUNTARY: ['主动离职', 'Desligamento voluntário'], INVOLUNTARY: ['被动离职', 'Desligamento involuntário'], OTHER: ['其他', 'Outro'] };
+export const changeStatusLabel = (status: string, locale: UiLocale = 'zh-CN'): string => pick(changeStatuses, status, locale);
+export const separationLabel = (value: string, locale: UiLocale = 'zh-CN'): string => pick(separationLabels, value, locale);
 /** Only render employment fields; business snapshots may contain private payroll data. */
 export function formatChangeState(value: unknown, locale: UiLocale = 'zh-CN'): string {
   if (!value || typeof value !== 'object') return '—';
@@ -20,11 +17,8 @@ export function formatChangeState(value: unknown, locale: UiLocale = 'zh-CN'): s
   return [organization ? `${localized(locale, '组织：', 'Organização: ')}${organization}` : '', title ? `${localized(locale, '岗位：', 'Cargo: ')}${title}` : row.targetPositionId || row.positionId ? `${localized(locale, '岗位编号：', 'ID do cargo: ')}${row.targetPositionId ?? row.positionId}` : '', row.workloadFte != null ? `${row.workloadFte} FTE` : '', row.hcUnits != null ? `${row.hcUnits} HC` : '', row.status ? changeStatusLabel(String(row.status), locale) : ''].filter(Boolean).join(' · ') || '—';
 }
 export const changeBusinessFields = new Set(['type', 'separationType', 'reason', 'effectiveOn', 'before', 'after', 'employee', 'targetPosition']);
-export const changeFieldLabels: Record<string, string> = { type: '异动类型', separationType: '离职类型', reason: '申请原因', effectiveOn: '生效时间', before: '变更前', after: '变更后', employee: '员工', targetPosition: '目标岗位' };
-export function changeFieldLabel(key: string, locale: UiLocale = 'zh-CN') {
-  const pt: Record<string, string> = { type: 'Tipo de alteração', separationType: 'Tipo de desligamento', reason: 'Motivo', effectiveOn: 'Data de vigência', before: 'Antes', after: 'Depois', employee: 'Colaborador', targetPosition: 'Cargo de destino' };
-  return locale === 'pt-BR' ? pt[key] ?? key : changeFieldLabels[key] ?? key;
-}
+const changeFieldLabels: Labels = { type: ['异动类型', 'Tipo de alteração'], separationType: ['离职类型', 'Tipo de desligamento'], reason: ['申请原因', 'Motivo'], effectiveOn: ['生效时间', 'Data de vigência'], before: ['变更前', 'Antes'], after: ['变更后', 'Depois'], employee: ['员工', 'Colaborador'], targetPosition: ['目标岗位', 'Cargo de destino'] };
+export const changeFieldLabel = (key: string, locale: UiLocale = 'zh-CN'): string => pick(changeFieldLabels, key, locale);
 export function formatChangeBusinessField(key: string, value: unknown, locale: UiLocale = 'zh-CN'): string {
   if (value == null) return key === 'effectiveOn' ? localized(locale, '审批通过后立即生效', 'Entra em vigor após a aprovação') : '—';
   if (key === 'before' || key === 'after') return formatChangeState(value, locale);

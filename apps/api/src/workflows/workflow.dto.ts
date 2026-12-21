@@ -38,6 +38,11 @@ export class WorkflowTemplateInput {
 
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('4', { each: true })
   ccUserIds?: string[];
+
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID('4', { each: true })
+  ccRoleIds?: string[];
+
+  @IsOptional() @IsBoolean() ccSupervisor?: boolean;
 }
 
 export class WorkflowDecisionInput {

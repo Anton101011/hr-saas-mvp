@@ -1078,6 +1078,8 @@ model WorkflowTemplate {
   version      Int @default(1)
   active       Boolean @default(true)
   ccUserIds    String[] @default([]) @db.Uuid
+  ccRoleIds    String[] @default([]) @db.Uuid
+  ccSupervisor Boolean @default(false)
   tenant       Tenant @relation(fields: [tenantId], references: [id])
   steps        WorkflowTemplateStep[]
   instances    WorkflowInstance[]

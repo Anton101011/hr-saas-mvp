@@ -38,8 +38,6 @@ const TABS: { tab: Tab; label: TranslationKey; icon: string }[] = [
   { tab: 'messages', label: 'tab.messages', icon: '✉' }, { tab: 'me', label: 'tab.me', icon: '☺' },
 ];
 const PAGE_TITLES: Partial<Record<Page, TranslationKey>> = { profile: 'home.personal_data', permissions: 'home.permission_sources', password: 'nav.change_password' };
-/** Where a notification leads: the approvals tab or a page (keys are the notification screen's target ids). */
-const NOTICE_TARGETS: Record<'学习' | '培训' | '审批', Page | 'approvals'> = { 学习: 'learning', 培训: 'training', 审批: 'approvals' };
 const pageTitle = (page: Page): TranslationKey => PAGE_TITLES[page] ?? APP_GROUPS.flatMap(group => group.apps).find(app => app.page === page)!.label;
 
 /** Employee app shell: five tabs (home, attendance, approvals, messages, me); every other function opens as a page. */
@@ -81,8 +79,7 @@ export default function EmployeeHome() {
     : tab === 'approvals' ? <ApprovalsHub initialBusinessId={approvalBusinessId} />
     : tab === 'messages' ? <NotificationsScreen onNavigate={(target, related) => {
         setLearningAssignmentId(related?.kind === 'assignment' ? related.id : null); setLearningSessionId(related?.kind === 'session' ? related.id : null); setApprovalBusinessId(related?.kind === 'approvalBusiness' ? related.id : null);
-        const next = NOTICE_TARGETS[target];
-        if (next === 'approvals') { setPage(null); setTab('approvals'); } else open(next);
+        if (target === 'approvals') { setPage(null); setTab('approvals'); } else open(target);
       }} />
     : <MeScreen onOpen={open} />;
   return <SafeAreaView style={ui.page}>

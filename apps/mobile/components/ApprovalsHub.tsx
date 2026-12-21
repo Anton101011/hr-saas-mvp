@@ -9,7 +9,7 @@ import { RemoteStatus, ui } from '../src/ui';
 import { ApprovalScreen } from './ApprovalScreen';
 
 type Segment = 'pending' | 'done' | 'mine' | 'cc';
-type Instance = { id: string; businessType: string; businessId: string; status: string; requesterUserId: string; submittedAt: string };
+type Instance = { id: string; businessType: string; businessId: string; status: string; submittedAt: string };
 type Row = { key: string; businessType: string; status: string; at: string; note?: string; unread?: boolean; onPress?: () => void };
 
 /** A read-only list of approval items with their status. */
@@ -34,16 +34,16 @@ export function ApprovalsHub({ initialBusinessId }: { initialBusinessId?: string
   const { api, context } = useSession();
   const { locale, t } = useLocale();
   const codes = context?.permissionCodes ?? [];
-  const canTasks = codes.includes('workflows.tasks.read_self'), canInstances = codes.includes('workflows.instances.read');
-  const segments = (['pending', 'done', 'mine', 'cc'] as Segment[]).filter(segment => segment === 'mine' ? canInstances : canTasks);
+  const canTasks = codes.includes('workflows.tasks.read_self');
+  const segments: Segment[] = canTasks ? ['pending', 'done', 'mine', 'cc'] : ['pending'];
   const [segment, setSegment] = useState<Segment>('pending');
   const approved = useRemote<WorkflowTask[]>(canTasks && segment === 'done' ? '/workflow-tasks?status=APPROVED' : null);
   const rejected = useRemote<WorkflowTask[]>(canTasks && segment === 'done' ? '/workflow-tasks?status=REJECTED' : null);
-  const mine = useRemote<Instance[]>(canInstances && segment === 'mine' ? '/workflow-instances' : null);
+  const mine = useRemote<Instance[]>(canTasks && segment === 'mine' ? '/workflow-instances/mine' : null);
   const cc = useRemote<WorkflowCcItem[]>(canTasks && segment === 'cc' ? '/workflow-cc' : null);
   const byDate = (rows: Row[]): Row[] => rows.sort((a, b) => b.at.localeCompare(a.at));
   const done = byDate([...(approved.data ?? []), ...(rejected.data ?? [])].map(task => ({ key: task.id, businessType: task.instance.businessType, status: task.status, at: task.instance.submittedAt ?? task.assignedAt })));
-  const own = byDate((mine.data ?? []).filter(row => row.requesterUserId === context?.user.id).map(row => ({ key: row.id, businessType: row.businessType, status: row.status, at: row.submittedAt })));
+  const own = byDate((mine.data ?? []).map(row => ({ key: row.id, businessType: row.businessType, status: row.status, at: row.submittedAt })));
   const copied = (cc.data ?? []).map(row => ({ key: row.id, businessType: row.businessType, status: row.status, at: row.submittedAt, unread: !row.readAt, note: t(locale, 'approvals.from', { name: row.requesterName }),
     onPress: row.readAt || !api ? undefined : () => { void api.request(`/workflow-cc/${row.id}/read`, { method: 'POST' }).then(cc.reload, cc.reload); } }));
   return <View style={{ flex: 1 }}>

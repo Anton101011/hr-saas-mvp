@@ -24,6 +24,13 @@ export class WorkflowController {
     return this.workflows.listInstances(actor, { status: status as WorkflowStatus | undefined, businessType: businessType as BusinessType | undefined });
   }
 
+  @Get('workflow-instances/mine')
+  @RequirePermissions('workflows.tasks.read_self')
+  @ApiOperation({ operationId: 'listMyWorkflowInstances' })
+  listMine(@CurrentActor() actor: ActorContext) {
+    return this.workflows.listMine(actor);
+  }
+
   @Get('workflow-templates')
   @RequirePermissions('workflows.templates.read')
   @ApiOperation({ operationId: 'listWorkflowTemplates' })

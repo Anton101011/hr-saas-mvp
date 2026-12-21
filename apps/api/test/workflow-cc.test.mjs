@@ -19,15 +19,16 @@ test('a template keeps its carbon-copy list, and every copied user must be an ac
 test('submitting copies the active users of the template, never the requester, and notifies them', async () => {
   const ccRows = [], notices = [];
   const tx = {
-    workflowTemplate: { findFirst: async () => ({ id: 'tpl', ccUserIds: ['hr', 'requester', 'left'], steps: [{ stepOrder: 1, approverUserId: 'boss', approverRoleId: null, approverOrgLeader: false }] }) },
+    workflowTemplate: { findFirst: async () => ({ id: 'tpl', ccUserIds: ['hr', 'requester', 'left'], ccRoleIds: [], ccSupervisor: false, steps: [{ stepOrder: 1, approverUserId: 'boss', approverRoleId: null, approverOrgLeader: false }] }) },
     workflowInstance: { create: async ({ data }) => ({ id: 'wf', ...data }) },
     workflowTask: { createMany: async () => ({}) }, workflowAction: { create: async () => ({}) },
     workflowCc: { createMany: async ({ data, skipDuplicates }) => { assert.equal(skipDuplicates, true); ccRows.push(...data); return { count: data.length }; } },
-    user: { findMany: async ({ where }) => where.status === 'ACTIVE' ? where.id.in.filter(id => id !== where.id.not && id !== 'left').map(id => ({ id })) : where.id.in.map(id => ({ id, uiLocale: 'ZH_CN' })) },
+    user: { findMany: async ({ where }) => where.status === 'ACTIVE' ? where.id.in.filter(id => id !== 'left').map(id => ({ id })) : where.id.in.map(id => ({ id, uiLocale: 'ZH_CN' })) },
     notification: { create: async ({ data }) => notices.push(data), createMany: async ({ data }) => notices.push(...data) },
   };
   const service = new WorkflowService({}, {});
   service.resolveAssignees = async () => ['boss'];
+  service.businessContext = async () => ({ orgUnitId: 'org', beneficiaryUserId: null });
   await service.startInTransaction(tx, actor, 'LEAVE_REQUEST', 'leave-1');
   assert.deepEqual(ccRows, [{ tenantId: 't', instanceId: 'wf', userId: 'hr' }]);
   assert.deepEqual(notices.map(notice => [notice.recipientUserId, notice.eventType]), [['boss', 'APPROVAL_REQUIRED'], ['hr', 'APPROVAL_CC']]);
@@ -49,4 +50,36 @@ test('the copy list shows only my copies; marking read is mine only and idempote
   assert.ok(rows.get('c1').readAt instanceof Date);
   assert.deepEqual(await service.markCcRead(actor, 'c1'), { id: 'c1', read: true }, 'reading twice is fine');
   await assert.rejects(service.markCcRead(actor, 'c2'), e => e.getStatus?.() === 404, 'someone else\'s copy is not found');
+});
+
+test('dynamic copies: the supervisor and roles covering the organization, never the requester or the employee concerned', async () => {
+  const roles = [
+    { id: 'hr', dataScope: 'TENANT', orgScopes: [], assignments: [{ userId: 'hr1' }, { userId: 'requester' }, { userId: 'subject' }, { userId: 'boss' }] },
+    { id: 'branch', dataScope: 'SELECTED_ORGS', orgScopes: [{ orgUnitId: 'other-org' }], assignments: [{ userId: 'far-away' }] },
+    { id: 'head', dataScope: 'ORG_SUBTREE', orgScopes: [{ orgUnitId: 'root' }], assignments: [{ userId: 'direct-head' }] },
+  ];
+  const tx = {
+    employee: { findFirst: async ({ where }) => (assert.equal(where.userId, 'requester'), { supervisorUserId: 'boss' }) },
+    role: { findMany: async ({ where }) => roles.filter(role => where.id.in.includes(role.id)) },
+    orgUnitVersion: { findMany: async () => [{ orgUnitId: 'org', parentOrgUnitId: 'root' }, { orgUnitId: 'root', parentOrgUnitId: null }] },
+    user: { findMany: async ({ where }) => where.id.in.map(id => ({ id })) },
+  };
+  const service = new WorkflowService({}, {});
+  service.businessContext = async () => ({ orgUnitId: 'org', beneficiaryUserId: 'subject' });
+  service.positionApprovers = async (_tx, _tenant, permission, _ancestors, _at, roleId) => (assert.deepEqual([permission, roleId], [null, 'head']), ['position-head']);
+  const copy = template => service.copyRecipients(tx, 't', { ccUserIds: [], ccRoleIds: [], ccSupervisor: false, ...template }, 'requester', 'SALARY_CHANGE', 'b');
+  assert.deepEqual(await copy({ ccSupervisor: true }), ['boss']);
+  assert.deepEqual(await copy({ ccSupervisor: true, ccRoleIds: ['hr', 'branch', 'head'] }), ['boss', 'hr1', 'direct-head', 'position-head'], 'one copy per person');
+  assert.deepEqual(await copy({ ccUserIds: ['subject'] }), [], 'the employee concerned is not copied even when named');
+  assert.deepEqual(await copy({}), []);
+});
+
+test('a copied role must be active and cover an organization', async () => {
+  const service = new WorkflowService({ role: { findMany: async () => [], count: async ({ where }) => (assert.deepEqual(where.dataScope, { not: 'SELF' }), 0) }, user: { findMany: async () => [{ id: 'boss' }] } }, {});
+  await assert.rejects(service.upsertTemplate(actor, { businessType: 'LEAVE_REQUEST', name: 'Leave', steps: [{ stepOrder: 1, approverUserId: 'boss' }], ccRoleIds: ['employee'] }), e => e.getStatus?.() === 400);
+});
+
+test('my requests are scoped to the requester', async () => {
+  let query; await new WorkflowService({ workflowInstance: { findMany: async args => (query = args, []) } }, {}).listMine(actor);
+  assert.deepEqual(query.where, { tenantId: 't', requesterUserId: 'requester' });
 });
