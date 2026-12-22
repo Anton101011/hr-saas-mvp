@@ -211,10 +211,12 @@ export type AttendanceRuleSetList = { defaults: Record<string, unknown>; items: 
 export type ClockKind = 'REP_P' | 'REP_C';
 export type ClockImportRow = { code: string; name: string; kind?: ClockKind; serialNumber?: string; timeZone?: string; employerDocument?: string; employerName?: string; inpiRegistration?: string; orgUnitCode?: string; ruleSetCode?: string; active?: boolean };
 export type ClockImportResult = { dryRun: boolean; valid: boolean; created: number; updated: number; assignedEmployees: number; errors: { row: number; code: string; error: string }[]; rows: { row: number; code: string; action: 'CREATE' | 'UPDATE' }[] };
-export type TimeClock = { id: UUID; code: string; name: string; kind: ClockKind; serialNumber: string | null; employerDocument: string | null; employerName: string | null; inpiRegistration: string | null; timeZone: string; lastNsr: number; lastSeenAt: string | null; hasPushToken: boolean; unmatchedMarks: number; active: boolean; version: number };
+export type TimeClock = { id: UUID; code: string; name: string; kind: ClockKind; serialNumber: string | null; employerDocument: string | null; employerName: string | null; inpiRegistration: string | null; timeZone: string; lastNsr: number; lastSeenAt: string | null; hasPushToken: boolean; orgUnitId: UUID | null; unmatchedMarks: number; active: boolean; version: number };
 /** Result of a REP-C AFD import or push: idempotent per (device, NSR). */
 export type DeviceIngestResult = { clockCode: string; format: '671' | '1510' | null; records: number; marks: number; inserted: number; duplicates: number; conflicts: number[]; unmatchedDocuments: number; rejected: { line: number; code: string }[]; warnings: { code: 'CRC_MISMATCH' | 'NSR_GAP' | 'NSR_SEQUENCE' | 'CLOSED_PERIOD'; count?: number; from?: number; to?: number }[]; recomputedDays: number };
 export type DevicePushToken = { clockCode: string; token: string };
+/** How attendance totals go to an external TOTVS payroll: event code (verba) per total, branch (filial) per org unit. */
+export type TimePayrollLayout = { system: 'PROTHEUS' | 'RM'; codes: Record<string, string>; branches: Record<string, string>; defaultBranch: string; hoursFormat: 'DECIMAL' | 'SEXAGESIMAL'; version: number; totals: Record<string, string> };
 export type TimeBankMode = 'NONE' | 'MONTHLY' | 'INDIVIDUAL_6M' | 'COLLECTIVE_12M';
 export type TimeBankLot = { earnedOn: string; expiresOn: string; remaining: number };
 export type TimeBankEntry = { id: UUID; workDate: string; kind: 'CREDIT' | 'DEBIT' | 'PAYOUT' | 'ADJUST'; minutes: number; expiresOn: string | null; periodId: UUID | null; reason: string | null; createdAt: string };

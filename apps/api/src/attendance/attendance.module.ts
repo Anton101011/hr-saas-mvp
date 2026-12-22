@@ -9,6 +9,8 @@ import { TimeBankController } from './time-bank.controller';
 import { TimeBankService } from './time-bank.service';
 import { TimeAejService } from './time-aej.service';
 import { TimeDeviceService } from './time-device.service';
+import { TimeEnrollmentService } from './time-enrollment.service';
+import { TimeTotvsService } from './time-totvs.service';
 
-@Module({ imports: [WorkflowsModule], controllers: [AttendanceController, TimeClockController, TimeBankController], providers: [AttendanceService, LeaveConfigurationService, TimeClockService, TimeBankService, TimeAejService, TimeDeviceService], exports: [TimeClockService] })
+@Module({ imports: [WorkflowsModule], controllers: [AttendanceController, TimeClockController, TimeBankController], providers: [AttendanceService, LeaveConfigurationService, TimeClockService, TimeBankService, TimeAejService, TimeDeviceService, TimeEnrollmentService, TimeTotvsService], exports: [TimeClockService] })
 export class AttendanceModule {}

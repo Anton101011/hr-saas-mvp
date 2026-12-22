@@ -44,6 +44,8 @@ export class TimeClockInput {
   @IsOptional() @IsString() @Matches(employerDocumentPattern) employerDocument?: string;
   @IsOptional() @IsString() @MaxLength(150) employerName?: string;
   @IsOptional() @IsString() @MaxLength(17) inpiRegistration?: string;
+  /** REP-C: branch org unit whose employees are enrolled on the device; null unbinds it. */
+  @IsOptional() @IsUUID('4') orgUnitId?: string | null;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsInt() @Min(1) expectedVersion?: number;
 }
@@ -221,6 +223,22 @@ export class DeviceAfdImportInput {
   @IsString() @MaxLength(5_000_000) content!: string;
   /** Needed only for a file without header; otherwise the header's serial number picks the device. */
   @IsOptional() @IsUUID('4') timeClockId?: string;
+}
+export class FacePhotoInput {
+  /** Base64 JPEG, at most 1 MB once decoded. */
+  @IsString() @MaxLength(1_400_000) jpeg!: string;
+  /** The employee agreed to the use of their face photo for time marking (LGPD art. 11). */
+  @IsBoolean() consent!: boolean;
+}
+export class PayrollLayoutInput {
+  @IsIn(['PROTHEUS', 'RM']) system!: 'PROTHEUS' | 'RM';
+  /** Total (OVERTIME_50, NIGHT, …) → TOTVS event code. */
+  @IsObject() codes!: Record<string, string>;
+  /** Org unit code → TOTVS branch (filial). */
+  @IsOptional() @IsObject() branches?: Record<string, string>;
+  @IsOptional() @IsString() @MaxLength(10) defaultBranch?: string;
+  @IsOptional() @IsIn(['DECIMAL', 'SEXAGESIMAL']) hoursFormat?: 'DECIMAL' | 'SEXAGESIMAL';
+  @IsOptional() @IsInt() @Min(0) expectedVersion?: number;
 }
 export class DevicePushInput {
   /** AFD records (any type) in NSR order, as the device wrote them. */

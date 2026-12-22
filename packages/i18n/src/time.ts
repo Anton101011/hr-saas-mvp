@@ -43,6 +43,11 @@ const labels: Record<UiLocale, Record<string, string>> = {
     afd_conflicts: 'NSR com conteúdo diferente do já recebido (verifique o relógio): {list}', afd_rejected: '{count} registro(s) recusados (linha: motivo): {list}',
     dw_NSR_GAP: 'NSR faltando entre {from} e {to}: importe o AFD que cobre esse intervalo', dw_NSR_SEQUENCE: '{count} registro(s) fora da sequência de NSR no arquivo (mantidos; verifique o relógio)', dw_CRC_MISMATCH: '{count} registro(s) com CRC diferente do padrão KERMIT (aceitos; a assinatura do relógio é a prova)', dw_CLOSED_PERIOD: '{count} dia(s) em período fechado: marcações guardadas, dias não recalculados',
     unmatched_title: 'Marcações sem colaborador', unmatched_hint: 'Cadastre o CPF (ou PIS, para relógios da Portaria 1510) no perfil do colaborador: as marcações passam a ele automaticamente.', pis: 'PIS',
+    branch: 'Unidade do relógio (cadastro automático)', branch_hint: 'Colaboradores da unidade e das subunidades sem relógio próprio são cadastrados no relógio pelo agente local; admissão, transferência e desligamento seguem o organograma.',
+    face_photo: 'Foto facial', face_consent: 'O colaborador autorizou o uso da foto para o ponto (LGPD art. 11)', face_upload: 'Enviar foto', face_delete: 'Excluir foto', face_saved: 'Foto salva; os relógios recebem na próxima sincronização.',
+    totvs: 'Integração com a folha TOTVS', totvs_hint: 'Informe a verba TOTVS de cada total. Linha do arquivo: filial;matrícula;verba;referência;valor;data. A matrícula é o nº do colaborador.', totvs_system: 'Sistema', hours_format: 'Horas', HOURS_DECIMAL: 'Centesimais (12,50)', HOURS_SEXAGESIMAL: 'Sexagesimais (12:30)',
+    default_branch: 'Filial padrão', branch_map: 'Filial por unidade (uma por linha: código da unidade=filial)', totvs_export: 'Arquivo TOTVS', totvs_ready: 'Arquivo TOTVS gerado: {lines} linha(s).',
+    total_OVERTIME_50: 'Horas extras (1ª faixa)', total_OVERTIME_100: 'Horas extras (2ª faixa CCT)', total_REST_DAY: 'Trabalho em DSR/feriado', total_NIGHT: 'Adicional noturno (hora reduzida)', total_SHORTFALL: 'Atrasos/saídas/faltas em horas (desconto)', total_ABSENT_DAYS: 'Faltas injustificadas (dias)', total_DSR_LOSS: 'DSR perdido (dias)', total_INTERJORNADA: 'Interjornada não respeitada (art. 66)', total_SUPPRESSED_BREAK: 'Intervalo suprimido (art. 71 §4)',
   },
   'zh-CN': {
     title: '考勤（考勤机 REP-C + 手机 REP-P）', legal_note: '按巴西 Portaria MTP 671/2021 记录：原始打卡不可修改；补卡与作废均带理由留痕。待律师确认的法定参数已标注。',
@@ -86,6 +91,11 @@ const labels: Record<UiLocale, Record<string, string>> = {
     afd_conflicts: '以下 NSR 与之前收到的内容不同（请检查考勤机）：{list}', afd_rejected: '{count} 条记录被拒（行：原因）：{list}',
     dw_NSR_GAP: 'NSR {from} 到 {to} 缺失：请导入覆盖这段的 AFD', dw_NSR_SEQUENCE: '文件内 {count} 条记录 NSR 不连续（已保留，请检查考勤机）', dw_CRC_MISMATCH: '{count} 条记录的 CRC 与 KERMIT 标准不符（已接收；以考勤机签名为准）', dw_CLOSED_PERIOD: '{count} 天落在已封账期间：打卡已保存，考勤结果未重算',
     unmatched_title: '未匹配员工的打卡', unmatched_hint: '在员工考勤档案里登记 CPF（1510 号令老机器用 PIS），这些打卡会自动归到该员工名下。', pis: 'PIS',
+    branch: '所属网点（自动登记员工）', branch_hint: '该网点及其下没有自己考勤机的下级单元的员工，由本地代理自动登记到考勤机；入职、转岗、离职跟随组织架构自动生效。',
+    face_photo: '人脸照片', face_consent: '员工已同意将照片用于考勤打卡（LGPD 第 11 条）', face_upload: '上传照片', face_delete: '删除照片', face_saved: '照片已保存，考勤机下次同步时更新。',
+    totvs: 'TOTVS 薪酬对接', totvs_hint: '为每项汇总填写 TOTVS 的薪酬项目编码（verba）。文件每行：filial;matrícula;verba;数量;金额;日期。matrícula 取员工工号。', totvs_system: '系统', hours_format: '小时格式', HOURS_DECIMAL: '十进制（12,50）', HOURS_SEXAGESIMAL: '时:分（12:30）',
+    default_branch: '默认 filial', branch_map: '组织单元对应 filial（每行一个：单元编码=filial）', totvs_export: '导出 TOTVS 文件', totvs_ready: 'TOTVS 文件已生成：{lines} 行。',
+    total_OVERTIME_50: '加班（第一档）', total_OVERTIME_100: '加班（CCT 第二档）', total_REST_DAY: '周休/节假日工作', total_NIGHT: '夜班津贴（折算小时）', total_SHORTFALL: '迟到早退缺勤小时（扣款）', total_ABSENT_DAYS: '旷工天数（扣款）', total_DSR_LOSS: '扣周休天数', total_INTERJORNADA: '班间休息不足（第 66 条）', total_SUPPRESSED_BREAK: '午休不足（第 71 条 §4）',
   },
 };
 

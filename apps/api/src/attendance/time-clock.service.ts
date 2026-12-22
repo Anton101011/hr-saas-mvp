@@ -260,7 +260,8 @@ export class TimeClockService {
   }
   async saveClock(actor: ActorContext, input: TimeClockInput, id?: string) {
     this.tenantWide(actor);
-    const data = clockData(input);
+    if (input.orgUnitId && !await this.prisma.orgUnit.findFirst({ where: { tenantId: actor.tenantId, id: input.orgUnitId }, select: { id: true } })) throw new BadRequestException('Org unit not found');
+    const data = { ...clockData(input), ...(input.orgUnitId !== undefined ? { orgUnitId: input.orgUnitId } : {}) };
     try {
       return await this.prisma.$transaction(async tx => {
         if (id && (await tx.timeClock.findFirst({ where: { tenantId: actor.tenantId, id }, select: { kind: true } }))?.kind !== data.kind && await tx.timeMark.count({ where: { tenantId: actor.tenantId, timeClockId: id } })) throw new ConflictException('A clock with marks cannot change its kind');
@@ -365,11 +366,13 @@ export class TimeClockService {
       let created = 0, updated = 0, assignedEmployees = 0;
       for (const plan of plans) {
         let clockId: string;
+        // A REP-C device enrolls its branch's employees automatically.
+        const data = { ...plan.data, ...(plan.orgUnitId && plan.data.kind === 'REP_C' ? { orgUnitId: plan.orgUnitId } : {}) };
         if (plan.existing) {
-          const claimed = await tx.timeClock.updateMany({ where: { tenantId, id: plan.existing.id, version: plan.existing.version }, data: { ...plan.data, version: { increment: 1 } } });
+          const claimed = await tx.timeClock.updateMany({ where: { tenantId, id: plan.existing.id, version: plan.existing.version }, data: { ...data, version: { increment: 1 } } });
           if (!claimed.count) throw new ConflictException(`Clock ${plan.code} changed during the import; retry`);
           clockId = plan.existing.id; updated++;
-        } else { clockId = (await tx.timeClock.create({ data: { tenantId, ...plan.data }, select: { id: true } })).id; created++; }
+        } else { clockId = (await tx.timeClock.create({ data: { tenantId, ...data }, select: { id: true } })).id; created++; }
         if (plan.orgUnitId && plan.data.active) assignedEmployees += (await this.assignWithin(tx, actor, { orgUnitIds: [plan.orgUnitId], includeDescendants: true, timeClockId: clockId, ...(plan.ruleSetCode ? { ruleSetCode: plan.ruleSetCode } : {}) })).employees;
       }
       await this.audit(tx, actor, 'time.clock.import', 'time_clock', tenantId, { rows: plans.length, created, updated, assignedEmployees });

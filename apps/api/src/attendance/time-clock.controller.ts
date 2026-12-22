@@ -3,17 +3,19 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentActor, Public, RequirePermissions } from '../auth/auth.decorators';
 import { ActorContext } from '../auth/auth.types';
-import { AejQuery, AfdQuery, ClockImportInput, ComputeInput, DeviceAfdImportInput, DevicePushInput, ProfileAssignInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeMarkSyncInput, TimeProfileInput } from './time-clock.dto';
+import { AejQuery, AfdQuery, ClockImportInput, ComputeInput, DeviceAfdImportInput, DevicePushInput, FacePhotoInput, PayrollLayoutInput, ProfileAssignInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeMarkSyncInput, TimeProfileInput } from './time-clock.dto';
 import { TimeClockService } from './time-clock.service';
 import { TimeAejService } from './time-aej.service';
 import { TimeDeviceService } from './time-device.service';
+import { TimeEnrollmentService } from './time-enrollment.service';
+import { TimeTotvsService } from './time-totvs.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
 
 @ApiTags('Time clock (REP-C devices and REP-P)')
 @Controller('v1/time')
 export class TimeClockController {
-  constructor(private readonly time: TimeClockService, private readonly aejService: TimeAejService, private readonly devices: TimeDeviceService) {}
+  constructor(private readonly time: TimeClockService, private readonly aejService: TimeAejService, private readonly devices: TimeDeviceService, private readonly enrollment: TimeEnrollmentService, private readonly totvs: TimeTotvsService) {}
 
   // Employee self-service (mobile and web)
   @Post('marks') @RequirePermissions('attendance.punch')
@@ -41,6 +43,21 @@ export class TimeClockController {
   /** REP-C device or its on-site agent; no user session, authenticated by the device token. */
   @Post('devices/push') @HttpCode(200) @Public() @Header('Cache-Control', 'no-store')
   push(@Headers('x-device-token') token: string | undefined, @Body() input: DevicePushInput) { return this.devices.push(token, input); }
+  /** The device's agent: who must be enrolled on it (from the org chart) and the last NSR already received. */
+  @Get('devices/roster') @Public() @Header('Cache-Control', 'no-store')
+  deviceRoster(@Headers('x-device-token') token: string | undefined) { return this.enrollment.roster(token); }
+  @Get('devices/photos/:cpf') @Public() @Header('Cache-Control', 'no-store')
+  devicePhoto(@Headers('x-device-token') token: string | undefined, @Param('cpf') cpf: string) { return this.enrollment.photo(token, cpf); }
+  @Put('face-photos/:employeeId') @RequirePermissions('attendance.punch')
+  savePhoto(@CurrentActor() actor: ActorContext, @Param('employeeId', uuid) employeeId: string, @Body() input: FacePhotoInput) { return this.enrollment.savePhoto(actor, employeeId, input); }
+  @Delete('face-photos/:employeeId') @RequirePermissions('attendance.punch')
+  deletePhoto(@CurrentActor() actor: ActorContext, @Param('employeeId', uuid) employeeId: string) { return this.enrollment.deletePhoto(actor, employeeId); }
+  @Get('payroll-layout') @RequirePermissions('attendance.export')
+  payrollLayout(@CurrentActor() actor: ActorContext) { return this.totvs.layout(actor); }
+  @Put('payroll-layout') @RequirePermissions('attendance.manage')
+  savePayrollLayout(@CurrentActor() actor: ActorContext, @Body() input: PayrollLayoutInput) { return this.totvs.saveLayout(actor, input); }
+  @Post('periods/:id/totvs') @HttpCode(200) @RequirePermissions('attendance.export')
+  totvsExport(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string) { return this.totvs.export(actor, id); }
   @Get('marks/unmatched') @RequirePermissions('attendance.manage')
   unmatched(@CurrentActor() actor: ActorContext, @Query() query: DateRangeQuery) { return this.time.unmatchedMarks(actor, query); }
   @Post('clocks/import') @HttpCode(200) @RequirePermissions('attendance.manage')
