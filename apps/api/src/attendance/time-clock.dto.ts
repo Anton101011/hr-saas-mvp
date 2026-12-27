@@ -224,6 +224,13 @@ export class DeviceAfdImportInput {
   /** Needed only for a file without header; otherwise the header's serial number picks the device. */
   @IsOptional() @IsUUID('4') timeClockId?: string;
 }
+export class TimesheetAckInput {
+  @IsBoolean() agreed!: boolean;
+  /** Required (5+ characters) when disputing. */
+  @IsOptional() @IsString() @MaxLength(1000) comment?: string;
+  /** Hash of the timesheet the employee was shown. */
+  @IsString() @Matches(/^[0-9a-f]{64}$/) contentHash!: string;
+}
 export class FacePhotoInput {
   /** Base64 JPEG, at most 1 MB once decoded. */
   @IsString() @MaxLength(1_400_000) jpeg!: string;

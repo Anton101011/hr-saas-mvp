@@ -25,6 +25,7 @@ import { OrganizationScreen } from '../components/OrganizationScreen';
 import { EmploymentScreen } from '../components/EmploymentScreen';
 import { HomeScreen } from '../components/HomeScreen';
 import { AttendanceCalendar } from '../components/AttendanceCalendar';
+import { TimesheetCard } from '../components/TimesheetCard';
 import { ApprovalsHub } from '../components/ApprovalsHub';
 import { MeScreen } from '../components/MeScreen';
 import { APP_GROUPS, type Page } from '../components/AppDrawer';
@@ -70,6 +71,7 @@ export default function EmployeeHome() {
     : tab === 'attendance' ? <ScrollView style={ui.page} contentContainerStyle={ui.content}>
         <Text style={ui.title}>{t(locale, 'home.calendar')}</Text>
         {context.user.employeeId ? <AttendanceCalendar /> : null}
+        {context.user.employeeId && context.permissionCodes.includes('attendance.punch') ? <TimesheetCard /> : null}
         <View style={ui.row}>
           {context.permissionCodes.includes('attendance.punch') && <Action title={t(locale, 'nav.time_clock')} onPress={() => open('clock')} />}
           <Action title={t(locale, 'attendance.leave_tab')} secondary onPress={() => open('leave')} />

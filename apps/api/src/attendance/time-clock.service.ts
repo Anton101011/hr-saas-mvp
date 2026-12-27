@@ -655,7 +655,7 @@ export class TimeClockService {
   }
 
   // ---------- daily computation ----------
-  private publicDay(row: Prisma.AttendanceDayGetPayload<object>) {
+  publicDay(row: Prisma.AttendanceDayGetPayload<object>) {
     return { workDate: dayString(row.workDate), dayType: row.dayType, shiftId: row.shiftId, status: row.status, scheduledMinutes: row.scheduledMinutes, workedMinutes: row.workedMinutes, breakMinutes: row.breakMinutes, nightMinutes: row.nightMinutes, nightReducedMinutes: row.nightReducedMinutes, lateMinutes: row.lateMinutes, earlyLeaveMinutes: row.earlyLeaveMinutes, overtimeMinutes: row.overtimeMinutes, absenceMinutes: row.absenceMinutes, restDayWorkMinutes: row.restDayWorkMinutes, interjornadaDeficitMinutes: row.interjornadaDeficitMinutes, suppressedBreakMinutes: row.suppressedBreakMinutes, markCount: row.markCount, firstMarkAt: row.firstMarkAt?.toISOString() ?? null, lastMarkAt: row.lastMarkAt?.toISOString() ?? null, violations: row.violations as unknown as { code: string; minutes?: number }[], locked: row.locked, computedAt: row.computedAt.toISOString() };
   }
   async days(actor: ActorContext, query: DateRangeQuery) {

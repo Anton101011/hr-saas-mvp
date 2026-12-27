@@ -34,7 +34,7 @@ test('mobile shell has five tabs in the chosen locale, with no hardcoded Chinese
   for (const locale of ['pt-BR', 'zh-CN']) {
     const { h, common, drawer } = env(locale);
     const overrides = { ...common, 'react-native-safe-area-context': { SafeAreaView: C('safe') }, '../components/AppDrawer': drawer };
-    const stubs = ['PasswordChangeScreen', 'MyProfileScreen', 'ServicesScreen', 'LearningScreen', 'AttendanceScreen', 'TimeClockScreen', 'NotificationsScreen', 'MyCostAllocationsScreen', 'MyVirtualOrganizationsScreen', 'AuthorizationScreen', 'JobStandardsScreen', 'HeadcountScreen', 'PayrollScreen', 'CertificatesScreen', 'TrainingScreen', 'PerformanceScreen', 'TalentScreen', 'PeopleRiskScreen', 'LoginScreen', 'OrganizationScreen', 'EmploymentScreen', 'HomeScreen', 'AttendanceCalendar', 'ApprovalsHub', 'MeScreen'];
+    const stubs = ['PasswordChangeScreen', 'MyProfileScreen', 'ServicesScreen', 'LearningScreen', 'AttendanceScreen', 'TimeClockScreen', 'NotificationsScreen', 'MyCostAllocationsScreen', 'MyVirtualOrganizationsScreen', 'AuthorizationScreen', 'JobStandardsScreen', 'HeadcountScreen', 'PayrollScreen', 'CertificatesScreen', 'TrainingScreen', 'PerformanceScreen', 'TalentScreen', 'PeopleRiskScreen', 'LoginScreen', 'OrganizationScreen', 'EmploymentScreen', 'HomeScreen', 'AttendanceCalendar', 'TimesheetCard', 'ApprovalsHub', 'MeScreen'];
     for (const name of stubs) overrides[`../components/${name}`] = { [name]: ({ onOpen }) => React.createElement('text', { onOpen }, `[${name}]`) };
     const Shell = load('../../mobile/app/index.tsx', overrides).default;
     const render = () => { h.reset(); return Shell(); };

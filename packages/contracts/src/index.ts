@@ -215,6 +215,12 @@ export type TimeClock = { id: UUID; code: string; name: string; kind: ClockKind;
 /** Result of a REP-C AFD import or push: idempotent per (device, NSR). */
 export type DeviceIngestResult = { clockCode: string; format: '671' | '1510' | null; records: number; marks: number; inserted: number; duplicates: number; conflicts: number[]; unmatchedDocuments: number; rejected: { line: number; code: string }[]; warnings: { code: 'CRC_MISMATCH' | 'NSR_GAP' | 'NSR_SEQUENCE' | 'CLOSED_PERIOD'; count?: number; from?: number; to?: number }[]; recomputedDays: number };
 export type DevicePushToken = { clockCode: string; token: string };
+/** Espelho de ponto: a closed period's days and totals as the employee sees them, and their acknowledgement. */
+export type TimesheetPeriod = { id: UUID; code: string; startDate: string; endDate: string; status: string };
+export type MyTimesheet = { period: TimesheetPeriod; summary: AttendancePeriodSummary; days: AttendanceDayResult[]; contentHash: string; ack: { agreed: boolean; comment: string | null; ackedAt: string; stale: boolean } | null };
+export type MyTimesheets = { linked: boolean; items: MyTimesheet[] };
+export type TimesheetAckState = 'PENDING' | 'AGREED' | 'DISPUTED' | 'STALE';
+export type TimesheetStatus = { period: TimesheetPeriod; counts: { employees: number; agreed: number; disputed: number; stale: number; pending: number }; items: { employee: { id: UUID; employeeNo: string; fullName: string }; state: TimesheetAckState; comment: string | null; ackedAt: string | null }[] };
 /** How attendance totals go to an external TOTVS payroll: event code (verba) per total, branch (filial) per org unit. */
 export type TimePayrollLayout = { system: 'PROTHEUS' | 'RM'; codes: Record<string, string>; branches: Record<string, string>; defaultBranch: string; hoursFormat: 'DECIMAL' | 'SEXAGESIMAL'; version: number; totals: Record<string, string> };
 export type TimeBankMode = 'NONE' | 'MONTHLY' | 'INDIVIDUAL_6M' | 'COLLECTIVE_12M';

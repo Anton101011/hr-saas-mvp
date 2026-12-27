@@ -1,10 +1,11 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
 type RequestWithId = { requestId?: string };
 
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger('ApiError');
   catch(error: unknown, host: ArgumentsHost) {
     const http = host.switchToHttp();
     const request = http.getRequest<RequestWithId>();
@@ -30,6 +31,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
           ? (responseBody as { message: string | string[] }).message
           : bodyError ? (bodyError.type === 'entity.too.large' ? 'Request body too large' : 'Malformed request body') : conflict ? 'Data changed concurrently or conflicts with an existing record; refresh and retry' : invalidValue ? 'Invalid identifier or value' : 'Request failed';
 
+    const requestId = request.requestId ?? randomUUID();
+    // Unexpected failures are logged with the request id the client received, so a report can be traced; client
+    // errors are not (they are expected and may carry user input).
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) this.logger.error(`request ${requestId}: ${error instanceof Error ? error.message : String(error)}`, error instanceof Error ? error.stack : undefined);
     response.status(status).json({
       statusCode: status,
       code,
@@ -37,7 +42,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
       ...(responseBody && typeof responseBody === 'object' && 'fieldErrors' in responseBody && Array.isArray((responseBody as { fieldErrors?: unknown }).fieldErrors)
         ? { fieldErrors: (responseBody as { fieldErrors: unknown[] }).fieldErrors }
         : {}),
-      requestId: request.requestId ?? randomUUID(),
+      requestId,
     });
   }
 }

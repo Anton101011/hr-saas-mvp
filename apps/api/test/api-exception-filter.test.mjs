@@ -33,6 +33,19 @@ test('unexpected server errors do not expose internal details', () => {
   }
 });
 
+test('server errors are logged with the request id the client got; client errors are not', () => {
+  const { Logger } = require('@nestjs/common');
+  const logged = [], original = Logger.prototype.error;
+  Logger.prototype.error = function (message, stack) { logged.push([message, stack]); };
+  try {
+    responseFor(new Error('Null constraint violation on the fields: (`id`)'));
+    responseFor(new BadRequestException('bad input'));
+  } finally { Logger.prototype.error = original; }
+  assert.equal(logged.length, 1);
+  assert.match(logged[0][0], /^request request-id: Null constraint violation/);
+  assert.match(logged[0][1], /Error: Null constraint/);
+});
+
 test('validation field paths pass through the API error envelope', () => {
   const result = responseFor(new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Request validation failed', fieldErrors: [{ field: 'email', rules: ['isEmail'] }] }));
   assert.equal(result.body.code, 'VALIDATION_ERROR');

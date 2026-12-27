@@ -3,19 +3,20 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentActor, Public, RequirePermissions } from '../auth/auth.decorators';
 import { ActorContext } from '../auth/auth.types';
-import { AejQuery, AfdQuery, ClockImportInput, ComputeInput, DeviceAfdImportInput, DevicePushInput, FacePhotoInput, PayrollLayoutInput, ProfileAssignInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeMarkSyncInput, TimeProfileInput } from './time-clock.dto';
+import { AejQuery, AfdQuery, ClockImportInput, ComputeInput, DeviceAfdImportInput, DevicePushInput, FacePhotoInput, PayrollLayoutInput, TimesheetAckInput, ProfileAssignInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeMarkSyncInput, TimeProfileInput } from './time-clock.dto';
 import { TimeClockService } from './time-clock.service';
 import { TimeAejService } from './time-aej.service';
 import { TimeDeviceService } from './time-device.service';
 import { TimeEnrollmentService } from './time-enrollment.service';
 import { TimeTotvsService } from './time-totvs.service';
+import { TimeTimesheetService } from './time-timesheet.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
 
 @ApiTags('Time clock (REP-C devices and REP-P)')
 @Controller('v1/time')
 export class TimeClockController {
-  constructor(private readonly time: TimeClockService, private readonly aejService: TimeAejService, private readonly devices: TimeDeviceService, private readonly enrollment: TimeEnrollmentService, private readonly totvs: TimeTotvsService) {}
+  constructor(private readonly time: TimeClockService, private readonly aejService: TimeAejService, private readonly devices: TimeDeviceService, private readonly enrollment: TimeEnrollmentService, private readonly totvs: TimeTotvsService, private readonly timesheets: TimeTimesheetService) {}
 
   // Employee self-service (mobile and web)
   @Post('marks') @RequirePermissions('attendance.punch')
@@ -28,6 +29,11 @@ export class TimeClockController {
   myMarks(@CurrentActor() actor: ActorContext, @Query() query: DateRangeQuery) { return this.time.myMarks(actor, query); }
   @Get('me/days') @Header('Cache-Control', 'no-store') @RequirePermissions('attendance.punch')
   myDays(@CurrentActor() actor: ActorContext, @Query() query: DateRangeQuery) { return this.time.myDays(actor, query); }
+
+  @Get('me/timesheets') @Header('Cache-Control', 'no-store') @RequirePermissions('attendance.punch')
+  myTimesheets(@CurrentActor() actor: ActorContext) { return this.timesheets.mine(actor); }
+  @Post('me/timesheets/:periodId/ack') @HttpCode(200) @RequirePermissions('attendance.punch')
+  ackTimesheet(@CurrentActor() actor: ActorContext, @Param('periodId', uuid) periodId: string, @Body() input: TimesheetAckInput, @Headers('user-agent') userAgent?: string) { return this.timesheets.acknowledge(actor, periodId, input, userAgent); }
 
   // Configuration
   @Get('clocks') @RequirePermissions('attendance.manage')
@@ -124,6 +130,8 @@ export class TimeClockController {
   close(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Body() input: PeriodTransitionInput) { return this.time.transitionPeriod(actor, id, 'CLOSED', input); }
   @Post('periods/:id/reopen') @HttpCode(200) @RequirePermissions('attendance.close_period')
   reopen(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Body() input: PeriodTransitionInput) { return this.time.transitionPeriod(actor, id, 'OPEN', input); }
+  @Get('periods/:id/timesheets') @RequirePermissions('attendance.read')
+  timesheetStatus(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Query('state') state?: string) { return this.timesheets.status(actor, id, state); }
   @Get('periods/:id/summary') @RequirePermissions('attendance.export')
   summary(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string) { return this.time.periodSummary(actor, id, false); }
   @Post('periods/:id/export') @HttpCode(200) @RequirePermissions('attendance.export')

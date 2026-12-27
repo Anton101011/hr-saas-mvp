@@ -655,6 +655,7 @@ model Position {
 model Employee {
   timeProfile EmployeeTimeProfile?
   facePhoto EmployeeFacePhoto?
+  timesheetAcks TimesheetAck[]
   compensations EmployeeCompensation[]
   payrollProfile EmployeePayrollProfile?
   payrollRunItems PayrollRunItem[]
@@ -1635,10 +1636,31 @@ model AttendancePeriod {
   closedByUserId String? @db.Uuid
   createdAt DateTime @default(now())
   tenant Tenant @relation(fields: [tenantId], references: [id])
+  acks TimesheetAck[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@index([tenantId, startDate])
+}
+
+/// The employee's electronic acknowledgement of a closed period's timesheet (espelho de ponto): agreement or a
+/// reasoned dispute, over a hash of exactly the day results shown. Evidence in labour claims; a later change of the
+/// days (reopened period) makes the hash stale and asks for a new acknowledgement.
+model TimesheetAck {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  periodId String @db.Uuid
+  employeeId String @db.Uuid
+  agreed Boolean
+  comment String?
+  contentHash String
+  userAgent String?
+  ackedAt DateTime @default(now())
+  period AttendancePeriod @relation(fields: [tenantId, periodId], references: [tenantId, id])
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id])
+
+  @@unique([tenantId, periodId, employeeId])
+  @@index([tenantId, periodId, agreed])
 }
 
 model AttendanceDay {
