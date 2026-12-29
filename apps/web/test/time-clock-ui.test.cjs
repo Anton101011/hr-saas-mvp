@@ -38,10 +38,11 @@ function setup({ permissions, tenantManage = false, employeeId = 'e', computePag
     if (url.startsWith('/time/profiles')) return { data: { items: [{ employee: { id: 'p1', employeeNo: 'E9', fullName: 'Paula' }, profile: { version: 1, siteId: null, defaultShiftId: null, timeClockId: null, workPattern: '6x1', geofenceMode: 'WARN', fieldWork: false, allowOffline: true, motorcycleCourier: false, documentNumber: null, hasDocument: false, hasPis: false, pisNumber: null, timeBankMode: 'NONE', timeBankAgreementRef: null, ruleSetCode: 'BR-CLT' } }], page: 1, pageSize: 20, total: 1 }, error: '', loading: false };
     if (url === '/time/clocks') return { data: clocks, error: '', loading: false };
     if (url.startsWith('/time/rules')) return { data: rulesList, error: '', loading: false };
+    if (url.startsWith('/time/exceptions')) return { data: { from: '2026-12-01', to: '2026-12-15', page: 1, pageSize: 50, total: 2, counts: { MISSING_MARK: 1, ABSENT: 1, IRREGULAR: 0 }, items: [{ ...day, status: 'MISSING_MARK', markCount: 1, violations: [], employee: { id: 'e1', employeeNo: 'E1', fullName: 'Ana' }, timeZone: 'America/Sao_Paulo', shift: { startTime: '08:00', endTime: '17:00' }, marks: [{ id: 'k1', markedAt: '2026-12-14T11:00:00Z', source: 'DEVICE', nsr: 7 }], suggestedMarkAt: '2026-12-14T20:00:00Z' }, { ...day, status: 'ABSENT', markCount: 0, violations: [], employee: { id: 'e2', employeeNo: 'E2', fullName: 'Bia' }, timeZone: 'America/Sao_Paulo', shift: null, marks: [], suggestedMarkAt: null }] }, error: '', loading: false };
     if (url.startsWith('/time/days')) return { data: { items: [day], page: 1, pageSize: 100, total: 1, statusCounts: { IRREGULAR: 1 } }, error: '', loading: false };
     return { data: [], error: '', loading: false };
   };
-  const api = async (...args) => { writes.push(args); if (args[0] === '/time/days/compute') return computePages.shift(); if (args[0] === '/time/clocks/import') return { dryRun: args[2].dryRun, valid: true, created: args[2].dryRun ? 0 : 2, updated: 0, assignedEmployees: args[2].dryRun ? 0 : 37, errors: [], rows: args[2].rows.map((row, i) => ({ row: i + 1, code: row.code, action: 'CREATE' })) }; if (args[0] === '/time/clocks/d1/push-token') return { clockCode: 'HUB-01', token: 'tok_once_only' }; if (args[0] === '/time/devices/afd') return { clockCode: 'HUB-01', format: '671', records: 3, marks: 3, inserted: 2, duplicates: 1, conflicts: [], unmatchedDocuments: 1, rejected: [], warnings: [{ code: 'NSR_GAP', from: 121, to: 124 }], recomputedDays: 2 }; if (args[0] === '/time/marks') return { id: 'm', nsr: 42, timeZone: 'America/Sao_Paulo', warnings: ['NO_LOCATION'], receipt: { nsr: 42, employeeName: '本人', employeeDocument: '***.456.789-**', localTime: '15/12/2026 08:00', hash: 'abc', employerName: 'ACME', employerDocument: '00000000000191' } }; return {}; };
+  const api = async (...args) => { writes.push(args); if (args[0] === '/time/days/compute') return computePages.shift(); if (args[0] === '/time/exceptions/resolve') return { applied: args[2].items.length - 1, failed: 1, results: args[2].items.map((item, i) => ({ ...item, ok: i > 0, ...(i ? {} : { error: 'The mark falls in a closed period' }) })) }; if (args[0] === '/time/clocks/import') return { dryRun: args[2].dryRun, valid: true, created: args[2].dryRun ? 0 : 2, updated: 0, assignedEmployees: args[2].dryRun ? 0 : 37, errors: [], rows: args[2].rows.map((row, i) => ({ row: i + 1, code: row.code, action: 'CREATE' })) }; if (args[0] === '/time/clocks/d1/push-token') return { clockCode: 'HUB-01', token: 'tok_once_only' }; if (args[0] === '/time/devices/afd') return { clockCode: 'HUB-01', format: '671', records: 3, marks: 3, inserted: 2, duplicates: 1, conflicts: [], unmatchedDocuments: 1, rejected: [], warnings: [{ code: 'NSR_GAP', from: 121, to: 124 }], recomputedDays: 2 }; if (args[0] === '/time/marks') return { id: 'm', nsr: 42, timeZone: 'America/Sao_Paulo', warnings: ['NO_LOCATION'], receipt: { nsr: 42, employeeName: '本人', employeeDocument: '***.456.789-**', localTime: '15/12/2026 08:00', hash: 'abc', employerName: 'ACME', employerDocument: '00000000000191' } }; return {}; };
   const Component = load('../components/TimeClock.tsx', { react: hooks, '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: (_api, url) => data(url), formData: event => event.values } }).TimeClock;
   return { reads, writes, states, render() { index = 0; refIndex = 0; return Component({ api, file: async () => new Blob(['x']), permissionCodes: permissions, employeeId, tenantManage }); } };
 }
@@ -69,7 +70,8 @@ test('marking time posts a WEB mark with a stable idempotency key and shows the 
 
 test('managers get configuration tabs; compute follows the cursor until done', async () => {
   const f = setup({ permissions: ['attendance.read', 'attendance.manage', 'attendance.close_period', 'attendance.export', 'attendance.adjust'], tenantManage: true, computePages: [{ employees: 1000, totalEmployees: 1500, nextCursor: 'c1', daysWritten: 31000, durationMs: 1800 }, { employees: 500, totalEmployees: null, nextCursor: null, daysWritten: 15500, durationMs: 900 }] });
-  assert.deepEqual(tabs(f.render()), ['days', 'marks', 'bank', 'roster', 'shifts', 'holidays', 'profiles', 'sites', 'rules', 'clocks', 'periods'].map(key => L(`tab_${key}`)));
+  assert.deepEqual(tabs(f.render()), ['exceptions', 'days', 'marks', 'bank', 'roster', 'shifts', 'holidays', 'profiles', 'sites', 'rules', 'clocks', 'periods'].map(key => L(`tab_${key}`)));
+  nodes(f.render()).find(n => n.props?.role === 'tab' && text(n) === L('tab_days')).props.onClick();
   button(f.render(), L('compute')).props.onClick();
   await flush(); await flush(); await flush();
   const calls = f.writes.filter(call => call[0] === '/time/days/compute');
@@ -145,4 +147,25 @@ test('import summary reports conflicts and rejected lines', () => {
   const { ingestSummary } = load('../components/TimeClock.tsx', { '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: () => ({ data: null }), formData: () => ({}) } });
   const summary = ingestSummary((key, values) => i18n.timeLabel('zh-CN', key, values), { clockCode: 'HUB-01', format: '671', records: 5, marks: 5, inserted: 1, duplicates: 0, conflicts: [7, 9], unmatchedDocuments: 0, rejected: [{ line: 4, code: 'BAD_DATE' }], warnings: [], recomputedDays: 1 });
   assert.ok(summary.includes('7, 9') && summary.includes('4: BAD_DATE'));
+});
+
+test('exception inbox: counts per status, suggested time pre-filled, bulk include with one reason', async () => {
+  const f = setup({ permissions: ['attendance.read', 'attendance.adjust'], employeeId: null });
+  assert.equal(tabs(f.render())[0], L('tab_exceptions'), 'the inbox is the first thing a manager sees');
+  assert.ok(text(f.render()).includes(`${L('status_MISSING_MARK')} (1)`) && text(f.render()).includes(`${L('status_ABSENT')} (1)`));
+  const boxes = nodes(f.render()).filter(n => n.type === 'input' && n.props.type === 'checkbox');
+  assert.equal(boxes.length, 1, 'only missing marks can be included; absences need a justification');
+  const when = nodes(f.render()).find(n => n.type === 'input' && n.props.type === 'datetime-local');
+  assert.equal(when.props.value, '2026-12-14T17:00', 'suggestion shown in the employee zone, not the browser zone');
+  assert.ok(text(f.render()).includes('Sao Paulo'), 'the zone is named next to the time');
+  button(f.render(), L('ex_select_all')).props.onClick();
+  const form = nodes(f.render()).find(n => n.type === 'form' && n.props['aria-label'] === L('add_mark'));
+  form.props.onSubmit({ preventDefault() {}, values: { reason: '主管确认漏打卡' } });
+  await flush(); await flush();
+  const [, method, body] = f.writes.find(call => call[0] === '/time/exceptions/resolve');
+  assert.equal(method, 'POST'); assert.equal(body.reason, '主管确认漏打卡');
+  assert.equal(body.items.length, 1); assert.equal(body.items[0].employeeId, 'e1'); assert.equal(new Date(body.items[0].markedAt).toISOString(), '2026-12-14T20:00:00.000Z');
+  assert.ok(text(f.render()).includes('The mark falls in a closed period'), 'per-item failures are reported by name');
+  const reader = setup({ permissions: ['attendance.read'], employeeId: null });
+  assert.equal(nodes(reader.render()).some(n => n.type === 'input' && n.props.type === 'checkbox'), false, 'read-only managers cannot include marks');
 });

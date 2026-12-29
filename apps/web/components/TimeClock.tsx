@@ -1,11 +1,11 @@
 'use client';
 import { useRef, useState, type FormEvent } from 'react';
-import type { AttendanceDayPage, AttendanceDayResult, AttendancePeriod, AttendanceRuleSet, AttendanceRuleSetList, ClockImportResult, ClockImportRow, AttendancePeriodSummary, AttendanceSite, DeviceIngestResult, DevicePushToken, EmployeeTimeBank, TimePayrollLayout, TimesheetStatus, MyAttendanceDays, MyTimeBank, MyTimeProfile, PeriodPayableSplit, ShiftDefinition, TimeBankStatement, TimeClock as TimeClockRow, TimeMark, TimeMarkReceipt } from '@northstar/contracts';
+import type { AttendanceExceptionInbox, AttendanceExceptionResolveResult, AttendanceDayPage, AttendanceDayResult, AttendancePeriod, AttendanceRuleSet, AttendanceRuleSetList, ClockImportResult, ClockImportRow, AttendancePeriodSummary, AttendanceSite, DeviceIngestResult, DevicePushToken, EmployeeTimeBank, TimePayrollLayout, TimesheetStatus, MyAttendanceDays, MyTimeBank, MyTimeProfile, PeriodPayableSplit, ShiftDefinition, TimeBankStatement, TimeClock as TimeClockRow, TimeMark, TimeMarkReceipt } from '@northstar/contracts';
 import { formatMinutes, timeLabel } from '@northstar/i18n';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
 import { useLocale } from './i18n/LocaleProvider';
 
-type Tab = 'mine' | 'days' | 'marks' | 'bank' | 'roster' | 'shifts' | 'sites' | 'profiles' | 'periods' | 'holidays' | 'rules' | 'clocks';
+type Tab = 'mine' | 'exceptions' | 'days' | 'marks' | 'bank' | 'roster' | 'shifts' | 'sites' | 'profiles' | 'periods' | 'holidays' | 'rules' | 'clocks';
 const BANK_MODES = ['NONE', 'MONTHLY', 'INDIVIDUAL_6M', 'COLLECTIVE_12M'] as const;
 type Label = (key: string, values?: Record<string, string | number>) => string;
 type Act = (work: () => Promise<unknown>, success?: string) => Promise<void>;
@@ -38,7 +38,7 @@ export function TimeClock({ api, file, permissionCodes, employeeId, tenantManage
   const can = (code: string): boolean => permissionCodes.includes(code);
   const tabs: Tab[] = [
     ...(can('attendance.punch') ? ['mine' as const] : []),
-    ...(can('attendance.read') ? ['days' as const, 'marks' as const] : []),
+    ...(can('attendance.read') ? ['exceptions' as const, 'days' as const, 'marks' as const] : []),
     ...(can('attendance.manage') ? ['bank' as const] : []),
     ...(can('attendance.read') ? ['roster' as const] : []),
     ...(can('attendance.read') || can('attendance.manage') ? ['shifts' as const, 'holidays' as const] : []),
@@ -64,6 +64,7 @@ export function TimeClock({ api, file, permissionCodes, employeeId, tenantManage
     {error && <p role="alert" className="notice">{error}</p>}
     {message && <p role="status">{message}</p>}
     {tab === 'mine' && <MyClock {...shared} employeeId={employeeId} />}
+    {tab === 'exceptions' && <Exceptions {...shared} />}
     {tab === 'days' && <Days {...shared} />}
     {tab === 'marks' && <Marks {...shared} />}
     {tab === 'bank' && <Bank {...shared} />}
@@ -158,6 +159,60 @@ function Days({ api, L, act, busy, revision, can, locale }: Shared) {
     {progress && <p role="status">{progress}</p>}
     {data.error && <p className="notice">{data.error}</p>}
     {data.data && <><DayTable L={L} rows={data.data.items} locale={locale} showEmployee /><Pager L={L} page={page} total={data.data.total} pageSize={data.data.pageSize} setPage={setPage} /></>}
+  </>;
+}
+
+/** Wall-clock "YYYY-MM-DDTHH:mm" of an instant in `zone` (the employee's, which may differ from the browser's). */
+const zoneInput = (value: string | number, zone: string): string => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(value)).map(part => [part.type, part.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; };
+/** Instant (ISO, UTC) of a wall-clock "YYYY-MM-DDTHH:mm" in `zone`; the second pass settles DST edges. */
+const zoneInstant = (local: string, zone: string): string => {
+  const wall = Date.parse(`${local}:00Z`);
+  if (!Number.isFinite(wall)) throw Error('Invalid date');
+  let at = wall;
+  for (let pass = 0; pass < 2; pass++) at = wall - (Date.parse(`${zoneInput(at, zone)}:00Z`) - at);
+  return new Date(at).toISOString();
+};
+const EXCEPTIONS = ['MISSING_MARK', 'ABSENT', 'IRREGULAR'] as const;
+
+/** Inconsistências: a team's exception days on one screen; missing marks are fixed in bulk from the suggested times. */
+function Exceptions({ api, L, act, busy, revision, can, locale }: Shared) {
+  const [filter, setFilter] = useState({ from: today(-14), to: today(), status: '' });
+  const [page, setPage] = useState(1);
+  const [times, setTimes] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<string[]>([]);
+  const data = useWorkspaceData<AttendanceExceptionInbox>(api, `/time/exceptions?from=${filter.from}&to=${filter.to}&page=${page}&pageSize=50${filter.status ? `&status=${filter.status}` : ''}`, revision);
+  const rows = data.data?.items ?? [];
+  const keyOf = (row: AttendanceExceptionInbox['items'][number]): string => `${row.employee.id}|${row.workDate}`;
+  const timeOf = (row: AttendanceExceptionInbox['items'][number]): string => times[keyOf(row)] ?? (row.suggestedMarkAt ? zoneInput(row.suggestedMarkAt, row.timeZone) : '');
+  const fixable = can('attendance.adjust') ? rows.filter(row => row.status === 'MISSING_MARK' && !row.locked) : [];
+  const toggle = (key: string): void => setPicked(list => list.includes(key) ? list.filter(item => item !== key) : [...list, key]);
+  const apply = (reason: string) => act(async () => {
+    const items = fixable.filter(row => picked.includes(keyOf(row)) && timeOf(row)).map(row => ({ employeeId: row.employee.id, markedAt: zoneInstant(timeOf(row), row.timeZone) }));
+    const result = await api<AttendanceExceptionResolveResult>('/time/exceptions/resolve', 'POST', { items, reason });
+    setPicked([]); setTimes({});
+    return [L('ex_result', { applied: result.applied, failed: result.failed }), ...result.results.filter(item => !item.ok).map(item => `${rows.find(row => row.employee.id === item.employeeId)?.employee.fullName ?? item.employeeId}: ${item.error ?? ''}`)].join(' · ');
+  });
+  return <>
+    <p className="muted">{L('ex_hint')}</p>
+    <form className="inline-form" onSubmit={event => { const form = formData(event); setFilter({ ...filter, from: text(form.from), to: text(form.to) }); setPage(1); setPicked([]); }}>
+      <label>{L('from')}<input type="date" name="from" defaultValue={filter.from} required /></label><label>{L('to')}<input type="date" name="to" defaultValue={filter.to} required /></label><button disabled={busy}>{L('search')}</button></form>
+    <div className="chart-toolbar"><button type="button" aria-pressed={!filter.status} onClick={() => { setFilter({ ...filter, status: '' }); setPage(1); }}>{L('all')}</button>
+      {EXCEPTIONS.map(status => <button key={status} type="button" aria-pressed={filter.status === status} onClick={() => { setFilter({ ...filter, status }); setPage(1); }}>{L(`status_${status}`)} ({data.data?.counts[status] ?? 0})</button>)}</div>
+    {data.error && <p className="notice">{data.error}</p>}
+    {fixable.length > 0 && <form className="inline-form" aria-label={L('add_mark')} onSubmit={event => { void apply(text(formData(event).reason)); }}>
+      <button type="button" onClick={() => setPicked(fixable.filter(row => timeOf(row)).map(keyOf))}>{L('ex_select_all')}</button>
+      <label>{L('reason')}<input name="reason" required maxLength={500} defaultValue={L('ex_reason_default')} /></label>
+      <button className="primary" disabled={busy || !picked.length}>{L('ex_apply', { count: picked.length })}</button></form>}
+    {data.data && !rows.length && <p className="muted">{L('ex_none_left')}</p>}
+    {rows.length > 0 && <div className="table-scroll"><table><thead><tr><th></th><th>{L('date')}</th><th>{L('employee')}</th><th>{L('status')}</th><th>{L('shift')}</th><th>{L('marked_at')}</th><th>{L('ex_suggested')}</th><th>{L('violations')}</th></tr></thead>
+      <tbody>{rows.map(row => { const key = keyOf(row), editable = fixable.includes(row); return <tr key={key}>
+        <td>{editable && <input type="checkbox" aria-label={`${row.employee.fullName} ${row.workDate}`} checked={picked.includes(key)} onChange={() => toggle(key)} />}</td>
+        <td>{row.workDate}{row.locked ? ' 🔒' : ''}</td><td>{row.employee.employeeNo} · {row.employee.fullName}</td><td>{L(`status_${row.status}`)}</td>
+        <td>{row.shift ? `${row.shift.startTime}–${row.shift.endTime}` : L('none')}</td>
+        <td>{row.marks.length ? row.marks.map(mark => dateTime(mark.markedAt, locale, row.timeZone).split(' ').pop()).join(' · ') : L('none')}</td>
+        <td>{editable ? <>{row.timeZone.split('/').pop()?.replace(/_/g, ' ')} <input type="datetime-local" aria-label={L('mark_time')} title={row.timeZone} value={timeOf(row)} onChange={event => { setTimes(value => ({ ...value, [key]: event.target.value })); if (!picked.includes(key)) toggle(key); }} /></> : '—'}</td>
+        <td>{row.violations.map(v => `${L(`v_${v.code}`)}${v.minutes ? ` ${formatMinutes(v.minutes)}` : ''}`).join('; ')}</td></tr>; })}</tbody></table></div>}
+    {data.data && <Pager L={L} page={page} total={data.data.total} pageSize={data.data.pageSize} setPage={next => { setPage(next); setPicked([]); }} />}
   </>;
 }
 

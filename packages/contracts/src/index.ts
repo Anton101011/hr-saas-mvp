@@ -221,6 +221,10 @@ export type MyTimesheet = { period: TimesheetPeriod; summary: AttendancePeriodSu
 export type MyTimesheets = { linked: boolean; items: MyTimesheet[] };
 export type TimesheetAckState = 'PENDING' | 'AGREED' | 'DISPUTED' | 'STALE';
 export type TimesheetStatus = { period: TimesheetPeriod; counts: { employees: number; agreed: number; disputed: number; stale: number; pending: number }; items: { employee: { id: UUID; employeeNo: string; fullName: string }; state: TimesheetAckState; comment: string | null; ackedAt: string | null }[] };
+export type AttendanceExceptionStatus = 'MISSING_MARK' | 'ABSENT' | 'IRREGULAR';
+/** Manager inbox of "inconsistências": exception days with their marks and the likely missing mark. */
+export type AttendanceExceptionInbox = { from: string; to: string; page: number; pageSize: number; total: number; counts: Record<AttendanceExceptionStatus, number>; items: (AttendanceDayResult & { employee: { id: UUID; employeeNo: string; fullName: string }; timeZone: string; shift: { startTime: string; endTime: string } | null; marks: { id: UUID; markedAt: string; source: string; nsr: number | null }[]; suggestedMarkAt: string | null })[] };
+export type AttendanceExceptionResolveResult = { applied: number; failed: number; results: { employeeId: UUID; markedAt: string; ok: boolean; error?: string }[] };
 /** How attendance totals go to an external TOTVS payroll: event code (verba) per total, branch (filial) per org unit. */
 export type TimePayrollLayout = { system: 'PROTHEUS' | 'RM'; codes: Record<string, string>; branches: Record<string, string>; defaultBranch: string; hoursFormat: 'DECIMAL' | 'SEXAGESIMAL'; version: number; totals: Record<string, string> };
 export type TimeBankMode = 'NONE' | 'MONTHLY' | 'INDIVIDUAL_6M' | 'COLLECTIVE_12M';

@@ -183,6 +183,15 @@ export class MarkAdjustInput {
   @IsString() @Matches(iso) markedAt!: string;
   @IsString() @Matches(/\S/) @MaxLength(500) reason!: string;
 }
+export class ExceptionFixItem {
+  @IsUUID('4') employeeId!: string;
+  @IsString() @Matches(iso) markedAt!: string;
+}
+/** Bulk "marcação incluída" from the exception inbox: one reason for up to 100 missing marks. */
+export class ExceptionResolveInput {
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => ExceptionFixItem) items!: ExceptionFixItem[];
+  @IsString() @Matches(/\S/) @MaxLength(500) reason!: string;
+}
 export class MarkDisregardInput {
   @IsString() @Matches(/\S/) @MaxLength(500) reason!: string;
 }

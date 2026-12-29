@@ -3,20 +3,21 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentActor, Public, RequirePermissions } from '../auth/auth.decorators';
 import { ActorContext } from '../auth/auth.types';
-import { AejQuery, AfdQuery, ClockImportInput, ComputeInput, DeviceAfdImportInput, DevicePushInput, FacePhotoInput, PayrollLayoutInput, TimesheetAckInput, ProfileAssignInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeMarkSyncInput, TimeProfileInput } from './time-clock.dto';
+import { AejQuery, AfdQuery, ClockImportInput, ComputeInput, DeviceAfdImportInput, DevicePushInput, ExceptionResolveInput, FacePhotoInput, PayrollLayoutInput, TimesheetAckInput, ProfileAssignInput, DateRangeQuery, HolidayInput, HolidaySeedInput, MarkAdjustInput, MarkDisregardInput, PeriodInput, PeriodTransitionInput, ProfileListQuery, RosterGenerateInput, RosterQuery, RosterUpsertInput, RuleSetInput, ShiftInput, SiteInput, TimeClockInput, TimeMarkInput, TimeMarkSyncInput, TimeProfileInput } from './time-clock.dto';
 import { TimeClockService } from './time-clock.service';
 import { TimeAejService } from './time-aej.service';
 import { TimeDeviceService } from './time-device.service';
 import { TimeEnrollmentService } from './time-enrollment.service';
 import { TimeTotvsService } from './time-totvs.service';
 import { TimeTimesheetService } from './time-timesheet.service';
+import { TimeExceptionsService } from './time-exceptions.service';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
 
 @ApiTags('Time clock (REP-C devices and REP-P)')
 @Controller('v1/time')
 export class TimeClockController {
-  constructor(private readonly time: TimeClockService, private readonly aejService: TimeAejService, private readonly devices: TimeDeviceService, private readonly enrollment: TimeEnrollmentService, private readonly totvs: TimeTotvsService, private readonly timesheets: TimeTimesheetService) {}
+  constructor(private readonly time: TimeClockService, private readonly aejService: TimeAejService, private readonly devices: TimeDeviceService, private readonly enrollment: TimeEnrollmentService, private readonly totvs: TimeTotvsService, private readonly timesheets: TimeTimesheetService, private readonly exceptions: TimeExceptionsService) {}
 
   // Employee self-service (mobile and web)
   @Post('marks') @RequirePermissions('attendance.punch')
@@ -110,6 +111,10 @@ export class TimeClockController {
   // Marks administration
   @Get('marks') @RequirePermissions('attendance.read')
   marks(@CurrentActor() actor: ActorContext, @Query() query: DateRangeQuery) { return this.time.marks(actor, query); }
+  @Get('exceptions') @Header('Cache-Control', 'no-store') @RequirePermissions('attendance.read')
+  exceptionInbox(@CurrentActor() actor: ActorContext, @Query() query: DateRangeQuery) { return this.exceptions.inbox(actor, query); }
+  @Post('exceptions/resolve') @HttpCode(200) @RequirePermissions('attendance.adjust')
+  resolveExceptions(@CurrentActor() actor: ActorContext, @Body() input: ExceptionResolveInput) { return this.exceptions.resolve(actor, input); }
   @Post('marks/adjust') @RequirePermissions('attendance.adjust')
   adjust(@CurrentActor() actor: ActorContext, @Body() input: MarkAdjustInput) { return this.time.adjustMark(actor, input); }
   @Post('marks/:id/disregard') @HttpCode(200) @RequirePermissions('attendance.adjust')
