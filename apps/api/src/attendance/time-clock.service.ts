@@ -7,7 +7,7 @@ import { EmployeeScopeService } from '../platform/employee-scope.service';
 import { pagination, publicEmployee } from '../platform/list-query';
 import { PrismaService } from '../prisma.service';
 import { buildRepPAfd } from './afd';
-import { insertAdjustment, periodLocked, repPFor } from './attendance-effects';
+import { insertAdjustment, notifyTimesheet, periodLocked, repPFor } from './attendance-effects';
 import { validateBusinessTimeZone } from './attendance-time';
 import { employeePlaces, holidayDaysAt, holidaysFor, placeKey, placeOfSite } from './holiday-place';
 import { dateOnly, dayMs, dayString, range, validDay } from './time-common';
@@ -851,6 +851,8 @@ export class TimeClockService {
       if (target === 'CLOSED' || period.status === 'CLOSED') await tx.attendanceDay.updateMany({ where: { tenantId: actor.tenantId, workDate: { gte: period.startDate, lte: period.endDate } }, data: { locked: target === 'CLOSED' } });
       let bank: { employees: number; entries: number } | { removedEntries: number } | null = null;
       if (target === 'CLOSED') bank = await this.bank.onPeriodClosed(tx, actor, period);
+      // Espelho de ponto: everyone with days in the period is asked to confirm or dispute it on the app.
+      if (target === 'CLOSED') await notifyTimesheet(tx, actor.tenantId, period, null);
       else if (period.status === 'CLOSED') bank = { removedEntries: await this.bank.onPeriodReopened(tx, actor.tenantId, period.id) };
       await this.audit(tx, actor, `time.period.${target.toLowerCase()}`, 'attendance_period', id, { from: period.status, to: target, reason: input.reason?.trim() ?? null, bank });
       const row = await tx.attendancePeriod.findUniqueOrThrow({ where: { id } });

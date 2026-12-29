@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@northstar/database';
+import { writeLocalizedNotifications } from '../notifications/notification-writer';
 import { localDate } from './time-engine';
 
 type Tx = Prisma.TransactionClient;
@@ -14,6 +15,16 @@ export async function repPFor(tx: Tx, tenantId: string, homeClockId: string | nu
   if (home?.employerDocument) return repPFor(tx, tenantId, null);
   const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { businessTimeZone: true } });
   return (await tx.timeClock.upsert({ where: { tenantId_code: { tenantId, code: 'MAIN' } }, create: { tenantId, code: 'MAIN', name: 'REP-P principal', timeZone: tenant.businessTimeZone }, update: {}, select: { id: true } })).id;
+}
+
+/**
+ * Asks employees to confirm their timesheet of `period`: every active account with days in it, or only `employeeIds`
+ * (a reminder). Returns how many were notified.
+ */
+export async function notifyTimesheet(tx: Tx, tenantId: string, period: { id: string; startDate: Date; endDate: Date }, employeeIds: string[] | null): Promise<number> {
+  const users = await tx.user.findMany({ where: { tenantId, status: 'ACTIVE', employee: { status: { in: ['ACTIVE', 'PENDING_EXIT'] }, ...(employeeIds ? { id: { in: employeeIds } } : {}), attendanceDays: { some: { workDate: { gte: period.startDate, lte: period.endDate } } } } }, select: { id: true } });
+  await writeLocalizedNotifications(tx, users.map(user => ({ tenantId, recipientUserId: user.id, eventType: 'TIMESHEET_READY', businessType: 'ATTENDANCE_PERIOD', businessId: period.id, ...(employeeIds ? { variant: 'REMINDER' } : {}) })));
+  return users.length;
 }
 
 export async function periodLocked(tx: Tx, tenantId: string, day: string): Promise<boolean> {

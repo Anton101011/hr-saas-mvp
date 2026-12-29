@@ -1,11 +1,11 @@
 'use client';
 import { useRef, useState, type FormEvent } from 'react';
-import type { AttendanceExceptionInbox, AttendanceExceptionResolveResult, AttendanceDayPage, AttendanceDayResult, AttendancePeriod, AttendanceRuleSet, AttendanceRuleSetList, ClockImportResult, ClockImportRow, AttendancePeriodSummary, AttendanceSite, DeviceIngestResult, DevicePushToken, EmployeeTimeBank, TimePayrollLayout, TimesheetStatus, MyAttendanceDays, MyTimeBank, MyTimeProfile, PeriodPayableSplit, ShiftDefinition, TimeBankStatement, TimeClock as TimeClockRow, TimeMark, TimeMarkReceipt } from '@northstar/contracts';
+import type { AttendancePresence, AttendanceExceptionInbox, AttendanceExceptionResolveResult, AttendanceDayPage, AttendanceDayResult, AttendancePeriod, AttendanceRuleSet, AttendanceRuleSetList, ClockImportResult, ClockImportRow, AttendancePeriodSummary, AttendanceSite, DeviceIngestResult, DevicePushToken, EmployeeTimeBank, TimePayrollLayout, TimesheetStatus, MyAttendanceDays, MyTimeBank, MyTimeProfile, PeriodPayableSplit, ShiftDefinition, TimeBankStatement, TimeClock as TimeClockRow, TimeMark, TimeMarkReceipt } from '@northstar/contracts';
 import { formatMinutes, timeLabel } from '@northstar/i18n';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
 import { useLocale } from './i18n/LocaleProvider';
 
-type Tab = 'mine' | 'exceptions' | 'days' | 'marks' | 'bank' | 'roster' | 'shifts' | 'sites' | 'profiles' | 'periods' | 'holidays' | 'rules' | 'clocks';
+type Tab = 'mine' | 'exceptions' | 'presence' | 'days' | 'marks' | 'bank' | 'roster' | 'shifts' | 'sites' | 'profiles' | 'periods' | 'holidays' | 'rules' | 'clocks';
 const BANK_MODES = ['NONE', 'MONTHLY', 'INDIVIDUAL_6M', 'COLLECTIVE_12M'] as const;
 type Label = (key: string, values?: Record<string, string | number>) => string;
 type Act = (work: () => Promise<unknown>, success?: string) => Promise<void>;
@@ -38,7 +38,7 @@ export function TimeClock({ api, file, permissionCodes, employeeId, tenantManage
   const can = (code: string): boolean => permissionCodes.includes(code);
   const tabs: Tab[] = [
     ...(can('attendance.punch') ? ['mine' as const] : []),
-    ...(can('attendance.read') ? ['exceptions' as const, 'days' as const, 'marks' as const] : []),
+    ...(can('attendance.read') ? ['exceptions' as const, 'presence' as const, 'days' as const, 'marks' as const] : []),
     ...(can('attendance.manage') ? ['bank' as const] : []),
     ...(can('attendance.read') ? ['roster' as const] : []),
     ...(can('attendance.read') || can('attendance.manage') ? ['shifts' as const, 'holidays' as const] : []),
@@ -65,6 +65,7 @@ export function TimeClock({ api, file, permissionCodes, employeeId, tenantManage
     {message && <p role="status">{message}</p>}
     {tab === 'mine' && <MyClock {...shared} employeeId={employeeId} />}
     {tab === 'exceptions' && <Exceptions {...shared} />}
+    {tab === 'presence' && <Presence {...shared} />}
     {tab === 'days' && <Days {...shared} />}
     {tab === 'marks' && <Marks {...shared} />}
     {tab === 'bank' && <Bank {...shared} />}
@@ -213,6 +214,27 @@ function Exceptions({ api, L, act, busy, revision, can, locale }: Shared) {
         <td>{editable ? <>{row.timeZone.split('/').pop()?.replace(/_/g, ' ')} <input type="datetime-local" aria-label={L('mark_time')} title={row.timeZone} value={timeOf(row)} onChange={event => { setTimes(value => ({ ...value, [key]: event.target.value })); if (!picked.includes(key)) toggle(key); }} /></> : '—'}</td>
         <td>{row.violations.map(v => `${L(`v_${v.code}`)}${v.minutes ? ` ${formatMinutes(v.minutes)}` : ''}`).join('; ')}</td></tr>; })}</tbody></table></div>}
     {data.data && <Pager L={L} page={page} total={data.data.total} pageSize={data.data.pageSize} setPage={next => { setPage(next); setPicked([]); }} />}
+  </>;
+}
+
+const PRESENCE = ['PRESENT', 'NOT_ARRIVED', 'LEFT', 'ON_LEAVE'] as const;
+
+/** Presença agora: who is on duty per unit, the units missing most people first; a unit opens its people. */
+function Presence({ api, L, revision, locale }: Shared) {
+  const [unit, setUnit] = useState('');
+  const data = useWorkspaceData<AttendancePresence>(api, `/time/presence${unit ? `?orgUnitId=${unit}` : ''}`, revision);
+  const board = data.data;
+  if (data.error) return <p className="notice">{data.error}</p>;
+  if (!board) return null;
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone: board.timeZone }).format(new Date(board.at));
+  return <>
+    <p className="muted">{L('pr_as_of', { date: board.date, time, zone: board.timeZone })}</p>
+    <article className="budget-card"><h3>{L('pr_headcount')}: {board.totals.headcount}</h3><p>{PRESENCE.map(state => `${L(`pr_${state}`)} ${board.totals[state]}`).join(' · ')}</p></article>
+    <div className="table-scroll"><table><thead><tr><th>{L('pr_unit')}</th><th>{L('pr_headcount')}</th>{PRESENCE.map(state => <th key={state}>{L(`pr_${state}`)}</th>)}<th></th></tr></thead>
+      <tbody>{board.units.map(row => <tr key={row.orgUnit.id} aria-selected={unit === row.orgUnit.id}><td>{row.orgUnit.code} · {row.orgUnit.name}</td><td>{row.headcount}</td>{PRESENCE.map(state => <td key={state}>{row[state]}</td>)}
+        <td><button type="button" aria-pressed={unit === row.orgUnit.id} onClick={() => setUnit(unit === row.orgUnit.id ? '' : row.orgUnit.id)}>{L('pr_open')}</button></td></tr>)}</tbody></table></div>
+    {unit && <div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('status')}</th><th>{L('marked_at')}</th></tr></thead>
+      <tbody>{board.people.map(person => <tr key={person.employee.id}><td>{person.employee.employeeNo} · {person.employee.fullName}</td><td>{L(`pr_${person.state}`)}</td><td>{person.lastMarkAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone: board.timeZone }).format(new Date(person.lastMarkAt)) : '—'}</td></tr>)}</tbody></table></div>}
   </>;
 }
 
@@ -451,7 +473,8 @@ function Periods({ api, L, act, busy, revision, can, editable }: Shared & { edit
         {can('attendance.export') && (period.status === 'CLOSED' || period.status === 'EXPORTED') && <button disabled={busy} onClick={() => void act(async () => { const result = await api<{ filename: string; content: string; lines: number }>(`/time/periods/${period.id}/totvs`, 'POST'); saveBlob(new Blob([result.content], { type: 'text/plain' }), result.filename); return L('totvs_ready', { lines: result.lines }); })}>{L('totvs_export')}</button>}
         {can('attendance.read') && (period.status === 'CLOSED' || period.status === 'EXPORTED') && <button disabled={busy} onClick={() => void act(async () => { const result = await api<TimesheetStatus>(`/time/periods/${period.id}/timesheets`); setAcks(result); return L('ts_counts', result.counts); })}>{L('ts_status')}</button>}
       </td></tr>)}</tbody></table></div>
-    {acks && <><h3>{L('ts_status')} · {acks.period.code}</h3><div className="chart-toolbar">{(['DISPUTED', 'STALE', 'PENDING', 'AGREED'] as const).map(state => <button key={state} disabled={busy} onClick={() => void act(async () => { const result = await api<TimesheetStatus>(`/time/periods/${acks.period.id}/timesheets?state=${state}`); setAcks(result); return L('ts_counts', result.counts); })}>{L(`ts_${state}`)} ({acks.counts[state === 'DISPUTED' ? 'disputed' : state === 'STALE' ? 'stale' : state === 'PENDING' ? 'pending' : 'agreed']})</button>)}</div><div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('status')}</th><th>{L('ts_comment')}</th><th>{L('ts_at')}</th></tr></thead>
+    {acks && <><h3>{L('ts_status')} · {acks.period.code}</h3><div className="chart-toolbar">{(['DISPUTED', 'STALE', 'PENDING', 'AGREED'] as const).map(state => <button key={state} disabled={busy} onClick={() => void act(async () => { const result = await api<TimesheetStatus>(`/time/periods/${acks.period.id}/timesheets?state=${state}`); setAcks(result); return L('ts_counts', result.counts); })}>{L(`ts_${state}`)} ({acks.counts[state === 'DISPUTED' ? 'disputed' : state === 'STALE' ? 'stale' : state === 'PENDING' ? 'pending' : 'agreed']})</button>)}
+      {can('attendance.close_period') && acks.counts.pending + acks.counts.stale > 0 && <button className="primary" disabled={busy} onClick={() => void act(async () => L('ts_reminded', (await api<{ notified: number }>(`/time/periods/${acks.period.id}/timesheets/remind`, 'POST', {})))) }>{L('ts_remind', { count: acks.counts.pending + acks.counts.stale })}</button>}</div><div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('status')}</th><th>{L('ts_comment')}</th><th>{L('ts_at')}</th></tr></thead>
       <tbody>{acks.items.map(item => <tr key={item.employee.id}><td>{item.employee.employeeNo} · {item.employee.fullName}</td><td>{L(`ts_${item.state}`)}</td><td>{item.comment ?? ''}</td><td>{item.ackedAt ? new Date(item.ackedAt).toLocaleString() : '—'}</td></tr>)}</tbody></table></div></>}
     {summary && <><h3>{L('summary')} · {summary.period.code}</h3><div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('worked')}</th><th>{L('overtime')}</th><th>{L('night')}</th><th>{L('rest_work')}</th><th>{L('absence')}</th><th>{L('late')}</th><th>{L('interjornada')}</th><th>{L('suppressed_break')}</th><th>{L('absent_days')}</th><th>{L('dsr_loss')}</th><th>{L('missing_days')}</th><th>{L('rule_set')}</th><th>{L('pay_overtime')}</th><th>{L('pay_overtime_tier2')}</th><th>{L('pay_rest_day')}</th><th>{L('banked')}</th><th>{L('bank_debited')}</th><th>{L('bank_payout')}</th><th>{L('unpaid_shortfall')}</th><th>{L('balance')}</th><th>{L('unauthorized_days')}</th></tr></thead>
       <tbody>{summary.items.map(item => <tr key={item.employee.id}><td>{item.employee.employeeNo} · {item.employee.fullName}</td><td>{formatMinutes(item.workedMinutes)}</td><td>{formatMinutes(item.overtimeMinutes)}</td><td>{formatMinutes(item.nightReducedMinutes)}</td><td>{formatMinutes(item.restDayWorkMinutes)}</td><td>{formatMinutes(item.absenceMinutes)}</td><td>{formatMinutes(item.lateMinutes)}</td><td>{formatMinutes(item.interjornadaDeficitMinutes)}</td><td>{formatMinutes(item.suppressedBreakMinutes)}</td><td>{item.absentDays}</td><td>{item.dsrLossWeeks}</td><td>{item.missingMarkDays}</td>

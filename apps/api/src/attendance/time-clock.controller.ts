@@ -111,6 +111,8 @@ export class TimeClockController {
   // Marks administration
   @Get('marks') @RequirePermissions('attendance.read')
   marks(@CurrentActor() actor: ActorContext, @Query() query: DateRangeQuery) { return this.time.marks(actor, query); }
+  @Get('presence') @Header('Cache-Control', 'no-store') @RequirePermissions('attendance.read')
+  presence(@CurrentActor() actor: ActorContext, @Query('orgUnitId', new ParseUUIDPipe({ version: '4', optional: true })) orgUnitId?: string) { return this.exceptions.presence(actor, orgUnitId); }
   @Get('exceptions') @Header('Cache-Control', 'no-store') @RequirePermissions('attendance.read')
   exceptionInbox(@CurrentActor() actor: ActorContext, @Query() query: DateRangeQuery) { return this.exceptions.inbox(actor, query); }
   @Post('exceptions/resolve') @HttpCode(200) @RequirePermissions('attendance.adjust')
@@ -137,6 +139,8 @@ export class TimeClockController {
   reopen(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Body() input: PeriodTransitionInput) { return this.time.transitionPeriod(actor, id, 'OPEN', input); }
   @Get('periods/:id/timesheets') @RequirePermissions('attendance.read')
   timesheetStatus(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string, @Query('state') state?: string) { return this.timesheets.status(actor, id, state); }
+  @Post('periods/:id/timesheets/remind') @HttpCode(200) @RequirePermissions('attendance.close_period')
+  remindTimesheets(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string) { return this.timesheets.remind(actor, id); }
   @Get('periods/:id/summary') @RequirePermissions('attendance.export')
   summary(@CurrentActor() actor: ActorContext, @Param('id', uuid) id: string) { return this.time.periodSummary(actor, id, false); }
   @Post('periods/:id/export') @HttpCode(200) @RequirePermissions('attendance.export')

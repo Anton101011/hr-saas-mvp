@@ -5,12 +5,14 @@ import { EmployeeScopeService } from '../platform/employee-scope.service';
 import { publicEmployee } from '../platform/list-query';
 import { PrismaService } from '../prisma.service';
 import { TimeClockService } from './time-clock.service';
+import { notifyTimesheet } from './attendance-effects';
 import { dayString } from './time-common';
 import { summarizePeriod } from './time-engine';
 
 type Day = ReturnType<TimeClockService['publicDay']>;
 const CLOSED = ['CLOSED', 'EXPORTED'] as const;
 const STATES = ['DISPUTED', 'STALE', 'PENDING', 'AGREED'];
+const REMIND_EVERY_MS = 12 * 3_600_000;
 
 /** Hash over exactly what the employee is shown, so an acknowledgement proves which figures were agreed. */
 export function timesheetHash(periodCode: string, days: Day[]): string {
@@ -62,7 +64,7 @@ export class TimeTimesheetService {
   }
 
   /** HR follow-up of one period: who agreed, who disputed (with the reason) and who has not answered yet. */
-  async status(actor: ActorContext, periodId: string, state?: string) {
+  async status(actor: ActorContext, periodId: string, state?: string, limit = true) {
     if (state && !STATES.includes(state)) throw new BadRequestException('Unknown state');
     const period = await this.prisma.attendancePeriod.findFirst({ where: { tenantId: actor.tenantId, id: periodId } });
     if (!period) throw new NotFoundException('Period not found');
@@ -86,7 +88,24 @@ export class TimeTimesheetService {
     const order: Record<string, number> = { DISPUTED: 0, STALE: 1, PENDING: 2, AGREED: 3 };
     items.sort((a, b) => order[a.state] - order[b.state] || a.employee.employeeNo.localeCompare(b.employee.employeeNo));
     // Counts cover everyone; the list (disputes first) can be narrowed to one state, at most 1000 rows.
-    return { period: this.publicPeriod(period), counts, items: (state ? items.filter(item => item.state === state) : items).slice(0, 1000) };
+    return { period: this.publicPeriod(period), counts, items: (state ? items.filter(item => item.state === state) : items).slice(0, limit ? 1000 : undefined) };
+  }
+
+  /** Reminds everyone in scope who has not confirmed yet (pending or stale); disputes wait for HR, not the employee. */
+  async remind(actor: ActorContext, periodId: string) {
+    const { period, items } = await this.status(actor, periodId, undefined, false);
+    if (!(CLOSED as readonly string[]).includes(period.status)) throw new ConflictException('Only closed periods can be confirmed');
+    const ids = items.filter(item => item.state === 'PENDING' || item.state === 'STALE').map(item => item.employee.id);
+    if (!ids.length) return { notified: 0 };
+    const notified = await this.prisma.$transaction(async tx => {
+      // One reminder per period every 12 hours, so repeated clicks do not flood thousands of phones.
+      const recent = await tx.auditLog.findFirst({ where: { tenantId: actor.tenantId, action: 'time.timesheet.remind', resourceId: periodId, createdAt: { gte: new Date(Date.now() - REMIND_EVERY_MS) } }, select: { createdAt: true } });
+      if (recent) throw new ConflictException(`A reminder was already sent at ${recent.createdAt.toISOString()}; wait 12 hours`);
+      const count = await notifyTimesheet(tx, actor.tenantId, { id: periodId, startDate: new Date(`${period.startDate}T00:00:00.000Z`), endDate: new Date(`${period.endDate}T00:00:00.000Z`) }, ids);
+      await tx.auditLog.create({ data: { tenantId: actor.tenantId, actorUserId: actor.userId, action: 'time.timesheet.remind', resourceType: 'attendance_period', resourceId: periodId, summary: JSON.stringify({ employees: ids.length, notified: count }) } });
+      return count;
+    }, { timeout: 60_000 });
+    return { notified };
   }
 
   private async days(tenantId: string, employeeId: string, period: { startDate: Date; endDate: Date }): Promise<Day[]> {

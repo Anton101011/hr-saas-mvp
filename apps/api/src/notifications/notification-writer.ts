@@ -28,6 +28,7 @@ function notificationKeys(eventType: string, businessType: string, variant?: str
   if (eventType === 'APPROVAL_CC') return ['notification.approval_cc.title', 'notification.approval_cc.body', businessKey];
   if (eventType === 'APPROVAL_WITHDRAWN') return ['notification.approval_withdrawn.title', 'notification.approval_withdrawn.body', businessKey];
   if (eventType === 'PAYSLIP_PUBLISHED') return ['notification.payroll.title', 'notification.payroll.body'];
+  if (eventType === 'TIMESHEET_READY') return variant === 'REMINDER' ? ['notification.timesheet_reminder.title', 'notification.timesheet_reminder.body'] : ['notification.timesheet.title', 'notification.timesheet.body'];
   if (eventType === 'SERVICE_REQUEST_CREATED') return ['notification.service_created.title', 'notification.service_created.body'];
   if (eventType === 'SERVICE_REQUEST_REPLIED') return ['notification.service_replied.title', 'notification.service_replied.body'];
   if (eventType === 'SERVICE_REQUEST_CLAIMED') return ['notification.service_claimed.title', 'notification.service_claimed.body'];

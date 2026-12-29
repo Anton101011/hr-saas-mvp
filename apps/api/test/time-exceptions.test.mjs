@@ -56,3 +56,22 @@ test('exceptions: bulk resolve applies each mark and reports per-item failures w
   assert.equal(result.results[1].error,'The mark falls in a closed period');
   await assert.rejects(service.resolve(actor,{reason:'x',items:[{employeeId:'boom',markedAt:'2026-12-10T17:00:00-03:00'}]}),/db down/,'unexpected errors still surface');
 });
+
+test('presence: odd marks today are in, even are out, approved leave is away, the rest not arrived; units sorted by missing', async()=>{
+  const seen={};
+  const employees=[['e1','A'],['e2','A'],['e3','A'],['e4','B'],['e5','B']].map(([id,unit])=>({id,employeeNo:id,fullName:id,orgUnitId:unit}));
+  const prisma={
+    tenant:{findUnique:async()=>({businessTimeZone:'America/Sao_Paulo'})},
+    employee:{findMany:async()=>employees},
+    timeMark:{groupBy:async q=>{seen.marks=q;return [{employeeId:'e1',_count:{_all:1},_max:{markedAt:new Date('2026-12-29T11:00:00Z')}},{employeeId:'e2',_count:{_all:2},_max:{markedAt:new Date('2026-12-29T20:00:00Z')}}];}},
+    leaveRequest:{findMany:async()=>[{employeeId:'e3'}]},
+    orgUnit:{findMany:async()=>[{id:'A',code:'HUB-A',name:'Hub A'},{id:'B',code:'HUB-B',name:'Hub B'}]},
+  };
+  const service=new TimeExceptionsService(prisma,{tenantZone:async()=>'America/Sao_Paulo'},{where:async()=>({})});
+  const board=await service.presence(actor,'A');
+  assert.deepEqual(board.totals,{headcount:5,PRESENT:1,LEFT:1,ON_LEAVE:1,NOT_ARRIVED:2});
+  assert.deepEqual(board.units.map(u=>[u.orgUnit.code,u.NOT_ARRIVED]),[['HUB-B',2],['HUB-A',0]],'the unit missing most people comes first');
+  assert.deepEqual(board.people.map(p=>[p.employee.id,p.state]),[['e1','PRESENT'],['e2','LEFT'],['e3','ON_LEAVE']]);
+  assert.equal(seen.marks.where.status,'VALID','voided marks do not count');
+  assert.equal((await service.presence(actor)).people.length,0,'no people list without a unit');
+});

@@ -11,9 +11,9 @@ const row=(employeeId,day,status='NORMAL',worked=480)=>({employeeId,workDate:new
 const publicDay=r=>({workDate:r.workDate.toISOString().slice(0,10),status:r.status,firstMarkAt:null,lastMarkAt:null,markCount:2,workedMinutes:r.workedMinutes,overtimeMinutes:0,nightReducedMinutes:0,restDayWorkMinutes:0,absenceMinutes:r.status==='ABSENT'?480:0,lateMinutes:0,earlyLeaveMinutes:0,interjornadaDeficitMinutes:0,suppressedBreakMinutes:0,nightMinutes:0});
 const me={tenantId:'t',userId:'u1',employeeId:'e1',roles:[]};
 
-function fixture({periods=[period],days=[row('e1','03'),row('e1','04','ABSENT')],acks=[]}={}){
+function fixture({periods=[period],days=[row('e1','03'),row('e1','04','ABSENT')],acks=[],recentReminder=null}={}){
   const calls=[];
-  const tx={timesheetAck:{upsert:async q=>{calls.push(['upsert',q]);}},auditLog:{create:async q=>{calls.push(['audit',q]);}}};
+  const tx={timesheetAck:{upsert:async q=>{calls.push(['upsert',q]);}},auditLog:{create:async q=>{calls.push(['audit',q]);},findFirst:async q=>{calls.push(['recent',q]);return recentReminder;}},user:{findMany:async q=>{calls.push(['users',q]);return [{id:'u2',uiLocale:'ZH_CN'}];}},notification:{create:async q=>{calls.push(['notify',q]);},createMany:async q=>{calls.push(['notifyMany',q]);}}};
   const prisma={
     attendancePeriod:{findMany:async()=>periods,findFirst:async q=>periods.find(p=>p.id===q.where.id)??null},
     attendanceDay:{findMany:async q=>days.filter(d=>!q.where.employeeId||d.employeeId===q.where.employeeId)},
@@ -68,4 +68,18 @@ test('timesheet status for HR: disputes first, stale and pending counted, agreed
   const agreedOnly=await fixture({days,acks}).service.status(me,'p1','AGREED');
   assert.deepEqual(agreedOnly.items.map(i=>i.employee.employeeNo),['001']);assert.equal(agreedOnly.counts.employees,3);
   await assert.rejects(fixture({days,acks}).service.status(me,'p1','BOGUS'),e=>e.getStatus()===400);
+});
+
+test('timesheet: reminders go only to pending or stale employees, never to disputes or agreements', async()=>{
+  const days=[row('e1','03'),row('e2','03'),row('e3','03')];
+  const {service,calls}=fixture({days,acks:[{periodId:'p1',employeeId:'e2',agreed:false,comment:'errado',ackedAt:new Date(),contentHash:timesheetHash('2026-11',[row('e2','03')].map(publicDay))},{periodId:'p1',employeeId:'e3',agreed:true,comment:null,ackedAt:new Date(),contentHash:'old'}]});
+  const result=await service.remind(me,'p1');
+  assert.equal(result.notified,1);
+  const query=calls.find(c=>c[0]==='users')[1];
+  assert.deepEqual(query.where.employee.id.in.sort(),['e1','e3'],'e1 pending, e3 stale; e2 disputed is left to HR');
+  const sent=calls.find(c=>c[0]==='notify')[1].data;
+  assert.equal(sent.eventType,'TIMESHEET_READY');assert.equal(sent.title,'提醒：请确认考勤月报');
+  assert.ok(calls.some(c=>c[0]==='audit'&&c[1].data.action==='time.timesheet.remind'));
+  await assert.rejects(fixture({periods:[{...period,status:'OPEN'}]}).service.remind(me,'p1'),/closed/);
+  await assert.rejects(fixture({days,recentReminder:{createdAt:new Date()}}).service.remind(me,'p1'),/already sent/,'at most one reminder every 12 hours');
 });
