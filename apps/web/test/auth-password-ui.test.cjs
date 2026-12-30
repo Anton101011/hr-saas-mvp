@@ -13,7 +13,7 @@ function harness() {
 }
 test('web limited login never requests me and successful password change returns to login without token', async () => {
   const h = harness(), calls = [], Login = () => null, Password = () => null;
-  const Component = load('../components/layout/WorkspaceSession.tsx', { react: h.hooks, '../workspace-permissions': { hasWorkspacePermission: () => false }, '../i18n/LocaleProvider': { useLocale: () => ({ setLocale() {} }) }, '../WorkspaceLogin': { WorkspaceLogin: Login }, '../WorkspacePasswordChange': { WorkspacePasswordChange: Password } }).WorkspaceSessionProvider;
+  const Component = load('../components/layout/WorkspaceSession.tsx', { react: h.hooks, '../workspace-permissions': { hasWorkspacePermission: () => false }, '../i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN', setLocale() {} }) }, '../workspace-api': { WorkspaceApiError: class extends Error { constructor(message, status, code, fieldErrors = []) { super(message); this.status = status; this.code = code; this.fieldErrors = fieldErrors; } } }, '../WorkspaceLogin': { WorkspaceLogin: Login }, '../WorkspacePasswordChange': { WorkspacePasswordChange: Password } }).WorkspaceSessionProvider;
   const originalFetch = global.fetch, originalFormData = global.FormData;
   global.FormData = class extends Map { constructor(values) { super(Object.entries(values)); } };
   global.fetch = async (url, init) => { calls.push({ url, init }); return { ok: true, status: 200, json: async () => url.endsWith('/auth/login') ? { accessToken: 'limited-web', passwordChangeRequired: true } : { changed: true, reauthenticate: true } }; };
@@ -81,7 +81,7 @@ test('mobile password screen uses Brazilian Portuguese for visible fields and va
 });
 test('web ordinary session exposes changePassword using ACCESS and clears session on success', async () => {
   const h = harness(), calls = [], Login = () => null;
-  const Component = load('../components/layout/WorkspaceSession.tsx', { react: h.hooks, '../workspace-permissions': { hasWorkspacePermission: () => false }, '../i18n/LocaleProvider': { useLocale: () => ({ setLocale() {} }) }, '../WorkspaceLogin': { WorkspaceLogin: Login }, '../WorkspacePasswordChange': { WorkspacePasswordChange() {} } }).WorkspaceSessionProvider;
+  const Component = load('../components/layout/WorkspaceSession.tsx', { react: h.hooks, '../workspace-permissions': { hasWorkspacePermission: () => false }, '../i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN', setLocale() {} }) }, '../workspace-api': { WorkspaceApiError: class extends Error { constructor(message, status, code, fieldErrors = []) { super(message); this.status = status; this.code = code; this.fieldErrors = fieldErrors; } } }, '../WorkspaceLogin': { WorkspaceLogin: Login }, '../WorkspacePasswordChange': { WorkspacePasswordChange() {} } }).WorkspaceSessionProvider;
   const originalFetch = global.fetch, originalFormData = global.FormData;
   global.FormData = class extends Map { constructor(values) { super(Object.entries(values)); } };
   global.fetch = async (url, init) => { calls.push({ url, init }); return { ok: true, status: 200, json: async () => url.endsWith('/auth/login') ? { accessToken: 'normal-web', passwordChangeRequired: false } : url.endsWith('/me') ? { user: { id: 'me' }, permissionCodes: [], grants: [] } : { changed: true, reauthenticate: true } }; };

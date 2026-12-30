@@ -8,8 +8,8 @@ const reactRequire = createRequire(new URL('../../web/package.json', import.meta
 const React = reactRequire('react');
 for (const extension of ['.ts', '.tsx']) require.extensions[extension] = (module, filename) => module._compile(ts.transpileModule(readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, filename);
 function harness(seeds = []) {
- const values = [...seeds]; let index = 0;
- return { reset() { index = 0; }, react: { ...React, useEffect() {}, useState(initial) { const i = index++; if (!(i in values)) values[i] = initial; return [values[i], value => values[i] = typeof value === 'function' ? value(values[i]) : value]; } } };
+ const values = [...seeds], refs = []; let index = 0, refIndex = 0;
+ return { reset() { index = 0; refIndex = 0; }, react: { ...React, useEffect() {}, useMemo: factory => factory(), useCallback: fn => fn, useRef(initial) { const i = refIndex++; refs[i] ||= { current: initial }; return refs[i]; }, useState(initial) { const i = index++; if (!(i in values)) values[i] = initial; return [values[i], value => values[i] = typeof value === 'function' ? value(values[i]) : value]; } } };
 }
 function load(relative, overrides = {}) {
  const filename = path.resolve(import.meta.dirname, relative);
@@ -69,7 +69,7 @@ test('web transfer approvals are executable and compare safe human-readable fiel
 test('iOS transfer approvals can execute and format nested changes without leaking salary', () => {
  const h = harness([task, '', false, '']);
  const { ApprovalScreen } = load('../../mobile/components/ApprovalScreen.tsx', { react: h.react, 'react-native': { ...native, Alert: { alert() {} } }, '../src/ui': ui, '../src/session': { useSession: () => ({ context: { permissionCodes: ['workflows.tasks.read_self', 'workflows.tasks.decide', 'employees.transfer'], user: { id: 'reviewer' } }, refreshContext: async () => {}, api: {} }) }, '../src/use-remote': { useRemote: remote } });
- const tree = ApprovalScreen();
+ const tree = ApprovalScreen({});
  assert.match(text(tree), /原岗位/); assert.match(text(tree), /新岗位/); assert.doesNotMatch(text(tree), /999999|888888|仍在迁移/);
  assert.equal(nodes(tree).find(n => n.type === 'button' && text(n) === '批准').props.disabled, false);
 });
@@ -119,7 +119,7 @@ test('mobile employment entry is available only to HR change permissions', () =>
 test('mobile transfer approval remains disabled without the business permission', () => {
  const h = harness([task, '', false, '']);
  const { ApprovalScreen } = load('../../mobile/components/ApprovalScreen.tsx', { react: h.react, 'react-native': { ...native, Alert: { alert() {} } }, '../src/ui': ui, '../src/session': { useSession: () => ({ context: { permissionCodes: ['workflows.tasks.read_self', 'workflows.tasks.decide'], user: { id: 'reviewer' } }, refreshContext: async () => {}, api: {} }) }, '../src/use-remote': { useRemote: remote } });
- assert.equal(nodes(ApprovalScreen()).find(n => n.type === 'button' && text(n) === '批准').props.disabled, true);
+ assert.equal(nodes(ApprovalScreen({})).find(n => n.type === 'button' && text(n) === '批准').props.disabled, true);
 });
 test('web request records refresh after an approval decision', () => {
  const h = harness(), observed = [];

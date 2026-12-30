@@ -17,18 +17,18 @@ const actor={tenantId:'tenant',userId:'self',employeeId,roles:[{dataScope:'TENAN
 const employee={id:employeeId,employeeNo:'E1',fullName:'Employee',userId:'subject',phone:'PRIVATE_PHONE'};
 function fixture(status='ASSIGNED'){
  assert.equal(typeof serviceExports.LearningService,'function');const calls=[],writes=[];
- const row={id:assignmentId,tenantId:'tenant',employeeId,assignedByUserId:'assigner',title:'Learning task',summary:null,dueDate:null,estimatedMinutes:null,status,completedAt:status==='COMPLETED'?new Date('2026-01-01Z'):null,assignedAt:null,version:1,employee};
+ const row={id:assignmentId,tenantId:'tenant',employeeId,assignedByUserId:'assigner',title:'Learning task',summary:null,dueDate:null,estimatedMinutes:null,status,completedAt:status==='COMPLETED'?new Date('2026-01-01Z'):null,assignedAt:null,version:1,progress:null,courseVersion:null,courseFeedback:null,employee};
  const tx={
   employee:{findFirst:async q=>{calls.push(['employee',q]);return employee;},findMany:async q=>{calls.push(['lookup',q]);return[employee];}},
   user:{findFirst:async q=>{calls.push(['recipient',q]);return{id:q.where.id};},findMany:async q=>[{id:'subject',uiLocale:'PT_BR'}]},
   learningAssignment:{findMany:async q=>{calls.push(['list',q]);return[row];},count:async q=>{calls.push(['count',q]);return 1;},findFirst:async q=>{calls.push(['assignment',q]);return row;},create:async q=>{writes.push(['create',q]);return{...row,...q.data};},updateMany:async q=>{writes.push(['claim',q]);return{count:1};}},
-  auditLog:{create:async q=>{writes.push(['audit',q]);return q.data;}},notification:{create:async q=>{writes.push(['notification',q]);return q.data;}},
+  learningAssignmentReminder:{createMany:async q=>{writes.push(['reminders',q]);return{count:q.data.length};}},auditLog:{create:async q=>{writes.push(['audit',q]);return q.data;}},notification:{create:async q=>{writes.push(['notification',q]);return q.data;}},
  };
  const prisma={$transaction:async(fn,options)=>{calls.push(['transaction',options]);return fn(tx);}};
  const scopes={where:async(a,permission)=>{calls.push(['scope',{permission}]);return{tenantId:a.tenantId,OR:[{id:employeeId}]};}};
  return{row,tx,prisma,calls,writes,service:new serviceExports.LearningService(prisma,scopes)};
 }
-function safe(row){assert.deepEqual(Object.keys(row).sort(),['id','title','summary','dueDate','estimatedMinutes','status','completedAt','assignedAt','version','employee'].sort());assert.deepEqual(Object.keys(row.employee).sort(),['id','employeeNo','fullName'].sort());assert.equal(JSON.stringify(row).includes('PRIVATE'),false);}
+function safe(row,mine=false){assert.deepEqual(Object.keys(row).sort(),['id','title','summary','dueDate','estimatedMinutes','status','progress','courseVersion',...(mine?['feedbackSubmitted']:[]),'completedAt','assignedAt','version','employee'].sort());assert.deepEqual(Object.keys(row.employee).sort(),['id','employeeNo','fullName'].sort());assert.equal(JSON.stringify(row).includes('PRIVATE'),false);}
 test('HR lists use learning.read scope with employee/status filters and preserve legacy nullable fields',async()=>{
  const f=fixture(), result=await f.service.list(actor,{page:'2',pageSize:'10',employeeId,status:'ASSIGNED'});
  assert.equal(result.page,2);assert.equal(result.pageSize,10);assert.equal(result.total,1);safe(result.items[0]);assert.equal(result.items[0].assignedAt,null);assert.equal(result.items[0].dueDate,null);
@@ -36,7 +36,7 @@ test('HR lists use learning.read scope with employee/status filters and preserve
 });
 test('mine derives employee from actor and unlinked accounts return explicit empty result without database access',async()=>{
  const f=fixture(), none=await f.service.mine({...actor,employeeId:null},{});assert.deepEqual(none,{linked:false,items:[],page:1,pageSize:20,total:0});assert.equal(f.calls.length,0);
- const own=await f.service.mine(actor,{});assert.equal(own.linked,true);assert.deepEqual(f.calls.find(([k])=>k==='list')[1].where,{tenantId:'tenant',employeeId});safe(own.items[0]);
+ const own=await f.service.mine(actor,{});assert.equal(own.linked,true);assert.deepEqual(f.calls.find(([k])=>k==='list')[1].where,{tenantId:'tenant',employeeId});safe(own.items[0],true);assert.equal(own.items[0].feedbackSubmitted,false);
 });
 test('eligible employee lookup is bounded, empty-safe and uses assign scope rather than read scope',async()=>{
  const f=fixture();assert.deepEqual(await f.service.eligibleEmployees(actor,{search:'   '}),[]);assert.equal(f.calls.length,0);
@@ -46,6 +46,7 @@ test('eligible employee lookup is bounded, empty-safe and uses assign scope rath
 test('assignment creates normalized task, audit and recipient notification within Serializable transaction',async()=>{
  const f=fixture(), before=Date.now(), result=await f.service.assign(actor,{employeeId,title:'  New task  ',summary:null,dueDate:'2028-02-29',estimatedMinutes:30});safe(result);
  const data=f.writes.find(([k])=>k==='create')[1].data;assert.equal(data.title,'New task');assert.equal(data.assignedByUserId,'self');assert.ok(data.assignedAt.getTime()>=before);assert.equal(data.dueDate.toISOString(),'2028-02-29T00:00:00.000Z');assert.equal(result.dueDate,'2028-02-29');assert.equal(f.calls.find(([k])=>k==='scope')[1].permission,'learning.assign');assert.equal(f.calls.find(([k])=>k==='transaction')[1].isolationLevel,'Serializable');assert.equal(f.writes.filter(([k])=>k==='audit').length,1);const note=f.writes.find(([k])=>k==='notification')[1].data;assert.equal(note.recipientUserId,'subject');assert.equal(note.businessId,assignmentId);
+ const plans=f.writes.find(([k])=>k==='reminders')[1].data;assert.deepEqual(plans.map(p=>p.offsetDays),[7,3,1,0,-1,-3,-7]);for(const plan of plans){assert.equal(plan.assignmentId,assignmentId);assert.equal(data.dueDate.getTime()-plan.scheduledOn.getTime(),plan.offsetDays*86400000);}
 });
 test('unavailable or out-of-scope assignment targets are404 and unlinked targets still save without notification',async()=>{
  const f=fixture();f.tx.employee.findFirst=async()=>null;await assert.rejects(f.service.assign(actor,{employeeId,title:'Task'}),e=>e.getStatus()===404);assert.equal(f.writes.length,0);
@@ -88,5 +89,5 @@ test('controller routes keep read, self-update and assign permission boundaries,
  for(const [method,permission] of [['list','learning.read'],['mine','learning.read'],['eligibleEmployees','learning.assign'],['assign','learning.assign'],['updateSelf','learning.update_self'],['cancel','learning.assign']])assert.deepEqual(Reflect.getMetadata('northstar:required-permissions',proto[method]),[permission]);
  assert.equal(Reflect.getMetadata('path',Controller),'v1/learning-assignments');assert.equal(Reflect.getMetadata('path',proto.mine),'mine');assert.equal(Reflect.getMetadata('path',proto.eligibleEmployees),'eligible-employees');assert.equal(Reflect.getMetadata('__httpCode__',proto.cancel),200);
  for(const method of ['updateSelf','cancel']){const params=Reflect.getMetadata('__routeArguments__',Controller,method),param=Object.values(params).find(p=>p.data==='id');await assert.rejects(param.pipes[0].transform('bad',{type:'param'}),e=>e.getStatus()===400);}
- const trainingServiceExports=sourceModule('learning/training.service.ts'),trainingControllerExports=sourceModule('learning/training.controller.ts',{'./training.service':trainingServiceExports}),{LearningModule}=sourceModule('learning/learning.module.ts',{'./learning.service':serviceExports,'./learning.controller':controllerExports,'./training.service':trainingServiceExports,'./training.controller':trainingControllerExports});assert.deepEqual(Reflect.getMetadata('controllers',LearningModule),[Controller,trainingControllerExports.TrainingController]);assert.deepEqual(Reflect.getMetadata('providers',LearningModule),[serviceExports.LearningService,trainingServiceExports.TrainingService]);
+ const trainingServiceExports=sourceModule('learning/training.service.ts'),trainingControllerExports=sourceModule('learning/training.controller.ts',{'./training.service':trainingServiceExports}),{LearningModule}=sourceModule('learning/learning.module.ts',{'./learning.service':serviceExports,'./learning.controller':controllerExports,'./training.service':trainingServiceExports,'./training.controller':trainingControllerExports});const controllers=Reflect.getMetadata('controllers',LearningModule),providers=Reflect.getMetadata('providers',LearningModule);assert.deepEqual(controllers.slice(0,2),[Controller,trainingControllerExports.TrainingController]);assert.deepEqual(controllers.map(c=>c.name),['LearningController','TrainingController','LearningModuleController']);assert.deepEqual(providers.slice(0,2),[serviceExports.LearningService,trainingServiceExports.TrainingService]);assert.deepEqual(providers.map(p=>p.name),['LearningService','TrainingService','LearningModuleService','LearningStorageService','LearningCampaignScheduler']);
 });

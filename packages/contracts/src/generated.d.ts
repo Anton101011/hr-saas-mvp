@@ -4952,6 +4952,30 @@ export interface components {
             /** Format: date-time */
             assignedAt: string | null;
             version: number;
+            /** @description Course activity progress; null for tasks without a course. */
+            progress?: ({
+                completedActivityIds?: string[];
+                lastActivityId?: string | null;
+            } & {
+                [key: string]: unknown;
+            }) | null;
+            /** @description Published course version the task was assigned from; null for free-form tasks. */
+            courseVersion?: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                courseId: string;
+                version: number;
+                title: string;
+                activities?: {
+                    [key: string]: unknown;
+                }[];
+                certificateEnabled?: boolean;
+                certificateValidityDays?: number | null;
+                renewalLeadDays?: number | null;
+            } | null;
+            /** @description Present only on the employee's own assignments. */
+            feedbackSubmitted?: boolean;
             employee: components["schemas"]["LearningEmployee"];
         };
         LearningAssignmentPage: {

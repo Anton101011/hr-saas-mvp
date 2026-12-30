@@ -31,19 +31,19 @@ const notification = { id: 'n1', eventType: 'APPROVAL_FINISHED', title: '审批�
 const pageData = { items: [notification], page: 1, pageSize: 20, total: 25, unreadCount: 3 };
 function setup(platform, { data = pageData, error = '', loading = false, permitted = true, reject = false, seeds = [] } = {}) {
   let index = 0, reloads = 0;
-  const states = [...seeds], reads = [], writes = [];
+  const states = [...seeds], reads = [], writes = [], navigations = [];
   const state = { ...React, useState(initial) { const i = index++; if (!(i in states)) states[i] = initial; return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; } };
   const api = async (...args) => { writes.push(args); if (reject) throw Error('标记已读失败'); return { ...notification, readAt: '2026-11-15T01:00:00Z' }; };
   let Component;
   if (platform === 'web') {
-    Component = load('../components/Notifications.tsx', { react: state, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: (_api, url) => { reads.push(url); return { data, error, loading }; } } }).Notifications;
+    Component = load('../components/Notifications.tsx', { react: state, 'next/navigation': { useRouter: () => ({ push: url => navigations.push(url) }) }, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: (_api, url) => { reads.push(url); return { data, error, loading }; } } }).Notifications;
   } else {
     const C = tag => ({ children, ...props }) => React.createElement(tag, props, children);
     const native = { ScrollView: C('scroll'), Text: C('text'), View: C('view'), RefreshControl: C('refresh'), Pressable: C('pressable'), ActivityIndicator: C('spinner'), StyleSheet: { create: value => value } };
     const ui = load('../../mobile/src/ui.tsx', { 'react-native': native });
     Component = load('../../mobile/components/NotificationsScreen.tsx', { react: state, 'react-native': native, '../src/ui': ui, '../src/i18n': { useLocale: () => ({ locale: 'zh-CN' }) }, '../src/session': { useSession: () => ({ context: { user: { employeeId: null }, permissionCodes: permitted ? ['notifications.read_self'] : [] }, api: { request: api } }) }, '../src/use-remote': { useRemote: url => { reads.push(url); return { data: url ? data : null, error, loading, reload() { reloads++; } }; } } }).NotificationsScreen;
   }
-  return { reads, writes, states, get reloads() { return reloads; }, render() { index = 0; assert.equal(typeof Component, 'function'); return platform === 'web' ? Component({ api }) : Component(); } };
+  return { reads, writes, states, navigations, get reloads() { return reloads; }, render() { index = 0; assert.equal(typeof Component, 'function'); return platform === 'web' ? Component({ api }) : Component({ onNavigate: (tab, target) => navigations.push([tab, target]) }); } };
 }
 function button(out, platform, label) { return nodes(out).find(n => n.type === (platform === 'web' ? 'button' : 'pressable') && text(n) === label); }
 for (const platform of ['web', 'mobile']) {

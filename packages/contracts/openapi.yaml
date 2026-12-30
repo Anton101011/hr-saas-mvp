@@ -8304,6 +8304,61 @@ components:
         version:
           type: integer
           minimum: 1
+        progress:
+          description: Course activity progress; null for tasks without a course.
+          type:
+            - object
+            - 'null'
+          properties:
+            completedActivityIds:
+              type: array
+              items:
+                type: string
+            lastActivityId:
+              type:
+                - string
+                - 'null'
+          additionalProperties: true
+        courseVersion:
+          description: Published course version the task was assigned from; null for free-form tasks.
+          type:
+            - object
+            - 'null'
+          required:
+            - id
+            - courseId
+            - version
+            - title
+          properties:
+            id:
+              type: string
+              format: uuid
+            courseId:
+              type: string
+              format: uuid
+            version:
+              type: integer
+              minimum: 1
+            title:
+              type: string
+            activities:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+            certificateEnabled:
+              type: boolean
+            certificateValidityDays:
+              type:
+                - integer
+                - 'null'
+            renewalLeadDays:
+              type:
+                - integer
+                - 'null'
+        feedbackSubmitted:
+          description: Present only on the employee's own assignments.
+          type: boolean
         employee:
           $ref: '#/components/schemas/LearningEmployee'
     LearningAssignmentPage:

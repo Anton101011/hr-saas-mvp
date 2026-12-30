@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire, Module } from 'node:module';
-const require = createRequire(`${process.env.HR_WEB_TOOLS || '/tmp/hr-web-tools'}/package.json`);
-const ts = require('typescript');
+const require = createRequire(process.env.HR_WEB_TOOLS ? `${process.env.HR_WEB_TOOLS}/package.json` : new URL('../package.json', import.meta.url));
+const ts = process.env.HR_WEB_TOOLS ? require('typescript') : createRequire(import.meta.url)('../../../node_modules/typescript');
 const source = readFileSync(new URL('../components/PositionScreen.tsx', import.meta.url), 'utf8');
 function screen() {
   const grades = [{ id: 'active', code: 'G5', name: 'Senior', active: true }, { id: 'inactive', code: 'G4', name: 'Retired', active: false }];
