@@ -9,7 +9,7 @@ function screen() {
   const grades = [{ id: 'active', code: 'G5', name: 'Senior', active: true }, { id: 'inactive', code: 'G4', name: 'Retired', active: false }];
   const requests = [];
   const mod = new Module('position-screen');
-  mod.require = id => id === 'react' ? { useState: value => [value, () => {}] } : id === './workspace-api' ? {
+  mod.require = id => id === 'react' ? { useState: value => [value, () => {}] } : id === './i18n/LocaleProvider' ? { useLocale: () => ({ locale: 'zh-CN' }) } : id === './workspace-api' ? {
     formData: event => event.data,
     useWorkspaceData: (_api, route) => ({ data: route === '/positions' ? [{ id: 'p', title: 'Engineer', code: 'P1', gradeId: 'inactive' }] : route === '/organization/catalog' ? { grades } : [], loading: false, error: '' }),
   } : require(id);
