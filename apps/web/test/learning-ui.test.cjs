@@ -22,7 +22,7 @@ function setup(platform, { permissions = ['learning.read', 'learning.assign', 'l
   const remote = url => { reads.push(url); return { data: url?.startsWith('/learning-assignments/eligible-employees') ? [employee] : url && /^\/learning-assignments(\/mine)?\?/.test(url) ? data : null, loading: false, error: '', reload() {} }; };
   const api = async (...args) => { writes.push(args); if (fail) throw Error('版本已变更，请刷新'); return {}; };
   let Component;
-  if (platform === 'web') Component = load('../components/Learning.tsx', { react: hooks, './LearningManagement': { LearningManagement: () => null }, './workspace-api': { formData: event => event.values, useWorkspaceData: (_api, url) => remote(url) } }).Learning;
+  if (platform === 'web') Component = load('../components/Learning.tsx', { react: hooks, './LearningManagement': { LearningManagement: () => null }, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { formData: event => event.values, useWorkspaceData: (_api, url) => remote(url) } }).Learning;
   else {
     const C = tag => ({ children, ...props }) => React.createElement(tag, props, children);
     const native = { ScrollView: C('scroll'), Text: C('text'), View: C('view'), RefreshControl: C('refresh'), Pressable: C('button'), ActivityIndicator: C('spinner'), StyleSheet: { create: value => value } };
