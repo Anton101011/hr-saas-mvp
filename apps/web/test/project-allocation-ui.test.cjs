@@ -64,7 +64,7 @@ const state = { ...React, useState: initial => [initial, () => {}] };
 const catalogs = load('../../../packages/i18n/src/catalogs.ts').catalogs;
 const localeMock = { useLocale: () => ({ locale: 'zh-CN', t: (_locale, key, values = {}) => Object.entries(values).reduce((message, [name, value]) => message.replace(`{${name}}`, String(value)), catalogs['zh-CN'][key] ?? key), formatDate: (_locale, value) => new Date(value).toLocaleDateString('zh-CN'), formatNumber: (_locale, value) => new Intl.NumberFormat('zh-CN').format(value) }) };
 function renderSelf(platform, data) {
-  if (platform === 'web') return load('../components/MyVirtualOrganizations.tsx', { react: state, './workspace-api': { useWorkspaceData: () => ({ data, loading: false, error: '' }) } }).MyVirtualOrganizations({ api() {} });
+  if (platform === 'web') return load('../components/MyVirtualOrganizations.tsx', { './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, react: state, './workspace-api': { useWorkspaceData: () => ({ data, loading: false, error: '' }) } }).MyVirtualOrganizations({ api() {} });
   const C = tag => ({ children, ...props }) => React.createElement(tag, props, children);
   return load('../../mobile/components/MyVirtualOrganizationsScreen.tsx', { 'react-native': { ScrollView: C('scroll'), View: C('view'), Text: C('text'), RefreshControl: C('refresh') }, '../src/ui': { ui: {}, RemoteStatus: () => null }, '../src/use-remote': { useRemote: () => ({ data, loading: false, error: '', reload() {} }) }, '../src/i18n': localeMock }).MyVirtualOrganizationsScreen();
 }

@@ -14,3 +14,7 @@ test('absent optional fields become null and calendar dates remain date-only',()
  assert.deepEqual(blacklistFormInput({fullName:'Example',reason:'Documented',subjectType:'FORMER_EMPLOYEE',email:'a@example.com'}),{fullName:'Example',reason:'Documented',subjectType:'FORMER_EMPLOYEE',email:'a@example.com',phone:null,expiresOn:null});
  assert.throws(()=>blacklistFormInput({fullName:'Example',reason:'Documented',subjectType:'OTHER',email:'a@example.com',expiresOn:'2026-02-30'}),/日期/);
 });
+test('blacklist form errors follow the Portuguese UI',()=>{
+ assert.throws(()=>blacklistFormInput({fullName:'',reason:'x',subjectType:'CANDIDATE',phone:'1'},'pt-BR'),/O nome deve ter de 1 a 120 caracteres/);
+ assert.throws(()=>blacklistFormInput({fullName:'A',reason:'x',subjectType:'CANDIDATE'},'pt-BR'),/ao menos um contato/);
+});

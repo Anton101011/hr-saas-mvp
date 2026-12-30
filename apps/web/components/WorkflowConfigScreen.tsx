@@ -44,8 +44,8 @@ export function WorkflowConfigScreen({ api, mutate, busy, can }: { api: Workspac
   const reload = () => { loadRequested.current = true; setConfirmReload(false); setRevision(value => value + 1); };
   const title = (node: ApprovalNode) => node.kind === 'ORG_LEADER' ? label('组织负责人（按岗位动态解析）', 'Liderança da organização (resolvida pelo cargo vigente)') : node.kind === 'USER' ? accounts.data?.find(account => account.id === node.targetId)?.displayName || (node.targetId ? label('已配置审批人', 'Aprovador configurado') : label('待选择审批人', 'Selecione um aprovador')) : roles.data?.find(role => role.id === node.targetId)?.name || (node.targetId ? label('已配置审批角色', 'Função de aprovação configurada') : label('待选择审批角色', 'Selecione uma função de aprovação'));
   const publish = () => {
-    const problems = canvasErrors(draft); setErrors(problems); if (problems.length || !editable) return;
-    mutate(async () => { const template = await api<WorkflowTemplate>('/workflow-templates', 'PUT', canvasPayload(draft, businessType)); load(template); setRevision(value => value + 1); });
+    const problems = canvasErrors(draft, locale); setErrors(problems); if (problems.length || !editable) return;
+    mutate(async () => { const template = await api<WorkflowTemplate>('/workflow-templates', 'PUT', canvasPayload(draft, businessType, locale)); load(template); setRevision(value => value + 1); });
   };
   if (!can('workflows.templates.read')) return <p className="panel empty">{label('当前账号没有审批流程查看权限。', 'Esta conta não tem permissão para consultar fluxos de aprovação.')}</p>;
   return <section className={`workflow-designer panel ${fullscreen ? 'workflow-designer-fullscreen' : ''}`} aria-label={label('审批流程设计器', 'Editor de fluxo de aprovação')}>

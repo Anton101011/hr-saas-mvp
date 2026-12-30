@@ -8,11 +8,11 @@ function state(){return{...React,useState:initial=>[initial,()=>{}]};}
 const catalogs=load('../../../packages/i18n/src/catalogs.ts').catalogs;
 const localeMock={useLocale:()=>({locale:'zh-CN',t:(_locale,key,values={})=>Object.entries(values).reduce((message,[name,value])=>message.replace(`{${name}}`,String(value)),catalogs['zh-CN'][key]??key),formatDate:(_locale,value)=>new Date(value).toLocaleDateString('zh-CN'),formatNumber:(_locale,value)=>new Intl.NumberFormat('zh-CN').format(value)})};
 test('web self panel reads only the self endpoint and describes current catalog and HC boundary',()=>{
- const reads=[];const {MyVirtualOrganizations}=load('../components/MyVirtualOrganizations.tsx',{react:state(),'./workspace-api':{useWorkspaceData:(_api,url)=>{reads.push(url);return{data,error:'',loading:false}}}});
+ const reads=[];const {MyVirtualOrganizations}=load('../components/MyVirtualOrganizations.tsx',{'./i18n/LocaleProvider':{useLocale:()=>({locale:'zh-CN'})},react:state(),'./workspace-api':{useWorkspaceData:(_api,url)=>{reads.push(url);return{data,error:'',loading:false}}}});
  const out=MyVirtualOrganizations?.({api:async()=>{}});assert.match(text(out),/平台升级项目/);assert.match(text(out),/技术顾问/);assert.match(text(out),/当前目录/);assert.match(text(out),/不.*HC/);assert.deepEqual(reads,['/me/virtual-organizations']);
 });
 test('web distinguishes unlinked accounts from linked employees without memberships',()=>{
- for(const linked of [true,false]){const {MyVirtualOrganizations}=load('../components/MyVirtualOrganizations.tsx',{react:state(),'./workspace-api':{useWorkspaceData:()=>({data:{...data,linked,items:[]},error:'',loading:false})}});assert.match(text(MyVirtualOrganizations?.({api:async()=>{}})),linked?/暂无有效的项目或虚拟组织关系/:/尚未绑定员工档案/);}
+ for(const linked of [true,false]){const {MyVirtualOrganizations}=load('../components/MyVirtualOrganizations.tsx',{'./i18n/LocaleProvider':{useLocale:()=>({locale:'zh-CN'})},react:state(),'./workspace-api':{useWorkspaceData:()=>({data:{...data,linked,items:[]},error:'',loading:false})}});assert.match(text(MyVirtualOrganizations?.({api:async()=>{}})),linked?/暂无有效的项目或虚拟组织关系/:/尚未绑定员工档案/);}
 });
 test('mobile self page preserves scope and supports retry through the remote hook',()=>{
  const reads=[],C=tag=>({children,...props})=>React.createElement(tag,props,children);

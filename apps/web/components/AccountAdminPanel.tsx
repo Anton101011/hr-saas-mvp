@@ -30,10 +30,10 @@ export function AccountAdminPanel({ api, employeeId }: { api: WorkspaceApi; empl
     </div></div>}
     {current.data?.linked === false && <>
       <p>{label('尚未关联登录账号。', 'Nenhuma conta de login vinculada.')}</p>
-      <form className="inline-form" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }} aria-label="开通员工账号" onSubmit={event => {
+      <form className="inline-form" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }} aria-label={locale === 'pt-BR' ? 'Criar conta do colaborador' : '开通员工账号'} onSubmit={event => {
         const data = formData(event); void act(() => api<AccountCredentialResult>(`/employees/${employeeId}/account`, 'POST', { email: String(data.email ?? '').trim().toLowerCase() }));
       }}><label>{label('新账号登录邮箱', 'E-mail de login da nova conta')}<input name="email" type="email" required maxLength={254} disabled={busy} autoComplete="off" /></label><button className="primary" disabled={busy}>{label('开通本地账号', 'Criar conta local')}</button></form>
-      <form className="inline-form" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }} aria-label="查找可绑定账号" onSubmit={event => { const data = formData(event); setSelectedId(''); setSearch(String(data.search ?? '').trim()); setError(''); }}>
+      <form className="inline-form" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }} aria-label={locale === 'pt-BR' ? 'Buscar conta para vincular' : '查找可绑定账号'} onSubmit={event => { const data = formData(event); setSelectedId(''); setSearch(String(data.search ?? '').trim()); setError(''); }}>
         <label>{label('查找既有未绑定账号', 'Buscar conta existente sem vínculo')}<input name="search" maxLength={100} disabled={busy} /></label><button disabled={busy || eligible.loading}>{label('查询可绑定账号', 'Buscar contas disponíveis')}</button>
       </form>
       {eligible.loading && <p role="status">{label('正在查找可绑定账号…', 'Buscando contas disponíveis…')}</p>}{search && eligible.data?.length === 0 && <p className="empty">{label('没有可绑定的匹配账号。', 'Nenhuma conta correspondente disponível.')}</p>}
@@ -43,7 +43,7 @@ export function AccountAdminPanel({ api, employeeId }: { api: WorkspaceApi; empl
     {current.data?.account && <>
       <p>{current.data.account.displayName} · {current.data.account.email}</p><p>{label('状态：', 'Status: ')}{current.data.account.status === 'ACTIVE' ? label('在用', 'Ativa') : current.data.account.status === 'DISABLED' ? label('已停用', 'Desativada') : current.data.account.status} · {label('会话版本', 'Versão da sessão')} {current.data.account.sessionVersion} · {current.data.account.mustChangePassword ? label('下次登录必须改密', 'Troca de senha obrigatória no próximo login') : label('密码已设置', 'Senha configurada')}</p>
       <p className="muted">{label('已关联账号不能在此替换或解绑。重置密码不会恢复已停用账号。', 'Uma conta vinculada não pode ser substituída nem desvinculada aqui. Redefinir a senha não reativa uma conta desativada.')}</p>
-      <form className="inline-form" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }} aria-label="重置员工密码" onSubmit={event => {
+      <form className="inline-form" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }} aria-label={locale === 'pt-BR' ? 'Redefinir senha do colaborador' : '重置员工密码'} onSubmit={event => {
         const data = formData(event); void act(async () => {
           const reason = String(data.reason ?? '').trim(); if (!reason || reason.length > 500) throw Error(label('重置原因需填写 1 至 500 个字符。', 'Informe o motivo da redefinição (de 1 a 500 caracteres).'));
           return api<AccountCredentialResult>(`/employees/${employeeId}/account/reset-password`, 'POST', { expectedSessionVersion: current.data!.account!.sessionVersion, reason });

@@ -37,7 +37,7 @@ function self(platform, data = view, error = '') {
   const reads = [];
   let out;
   if (platform === 'web') {
-    const component = load('../components/MyCostAllocations.tsx', { react: state, './workspace-api': { useWorkspaceData: (_api, url) => { reads.push(url); return { data, loading: false, error }; } } });
+    const component = load('../components/MyCostAllocations.tsx', { './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, react: state, './workspace-api': { useWorkspaceData: (_api, url) => { reads.push(url); return { data, loading: false, error }; } } });
     assert.equal(typeof component.MyCostAllocations, 'function');
     out = component.MyCostAllocations({ api() {} });
   } else {
@@ -126,7 +126,7 @@ test('invalid complete group never sends a draft, and historical queries cannot 
 });
 test('web self refresh and mobile RemoteStatus expose retry without a write operation', () => {
   let revision = 0;
-  const web = load('../components/MyCostAllocations.tsx', { react: { ...React, useState: () => [0, value => { revision = value(0); }] }, './workspace-api': { useWorkspaceData: () => ({ data: null, loading: false, error: '暂时失败' }) } }).MyCostAllocations({ api() {} });
+  const web = load('../components/MyCostAllocations.tsx', { './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, react: { ...React, useState: () => [0, value => { revision = value(0); }] }, './workspace-api': { useWorkspaceData: () => ({ data: null, loading: false, error: '暂时失败' }) } }).MyCostAllocations({ api() {} });
   nodes(web).find(n => n.type === 'button' && text(n) === '刷新我的成本分配').props.onClick();
   assert.equal(revision, 1);
   let retries = 0;

@@ -12,3 +12,7 @@ test('invalid or reversed dates never reach the API',()=>{
  for(const data of[{from:'invalid'},{from:'2026-02-30T09:00'},{from:'2026-11-18T10:00',to:'2026-11-18T09:00'}])assert.throws(()=>auditFilters(data));
 });
 test('empty filters do not introduce undefined or identity overrides',()=>{assert.equal(auditFilters({from:'',to:'',action:'  '}),'');});
+test('audit filter errors follow the Portuguese UI',()=>{
+ assert.throws(()=>auditFilters({from:'2026-11-01'},'pt-BR'),/data e hora locais completas/);
+ assert.throws(()=>auditFilters({from:'2026-11-02T10:00',to:'2026-11-01T10:00'},'pt-BR'),/O fim deve ser posterior ao início/);
+});

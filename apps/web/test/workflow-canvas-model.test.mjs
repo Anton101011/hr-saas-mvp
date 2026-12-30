@@ -14,3 +14,4 @@ test('unknown source and a dynamic source with a stale target cannot publish',()
  assert.ok(canvasErrors({...draft,nodes:[{id:'invalid',name:'无效',kind:'UNKNOWN',targetId:'u'}]}).length);
  assert.ok(canvasErrors({...draft,nodes:[{id:'invalid',name:'无效',kind:'ORG_LEADER',targetId:'stale-user'}]}).length);
 });
+test('canvas errors follow the Portuguese UI',()=>{const errors=canvasErrors({...draft,nodes:[{...draft.nodes[0],targetId:''}]},'pt-BR');assert.ok(errors.some(e=>/Selecione o aprovador da etapa 1/.test(e)));assert.throws(()=>canvasPayload({...draft,nodes:[]},'HC_REQUEST','pt-BR'),/1 a 20 etapas/);});

@@ -32,7 +32,7 @@ test('employee actions follow authoritative per-row flags rather than flat permi
 });
 test('personal profile reads an independent self endpoint and distinguishes unlinked state', () => {
   const h = hooks(), reads = [];
-  const { MyProfile } = load('../components/MyProfile.tsx', { react: h.state, './i18n/LocaleProvider': { useLocale: () => ({ locale }) }, './workspace-api': { useWorkspaceData: (_api, url) => { reads.push(url); return { data: { linked: false, asOf: '2026-11-19T00:00:00Z', profile: null }, error: '', loading: false }; } } }); assert.equal(typeof MyProfile, 'function');
+  const { MyProfile } = load('../components/MyProfile.tsx', { react: h.state, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: (_api, url) => { reads.push(url); return { data: { linked: false, asOf: '2026-11-19T00:00:00Z', profile: null }, error: '', loading: false }; } } }); assert.equal(typeof MyProfile, 'function');
   assert.match(text(MyProfile({ api() {} })), /尚未绑定员工档案/); assert.deepEqual(reads, ['/me/profile']);
 });
 test('create uses dedicated options without organization.read, resets dated choices and omits forbidden contacts', async () => {
