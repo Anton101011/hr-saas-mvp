@@ -60,11 +60,11 @@ export function LeaveAdminConfiguration({ api, revision, refresh, timeZone, canR
     if (!/\.(csv|xlsx)$/i.test(file.name) || file.size > 2 * 1024 * 1024) { setError(L('请选择不超过 2 MB 的 CSV 或 XLSX 文件。', 'Selecione um arquivo CSV ou XLSX de até 2 MB.')); return; }
     setReadingOpeningFile(true);
     try {
-      if (/\.csv$/i.test(file.name)) setOpeningRows(parseOpeningBalanceCsv(await file.text()));
+      if (/\.csv$/i.test(file.name)) setOpeningRows(parseOpeningBalanceCsv(await file.text(), locale));
       else {
-        const bytes = new Uint8Array(await file.arrayBuffer()); rejectFormulaCells(bytes, L('余额表', 'planilha de saldos'));
+        const bytes = new Uint8Array(await file.arrayBuffer()); rejectFormulaCells(bytes, L('余额表', 'A planilha de saldos'), locale);
         const { readSheet } = await import('read-excel-file/browser');
-        setOpeningRows(parseOpeningBalanceRows(await readSheet(file, 0)));
+        setOpeningRows(parseOpeningBalanceRows(await readSheet(file, 0), locale));
       }
     } catch (failure) { setError(failure instanceof Error ? failure.message : L('无法读取余额文件。', 'Não foi possível ler o arquivo de saldos.')); }
     finally { setReadingOpeningFile(false); }

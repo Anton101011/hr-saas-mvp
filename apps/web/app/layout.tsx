@@ -6,7 +6,7 @@ import '../lib/organization-chart.css';
 
 export const metadata: Metadata = {
   title: 'Northstar HR',
-  description: '人事 SaaS 管理端',
+  description: 'Northstar HR · gestão de pessoas, ponto e folha',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -165,6 +165,9 @@ export const catalogs = {
     'auth.employee_portal': 'Portal do colaborador',
     'auth.login_progress': 'Entrando…',
     'auth.language': 'Idioma: Português (Brasil)',
+    'nav.close_navigation': 'Fechar menu de navegação', 'nav.brand_home': 'Northstar · página inicial', 'nav.language_zh': '简体中文', 'nav.page_forbidden': 'Sem acesso a esta página', 'nav.page_forbidden_hint': 'Peça ao administrador do sistema para liberar a permissão necessária.', 'nav.go_accessible_page': 'Ir para uma página disponível', 'nav.opening_workspace': 'Abrindo o espaço de trabalho…', 'nav.no_features': 'Sua conta ainda não tem funcionalidades liberadas', 'nav.no_features_hint': 'Peça ao administrador do sistema para configurar suas funções ou permissões do cargo.',
+    'session.saved': 'Salvo. Dados atualizados.', 'session.failed': 'Não foi possível concluir a operação', 'session.login_failed': 'Não foi possível entrar', 'session.logged_out': 'Você saiu do sistema', 'session.relogin_to_change_password': 'Entre novamente para alterar a senha.', 'session.password_result_invalid': 'Não foi possível confirmar a troca de senha. Entre novamente para verificar.', 'session.password_updated': 'Senha atualizada. Entre novamente.', 'session.refreshed': 'Dados e permissões atualizados.',
+    'password.set_title': 'Defina uma nova senha', 'password.set_hint': 'No primeiro acesso ou após redefinição, crie sua própria senha e entre novamente.',
   },
   'zh-CN': {
     'api.error.validation': '请检查填写内容后重试。', 'api.error.unauthenticated': '登录状态已失效，请重新登录。', 'api.error.forbidden': '你没有权限执行此操作。', 'api.error.not_found': '未找到该记录，或你无权查看。', 'api.error.conflict': '数据已发生变化，请刷新后重试。', 'api.error.rate_limited': '请求过于频繁，请稍后重试。', 'api.error.internal': '暂时无法完成请求，请稍后重试。', 'api.error.request': '无法处理此请求。', 'api.error.network': '无法连接服务器，请检查网络连接。', 'api.error.timeout': '请求超时，请刷新后重试。', 'api.error.session_changed': '登录会话已变化，请刷新页面后重试。',
@@ -332,6 +335,9 @@ export const catalogs = {
     'auth.employee_portal': '员工工作台',
     'auth.login_progress': '正在登录…',
     'auth.language': '语言：简体中文',
+    'nav.close_navigation': '关闭导航遮罩', 'nav.brand_home': 'Northstar 工作空间', 'nav.language_zh': '简体中文', 'nav.page_forbidden': '暂无此页面权限', 'nav.page_forbidden_hint': '请联系系统管理员分配相应权限。', 'nav.go_accessible_page': '进入可访问页面', 'nav.opening_workspace': '正在打开工作空间…', 'nav.no_features': '账号尚未分配功能权限', 'nav.no_features_hint': '请联系系统管理员配置角色或岗位权限。',
+    'session.saved': '已保存，数据已刷新。', 'session.failed': '操作失败', 'session.login_failed': '登录失败', 'session.logged_out': '已退出登录', 'session.relogin_to_change_password': '请重新登录后修改密码。', 'session.password_result_invalid': '密码修改结果无效，请重新登录确认。', 'session.password_updated': '密码已更新，请重新登录。', 'session.refreshed': '已刷新数据与权限。',
+    'password.set_title': '设置新密码', 'password.set_hint': '首次登录或密码重置后，请先设置自己的密码，然后重新登录。',
   },
 } as const;
 

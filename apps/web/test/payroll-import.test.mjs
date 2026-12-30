@@ -28,3 +28,13 @@ test('payroll workbook rejects invalid amount precision and formula cells', () =
   const workbook = zipSync({ 'xl/worksheets/sheet1.xml': new TextEncoder().encode('<worksheet><sheetData><row><c r="A1"><f>1+1</f><v>2</v></c></row></sheetData></worksheet>') });
   assert.throws(() => rejectFormulaCells(workbook), /不能包含公式/);
 });
+
+test('payroll workbook errors follow the Portuguese UI', () => {
+  const required = ['employee_no', 'period', 'currency', 'net_amount'];
+  assert.throws(() => parsePayrollRows([['employee_no', 'period', 'currency']], 'pt-BR'), /deve conter as colunas/);
+  assert.throws(() => parsePayrollRows([required, ['E1', '2026/11', 'BRL', 10]], 'pt-BR'), /Linha 2: period deve estar no formato AAAA-MM/);
+  assert.throws(() => parsePayrollRows([required, ['E1', '2026-11', 'BRL', '1.001']], 'pt-BR'), /Linha 2: net_amount deve ser um valor/);
+  assert.throws(() => parsePayrollRows([required, ['E1', '2026-11', 'BRL', 10], ['E2', '2026-12', 'BRL', 11]], 'pt-BR'), /uma única competência/);
+  const workbook = zipSync({ 'xl/worksheets/sheet1.xml': new TextEncoder().encode('<worksheet><sheetData><row><c r="A1"><f>1+1</f><v>2</v></c></row></sheetData></worksheet>') });
+  assert.throws(() => rejectFormulaCells(workbook, undefined, 'pt-BR'), /A planilha da folha não pode conter fórmulas/);
+});

@@ -68,8 +68,8 @@ export function Payroll({ api, userId, canImport, canPublish, canReadSelf, canSa
     if (!/\.xlsx$/i.test(file.name) || file.size > 10 * 1024 * 1024) { setError(label('invalid_file')); return; }
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      rejectFormulaCells(bytes);
-      setPayload(parsePayrollRows(await readSheet(file, 0)));
+      rejectFormulaCells(bytes, undefined, locale);
+      setPayload(parsePayrollRows(await readSheet(file, 0), locale));
     } catch (failure) { setError(failure instanceof Error ? failure.message : label('sheet_error')); }
   };
   const previewImport = () => payload && void act(async () => { setPreview(await api<Preview>('/payroll-batches/preview', 'POST', payload)); }, label('preview_updated'));

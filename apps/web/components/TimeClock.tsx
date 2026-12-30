@@ -163,8 +163,10 @@ function Days({ api, L, act, busy, revision, can, locale }: Shared) {
   </>;
 }
 
+/** Fixed on purpose: only formatToParts digits are read, never shown, so the output must not vary with the UI language. */
+const PARTS_LOCALE = 'en-US';
 /** Wall-clock "YYYY-MM-DDTHH:mm" of an instant in `zone` (the employee's, which may differ from the browser's). */
-const zoneInput = (value: string | number, zone: string): string => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(value)).map(part => [part.type, part.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; };
+const zoneInput = (value: string | number, zone: string): string => { const p = Object.fromEntries(new Intl.DateTimeFormat(PARTS_LOCALE, { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(value)).map(part => [part.type, part.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; };
 /** Instant (ISO, UTC) of a wall-clock "YYYY-MM-DDTHH:mm" in `zone`; the second pass settles DST edges. */
 const zoneInstant = (local: string, zone: string): string => {
   const wall = Date.parse(`${local}:00Z`);
@@ -449,7 +451,7 @@ function TotvsLayout({ api, L, act, busy, revision }: Pick<Shared, 'api' | 'L' |
       <button className="primary" disabled={busy}>{L('save')}</button></form></details>;
 }
 
-function Periods({ api, L, act, busy, revision, can, editable }: Shared & { editable: boolean }) {
+function Periods({ api, L, act, busy, revision, can, editable, locale }: Shared & { editable: boolean }) {
   const list = useWorkspaceData<AttendancePeriod[]>(api, '/time/periods', revision);
   const [summary, setSummary] = useState<{ period: AttendancePeriod; items: SummaryItem[] } | null>(null);
   const [acks, setAcks] = useState<TimesheetStatus | null>(null);
@@ -475,7 +477,7 @@ function Periods({ api, L, act, busy, revision, can, editable }: Shared & { edit
       </td></tr>)}</tbody></table></div>
     {acks && <><h3>{L('ts_status')} · {acks.period.code}</h3><div className="chart-toolbar">{(['DISPUTED', 'STALE', 'PENDING', 'AGREED'] as const).map(state => <button key={state} disabled={busy} onClick={() => void act(async () => { const result = await api<TimesheetStatus>(`/time/periods/${acks.period.id}/timesheets?state=${state}`); setAcks(result); return L('ts_counts', result.counts); })}>{L(`ts_${state}`)} ({acks.counts[state === 'DISPUTED' ? 'disputed' : state === 'STALE' ? 'stale' : state === 'PENDING' ? 'pending' : 'agreed']})</button>)}
       {can('attendance.close_period') && acks.counts.pending + acks.counts.stale > 0 && <button className="primary" disabled={busy} onClick={() => void act(async () => L('ts_reminded', (await api<{ notified: number }>(`/time/periods/${acks.period.id}/timesheets/remind`, 'POST', {})))) }>{L('ts_remind', { count: acks.counts.pending + acks.counts.stale })}</button>}</div><div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('status')}</th><th>{L('ts_comment')}</th><th>{L('ts_at')}</th></tr></thead>
-      <tbody>{acks.items.map(item => <tr key={item.employee.id}><td>{item.employee.employeeNo} · {item.employee.fullName}</td><td>{L(`ts_${item.state}`)}</td><td>{item.comment ?? ''}</td><td>{item.ackedAt ? new Date(item.ackedAt).toLocaleString() : '—'}</td></tr>)}</tbody></table></div></>}
+      <tbody>{acks.items.map(item => <tr key={item.employee.id}><td>{item.employee.employeeNo} · {item.employee.fullName}</td><td>{L(`ts_${item.state}`)}</td><td>{item.comment ?? ''}</td><td>{item.ackedAt ? new Date(item.ackedAt).toLocaleString(locale) : '—'}</td></tr>)}</tbody></table></div></>}
     {summary && <><h3>{L('summary')} · {summary.period.code}</h3><div className="table-scroll"><table><thead><tr><th>{L('employee')}</th><th>{L('worked')}</th><th>{L('overtime')}</th><th>{L('night')}</th><th>{L('rest_work')}</th><th>{L('absence')}</th><th>{L('late')}</th><th>{L('interjornada')}</th><th>{L('suppressed_break')}</th><th>{L('absent_days')}</th><th>{L('dsr_loss')}</th><th>{L('missing_days')}</th><th>{L('rule_set')}</th><th>{L('pay_overtime')}</th><th>{L('pay_overtime_tier2')}</th><th>{L('pay_rest_day')}</th><th>{L('banked')}</th><th>{L('bank_debited')}</th><th>{L('bank_payout')}</th><th>{L('unpaid_shortfall')}</th><th>{L('balance')}</th><th>{L('unauthorized_days')}</th></tr></thead>
       <tbody>{summary.items.map(item => <tr key={item.employee.id}><td>{item.employee.employeeNo} · {item.employee.fullName}</td><td>{formatMinutes(item.workedMinutes)}</td><td>{formatMinutes(item.overtimeMinutes)}</td><td>{formatMinutes(item.nightReducedMinutes)}</td><td>{formatMinutes(item.restDayWorkMinutes)}</td><td>{formatMinutes(item.absenceMinutes)}</td><td>{formatMinutes(item.lateMinutes)}</td><td>{formatMinutes(item.interjornadaDeficitMinutes)}</td><td>{formatMinutes(item.suppressedBreakMinutes)}</td><td>{item.absentDays}</td><td>{item.dsrLossWeeks}</td><td>{item.missingMarkDays}</td>
         <td>{item.ruleSetCode}</td><td>{formatMinutes(item.payOvertimeMinutes)}</td><td>{formatMinutes(item.payOvertimeTier2Minutes)}</td><td>{formatMinutes(item.payRestDayMinutes)}</td><td>{item.timeBankMode === 'NONE' ? L('none') : formatMinutes(item.bankedMinutes)}</td><td>{item.timeBankMode === 'NONE' ? L('none') : formatMinutes(item.bankDebitedMinutes)}</td><td>{item.timeBankMode === 'NONE' ? L('none') : formatMinutes(item.bankPayoutMinutes)}</td><td>{formatMinutes(item.unpaidShortfallMinutes)}</td><td>{item.timeBankMode === 'NONE' ? L('none') : formatMinutes(item.bankBalanceMinutes)}</td><td>{item.unauthorizedOvertimeDays}</td></tr>)}</tbody></table></div></>}

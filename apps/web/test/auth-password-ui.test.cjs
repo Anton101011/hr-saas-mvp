@@ -7,6 +7,7 @@ function load(relative, overrides = {}) {
   const actual = mod.require.bind(mod); mod.require = name => overrides[name] ?? actual(name);
   mod._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: 1, target: 9, jsx: 4 } }).outputText, filename); return mod.exports;
 }
+function webLocale(locale) { const catalogs = load('../../../packages/i18n/src/catalogs.ts').catalogs; return { useLocale: () => ({ locale, setLocale() {}, t: (current, key) => catalogs[current][key] ?? key }) }; }
 function harness() {
   let index = 0, refIndex = 0; const states = [], refs = [];
   return { states, hooks: { ...React, useState(initial) { const i = index++; if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial; return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; }, useRef(initial) { const i = refIndex++; refs[i] ||= { current: initial }; return refs[i]; }, useCallback: fn => fn, useMemo: fn => fn(), useEffect() {} }, render(fn) { index = 0; refIndex = 0; return fn(); } };
@@ -43,7 +44,7 @@ test('mobile limited login has no business api/context and clears limited token 
 });
 test('web password form validates confirmation without inventing a complexity rule', async () => {
   const h = harness(), calls = [];
-  const Component = load('../components/WorkspacePasswordChange.tsx', { react: h.hooks, './workspace-api': { formData: event => event.values } }).WorkspacePasswordChange;
+  const Component = load('../components/WorkspacePasswordChange.tsx', { react: h.hooks, './i18n/LocaleProvider': webLocale('zh-CN'), './workspace-api': { formData: event => event.values } }).WorkspacePasswordChange;
   assert.equal(typeof Component, 'function');
   function nodes(n) { return !n || typeof n !== 'object' ? [] : Array.isArray(n) ? n.flatMap(nodes) : [n, ...nodes(n.props?.children)]; }
   let out = h.render(() => Component({ changePassword: async (...args) => calls.push(args), cancel() {} }));
@@ -101,6 +102,6 @@ test('mobile ordinary session uses ACCESS for the same password change flow', as
   assert.equal(calls.at(-1).token, 'normal-mobile'); const out = h.render(() => Component({ children: null })); assert.equal(out.props.value.context, null); assert.equal(out.props.value.api, null);
 });
 test('web ordinary password form is compact for a drawer', () => {
-  const h = harness(), Component = load('../components/WorkspacePasswordChange.tsx', { react: h.hooks, './workspace-api': {} }).WorkspacePasswordChange;
+  const h = harness(), Component = load('../components/WorkspacePasswordChange.tsx', { react: h.hooks, './i18n/LocaleProvider': webLocale('zh-CN'), './workspace-api': {} }).WorkspacePasswordChange;
   const out = Component({ force: false, changePassword() {}, cancel() {} }); assert.notEqual(out.type, 'main'); assert.notEqual(out.props.className, 'login-shell');
 });

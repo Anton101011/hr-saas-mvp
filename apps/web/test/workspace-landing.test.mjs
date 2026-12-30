@@ -10,8 +10,8 @@ test('organization admins retain organization landing and accounts without grant
 });
 
 test('people and recruiting menus follow their own permissions',()=>{
- assert.equal(navigation.routeMetadata('/people')?.title,'员工档案');
- assert.equal(navigation.routeMetadata('/recruiting')?.title,'招聘与录用');
+ assert.equal(navigation.routeMetadata('/people')?.titleKey,'nav.people');
+ assert.equal(navigation.routeMetadata('/recruiting')?.titleKey,'nav.recruiting');
  assert.equal(navigation.defaultWorkspacePath(p=>p==='employees.read'),'/people');
  assert.equal(navigation.defaultWorkspacePath(p=>p==='recruiting.read'),'/recruiting');
 });
