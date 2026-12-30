@@ -996,6 +996,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/leave-requests/{requestId}/attachment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The request's supporting document, for its employee, an approver assigned to it, or leave.read over the employee. */
+        get: operations["getLeaveAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/leave-requests/{requestId}/withdraw": {
         parameters: {
             query?: never;
@@ -4539,6 +4556,8 @@ export interface components {
             active: boolean;
             /** @enum {string} */
             unit: "WORKDAY" | "HALF_DAY" | "HOUR";
+            /** @description Requests of this type must carry a supporting document (atestado). */
+            requiresAttachment?: boolean;
             version: number;
         };
         LeaveBalanceImportRow: {
@@ -4701,6 +4720,13 @@ export interface components {
             /** Format: date-time */
             endAt: string;
             reason: string;
+            attachment?: components["schemas"]["LeaveAttachmentInput"];
+        };
+        /** @description Supporting document, base64 JPEG/PNG/PDF of 1 KB to 2 MB; the bytes must match the type. */
+        LeaveAttachmentInput: {
+            /** @enum {string} */
+            mime: "image/jpeg" | "image/png" | "application/pdf";
+            data: string;
         };
         LeaveRequest: {
             /** Format: uuid */
@@ -4713,6 +4739,10 @@ export interface components {
             endAt: string;
             reason: string;
             leaveTypeName: string;
+            attachment?: {
+                mime?: string;
+                size?: number;
+            } | null;
             leaveTypeNameSnapshot: string | null;
             /** @enum {string|null} */
             leaveUnit: "WORKDAY" | "HALF_DAY" | "HOUR" | null;
@@ -9221,6 +9251,7 @@ export interface operations {
                     name: string;
                     /** @enum {string} */
                     unit?: "WORKDAY" | "HALF_DAY" | "HOUR";
+                    requiresAttachment?: boolean;
                 };
             };
         };
@@ -9251,6 +9282,7 @@ export interface operations {
                     expectedVersion: number;
                     name?: string;
                     active?: boolean;
+                    requiresAttachment?: boolean;
                 };
             };
         };
@@ -9723,6 +9755,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LeaveRequest"];
                 };
+            };
+        };
+    };
+    getLeaveAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The document bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "application/pdf": unknown;
+                };
+            };
+            /** @description Not the employee, an assigned approver or a leave reader in scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No document */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

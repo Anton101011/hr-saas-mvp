@@ -73,11 +73,13 @@ export class LeaveTypeInput {
   @IsString() @Matches(/\S/) @MaxLength(40) code!: string;
   @IsString() @Matches(/\S/) @MaxLength(120) name!: string;
   @IsOptional() @IsIn(['WORKDAY', 'HALF_DAY', 'HOUR']) unit?: 'WORKDAY' | 'HALF_DAY' | 'HOUR';
+  @IsOptional() @IsBoolean() requiresAttachment?: boolean;
 }
 export class LeaveTypeUpdateInput {
   @IsInt() @Min(1) expectedVersion!: number;
   @ValidateIf((_, value) => value !== undefined) @IsString() @Matches(/\S/) @MaxLength(120) name?: string;
   @ValidateIf((_, value) => value !== undefined) @IsBoolean() active?: boolean;
+  @ValidateIf((_, value) => value !== undefined) @IsBoolean() requiresAttachment?: boolean;
 }
 export class LeaveBalanceAdjustmentInput {
   @IsUUID('4') employeeId!: string;
@@ -118,11 +120,17 @@ export class AttendanceListQuery {
   @IsOptional() @IsIn(['true', 'false']) mine?: string;
   @IsOptional() @IsUUID('4') employeeId?: string;
 }
+/** Supporting document (atestado): base64 JPEG, PNG or PDF, at most 2 MB once decoded. */
+export class LeaveAttachmentInput {
+  @IsIn(['image/jpeg', 'image/png', 'application/pdf']) mime!: string;
+  @IsString() @MaxLength(2_800_000) data!: string;
+}
 export class LeaveInput {
   @IsUUID('4') leaveTypeId!: string;
   @IsString() startAt!: string;
   @IsString() endAt!: string;
   @IsString() @Matches(/\S/) @MaxLength(1000) reason!: string;
+  @IsOptional() @ValidateNested() @Type(() => LeaveAttachmentInput) attachment?: LeaveAttachmentInput;
 }
 export class CorrectionInput {
   @IsString() workDate!: string;

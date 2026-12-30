@@ -1195,6 +1195,8 @@ model LeaveType {
   name     String
   active   Boolean @default(true)
   unit     LeaveUnit @default(WORKDAY)
+  /// Atestado médico etc.: requests of this type must carry a document.
+  requiresAttachment Boolean @default(false)
   version  Int @default(1)
   tenant   Tenant @relation(fields: [tenantId], references: [id])
   requests LeaveRequest[]
@@ -1228,10 +1230,27 @@ model LeaveRequest {
   policyVersion LeavePolicyVersion? @relation("LeaveRequestPolicy", fields: [tenantId, policyVersionId], references: [tenantId, id])
   calendarVersion WorkCalendarVersion? @relation("LeaveRequestCalendar", fields: [tenantId, calendarVersionId], references: [tenantId, id])
   balanceEntries LeaveBalanceEntry[]
+  attachment LeaveAttachment?
 
   @@index([tenantId, employeeId, startAt])
   @@index([tenantId, status, createdAt])
   @@unique([tenantId, id])
+}
+
+/// Supporting document of a leave request (atestado médico photo or PDF), kept with the request for audits.
+model LeaveAttachment {
+  id               String @id @default(uuid()) @db.Uuid
+  tenantId         String @db.Uuid
+  leaveRequestId   String @db.Uuid
+  content          Bytes
+  mime             String
+  size             Int
+  sha256           String
+  uploadedByUserId String @db.Uuid
+  createdAt        DateTime @default(now())
+  leaveRequest     LeaveRequest @relation(fields: [tenantId, leaveRequestId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, leaveRequestId])
 }
 
 model WorkCalendar {

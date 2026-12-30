@@ -15,12 +15,20 @@ import { AttendanceListQuery, AttendanceSettingsInput, CorrectionInput, LeaveBal
 
 type Tx = Prisma.TransactionClient;
 const employeeSelect = { id: true, employeeNo: true, fullName: true, orgUnitId: true, positionId: true } as const;
-const typeSelect = { id: true, code: true, name: true, unit: true, active: true, version: true } as const;
-const leaveSelect = { id: true, employeeId: true, leaveTypeId: true, leaveTypeNameSnapshot: true, policyVersionId: true, calendarVersionId: true, leaveUnit: true, leaveUnits: true, leaveType: { select: { name: true } }, startAt: true, endAt: true, reason: true, status: true, workflowId: true, createdAt: true, employee: { select: employeeSelect } } as const;
+const typeSelect = { id: true, code: true, name: true, unit: true, requiresAttachment: true, active: true, version: true } as const;
+const leaveSelect = { id: true, employeeId: true, leaveTypeId: true, leaveTypeNameSnapshot: true, policyVersionId: true, calendarVersionId: true, leaveUnit: true, leaveUnits: true, leaveType: { select: { name: true } }, startAt: true, endAt: true, reason: true, status: true, workflowId: true, createdAt: true, employee: { select: employeeSelect }, attachment: { select: { mime: true, size: true } } } as const;
 const correctionSelect = { id: true, employeeId: true, workDate: true, requestedAt: true, markId: true, businessTimeZone: true, reason: true, status: true, workflowId: true, createdAt: true, employee: { select: employeeSelect } } as const;
 type LeaveRow = Prisma.LeaveRequestGetPayload<{ select: typeof leaveSelect }>;
+const DOCUMENT_MAGIC: Record<string, number[]> = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47], 'application/pdf': [0x25, 0x50, 0x44, 0x46] };
+/** Decodes an uploaded atestado and checks that its bytes are what its type claims (1 KB – 2 MB). */
+export function leaveDocument(input: { mime: string; data: string }): { mime: string; content: Buffer; size: number; sha256: string } {
+  const content = Buffer.from(input.data, 'base64'), magic = DOCUMENT_MAGIC[input.mime];
+  if (!magic || content.length < 1000 || content.length > 2_000_000) throw new BadRequestException('Document must be a JPEG, PNG or PDF between 1 KB and 2 MB');
+  if (!magic.every((byte, index) => content[index] === byte)) throw new BadRequestException('Document content does not match its type');
+  return { mime: input.mime, content, size: content.length, sha256: createHash('sha256').update(content).digest('hex') };
+}
 type CorrectionRow = Prisma.AttendanceCorrectionGetPayload<{ select: typeof correctionSelect }>;
-const publicLeave = (row: LeaveRow) => ({ id: row.id, leaveTypeId: row.leaveTypeId, leaveTypeName: row.leaveTypeNameSnapshot ?? row.leaveType.name, leaveTypeNameSnapshot: row.leaveTypeNameSnapshot, leaveUnit: row.leaveUnit, leaveUnits: row.leaveUnits?.toString() ?? null, startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString(), reason: row.reason, status: row.status, workflowId: row.workflowId, createdAt: row.createdAt.toISOString(), employee: publicEmployee(row.employee) });
+const publicLeave = (row: LeaveRow) => ({ id: row.id, leaveTypeId: row.leaveTypeId, leaveTypeName: row.leaveTypeNameSnapshot ?? row.leaveType.name, leaveTypeNameSnapshot: row.leaveTypeNameSnapshot, leaveUnit: row.leaveUnit, leaveUnits: row.leaveUnits?.toString() ?? null, startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString(), reason: row.reason, status: row.status, workflowId: row.workflowId, createdAt: row.createdAt.toISOString(), employee: publicEmployee(row.employee), attachment: row.attachment ? { mime: row.attachment.mime, size: row.attachment.size } : null });
 const publicCorrection = (row: CorrectionRow) => ({ id: row.id, workDate: row.workDate.toISOString().slice(0, 10), markId: row.markId, requestedAt: row.requestedAt.toISOString(), businessTimeZone: row.businessTimeZone, reason: row.reason, status: row.status, workflowId: row.workflowId, createdAt: row.createdAt.toISOString(), employee: publicEmployee(row.employee) });
 function booleanQuery(value: unknown, name: string): boolean {
   if (value === undefined || value === 'false') return false;
@@ -68,15 +76,15 @@ export class AttendanceService {
   async createLeaveType(actor: ActorContext, input: LeaveTypeInput) {
     this.hq(actor);
     return this.prisma.$transaction(async tx => {
-      const row = await tx.leaveType.create({ data: { tenantId: actor.tenantId, code: input.code.trim(), name: input.name.trim(), unit: input.unit ?? 'WORKDAY' }, select: typeSelect });
+      const row = await tx.leaveType.create({ data: { tenantId: actor.tenantId, code: input.code.trim(), name: input.name.trim(), unit: input.unit ?? 'WORKDAY', requiresAttachment: input.requiresAttachment ?? false }, select: typeSelect });
       await this.audit(tx, actor, 'leave-type.create', 'leave_type', row.id, row); return row;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
   async updateLeaveType(actor: ActorContext, id: string, input: LeaveTypeUpdateInput) {
     this.hq(actor);
-    if (input.name === undefined && input.active === undefined) throw new BadRequestException('Provide a name or active state');
+    if (input.name === undefined && input.active === undefined && input.requiresAttachment === undefined) throw new BadRequestException('Provide a name, active state or attachment rule');
     return this.prisma.$transaction(async tx => {
-      const claimed = await tx.leaveType.updateMany({ where: { tenantId: actor.tenantId, id, version: input.expectedVersion }, data: { ...(input.name !== undefined ? { name: input.name.trim() } : {}), ...(input.active !== undefined ? { active: input.active } : {}), version: { increment: 1 } } });
+      const claimed = await tx.leaveType.updateMany({ where: { tenantId: actor.tenantId, id, version: input.expectedVersion }, data: { ...(input.name !== undefined ? { name: input.name.trim() } : {}), ...(input.active !== undefined ? { active: input.active } : {}), ...(input.requiresAttachment !== undefined ? { requiresAttachment: input.requiresAttachment } : {}), version: { increment: 1 } } });
       if (!claimed.count) throw new ConflictException('Leave type changed or is unavailable; refresh and retry');
       const row = await tx.leaveType.findFirstOrThrow({ where: { tenantId: actor.tenantId, id }, select: typeSelect });
       await this.audit(tx, actor, 'leave-type.update', 'leave_type', id, row); return row;
@@ -255,10 +263,12 @@ export class AttendanceService {
   async createLeave(actor: ActorContext, input: LeaveInput) {
     const startAt = parseTimestamp(input.startAt), endAt = parseTimestamp(input.endAt);
     if (endAt <= startAt) throw new BadRequestException('Leave end must follow its start');
+    const document = input.attachment ? leaveDocument(input.attachment) : null;
     return this.prisma.$transaction(async tx => {
       const employee = await this.selfEmployee(tx, actor);
       const type = await tx.leaveType.findFirst({ where: { tenantId: actor.tenantId, id: input.leaveTypeId, active: true }, select: typeSelect });
       if (!type) throw new BadRequestException('An active tenant leave type is required');
+      if (type.requiresAttachment && !document) throw new BadRequestException('This leave type requires a supporting document (atestado)');
       const policies = await tx.leavePolicyVersion.findMany({ where: { tenantId: actor.tenantId, leaveTypeId: type.id, status: 'PUBLISHED' }, include: { calendarVersion: { include: { holidays: { select: { date: true } } } } } });
       const companyZone = (await this.readSettings(tx, actor.tenantId)).timeZone;
       const leaveEndInclusive = new Date(endAt.getTime() - 1);
@@ -290,10 +300,21 @@ export class AttendanceService {
         if (Number(balance._sum.delta ?? 0) < units) throw new ConflictException('Insufficient leave balance');
         await tx.leaveBalanceEntry.create({ data: { tenantId: actor.tenantId, employeeId: employee.id, leaveTypeId: type.id, unit: policy.unit, requestId: row.id, policyVersionId: policy.id, kind: 'RESERVATION', delta: new Prisma.Decimal(-units), idempotencyKey: `leave:${row.id}:reserve`, sourceType: 'LEAVE_REQUEST', sourceId: row.id, actorUserId: actor.userId } });
       }
+      if (document) await tx.leaveAttachment.create({ data: { tenantId: actor.tenantId, leaveRequestId: row.id, uploadedByUserId: actor.userId, ...document, content: new Uint8Array(document.content) } });
       const workflow = await this.workflows.startInTransaction(tx, actor, 'LEAVE_REQUEST', row.id);
       const result = await tx.leaveRequest.update({ where: { id: row.id }, data: { workflowId: workflow.id }, select: leaveSelect });
       await this.audit(tx, actor, 'leave.create', 'leave_request', row.id, { workflowId: workflow.id }); return publicLeave(result);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+  /** The request's supporting document, for its employee, an approver assigned to it, or leave.read over the employee. */
+  async leaveAttachment(actor: ActorContext, id: string): Promise<{ mime: string; content: Buffer; sha256: string }> {
+    const request = await this.prisma.leaveRequest.findFirst({ where: { tenantId: actor.tenantId, id }, select: { employeeId: true, workflowId: true, attachment: { select: { mime: true, content: true, sha256: true } } } });
+    if (!request?.attachment) throw new NotFoundException('No document for this leave request');
+    const own = request.employeeId === actor.employeeId;
+    const approver = !own && !!request.workflowId && !!await this.prisma.workflowTask.findFirst({ where: { tenantId: actor.tenantId, instanceId: request.workflowId, assigneeUserId: actor.userId }, select: { id: true } });
+    const scoped = !own && !approver && rolesForPermission(actor.roles, 'leave.read').length > 0 && !!await this.prisma.employee.findFirst({ where: { AND: [await this.scopes.where(actor, 'leave.read'), { tenantId: actor.tenantId, id: request.employeeId }] }, select: { id: true } });
+    if (!own && !approver && !scoped) throw new ForbiddenException('Not allowed to see this document');
+    return { mime: request.attachment.mime, content: Buffer.from(request.attachment.content), sha256: request.attachment.sha256 };
   }
   async createCorrection(actor: ActorContext, input: CorrectionInput) {
     const requestedAt = parseTimestamp(input.requestedAt);

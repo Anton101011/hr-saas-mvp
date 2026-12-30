@@ -157,8 +157,8 @@ export class WorkflowService {
         break;
       }
       case BusinessType.LEAVE_REQUEST: {
-        const request = await this.prisma.leaveRequest.findFirst({ where, select: { startAt: true, endAt: true, reason: true, leaveTypeNameSnapshot: true, leaveType: { select: { name: true } } } });
-        business = request ? { startAt: request.startAt, endAt: request.endAt, reason: request.reason, leaveType: { name: request.leaveTypeNameSnapshot ?? request.leaveType.name } } : null;
+        const request = await this.prisma.leaveRequest.findFirst({ where, select: { startAt: true, endAt: true, reason: true, leaveTypeNameSnapshot: true, leaveType: { select: { name: true } }, attachment: { select: { mime: true, size: true } } } });
+        business = request ? { startAt: request.startAt, endAt: request.endAt, reason: request.reason, leaveType: { name: request.leaveTypeNameSnapshot ?? request.leaveType.name }, attachment: request.attachment } : null;
         break;
       }
       case BusinessType.ATTENDANCE_CORRECTION:

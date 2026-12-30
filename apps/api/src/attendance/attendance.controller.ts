@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedOnly, CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import { ActorContext } from '../auth/auth.types';
@@ -58,6 +59,12 @@ export class AttendanceController {
   leaves(@CurrentActor() actor: ActorContext, @Query() query: AttendanceListQuery) { return this.attendance.leaves(actor, query); }
   @Post('leave-requests') @RequirePermissions('leave.create')
   createLeave(@CurrentActor() actor: ActorContext, @Body() input: LeaveInput) { return this.attendance.createLeave(actor, input); }
+  @Get('leave-requests/:id/attachment') @AuthenticatedOnly() @Header('Cache-Control', 'private, no-store')
+  async leaveAttachment(@CurrentActor() actor: ActorContext, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Res() response: Response) {
+    const file = await this.attendance.leaveAttachment(actor, id);
+    response.setHeader('Content-Type', file.mime); response.setHeader('X-Content-Type-Options', 'nosniff'); response.setHeader('Content-Disposition', `inline; filename="atestado-${file.sha256.slice(0, 8)}.${file.mime === 'application/pdf' ? 'pdf' : file.mime === 'image/png' ? 'png' : 'jpg'}"`);
+    response.end(file.content);
+  }
   @Post('leave-requests/:id/withdraw') @HttpCode(200) @RequirePermissions('leave.create')
   withdrawLeave(@CurrentActor() actor: ActorContext, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string) { return this.attendance.withdrawLeave(actor, id); }
   @Get('attendance/corrections') @RequirePermissions('attendance.read')

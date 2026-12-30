@@ -5,6 +5,7 @@ import { useRemote } from '../src/use-remote';
 import { useSession } from '../src/session';
 import { Action, RemoteStatus, ui } from '../src/ui';
 import { useLocale } from '../src/i18n';
+import { pickDocument, type PickedDocument } from '../src/pick-document';
 
 type Section = 'leave' | 'correction';
 const statuses: Record<string, string> = { PENDING: 'attendance.pending', APPROVED: 'attendance.approved', REJECTED: 'attendance.rejected', WITHDRAWN: 'attendance.withdrawn' };
@@ -33,6 +34,7 @@ export function AttendanceScreen({ initialSection = 'leave' }: { initialSection?
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [document, setDocument] = useState<PickedDocument | null>(null);
   const [input, setInput] = useState({ leaveTypeId: '', startAt: '', endAt: '', leaveReason: '', workDate: '', requestedAt: '', correctionReason: '' });
   const employeeId = context?.user.employeeId;
   const can = (code: string) => !!context?.permissionCodes.includes(code);
@@ -70,12 +72,14 @@ export function AttendanceScreen({ initialSection = 'leave' }: { initialSection?
       {ownBalance.data?.linked === false && <Text style={ui.subtitle}>{t(locale, 'leave.unlinked')}</Text>}
       {can('leave.create') && <View style={ui.card}><Text style={ui.section}>{t(locale, 'attendance.request_leave')}</Text><Text style={ui.label}>{t(locale, 'leave.leave_type')}</Text>{types.data?.filter(type => type.active).map(type => <Action key={type.id} title={t(locale, 'attendance.leave_type_option', { type: type.name })} secondary={input.leaveTypeId !== type.id} disabled={busy} onPress={() => update('leaveTypeId', type.id)} />)}<Text style={ui.subtitle}>{t(locale, 'attendance.selected_leave', { type: types.data?.find(type => type.id === input.leaveTypeId)?.name ?? t(locale, 'attendance.choose_leave') })}</Text>
         {field(t(locale, 'attendance.start_local'), 'startAt', 'YYYY-MM-DDTHH:mm')}{field(t(locale, 'attendance.end_local'), 'endAt', 'YYYY-MM-DDTHH:mm')}{field(t(locale, 'leave.reason'), 'leaveReason')}
+        <Action title={document ? `✓ ${document.name}` : t(locale, 'leave.attachment')} secondary disabled={busy} onPress={() => { setError(''); pickDocument().then(setDocument, () => setError(t(locale, 'leave.attachment_too_big'))); }} />
+        {types.data?.some(type => type.active && type.requiresAttachment) && <Text style={ui.subtitle}>{t(locale, 'leave.attachment_required', { types: types.data.filter(type => type.active && type.requiresAttachment).map(type => type.name).join(', ') })}</Text>}
         <Action title={t(locale, 'attendance.submit_leave')} disabled={busy || !employeeId || !input.leaveTypeId} onPress={() => act(async () => {
           const translate = (key: string) => t(locale, key);
           const startAt = attendanceLocalDateTime(input.startAt, translate), endAt = attendanceLocalDateTime(input.endAt, translate);
           if (new Date(endAt) <= new Date(startAt)) throw Error(t(locale, 'attendance.end_after_start'));
-          await api!.request('/leave-requests', { method: 'POST', body: JSON.stringify({ leaveTypeId: input.leaveTypeId, startAt, endAt, reason: validReason(input.leaveReason, () => t(locale, 'attendance.invalid_reason')) }) });
-          setInput(value => ({ ...value, startAt: '', endAt: '', leaveReason: '' }));
+          await api!.request('/leave-requests', { method: 'POST', body: JSON.stringify({ leaveTypeId: input.leaveTypeId, startAt, endAt, reason: validReason(input.leaveReason, () => t(locale, 'attendance.invalid_reason')), ...(document ? { attachment: { mime: document.mime, data: document.data } } : {}) }) });
+          setInput(value => ({ ...value, startAt: '', endAt: '', leaveReason: '' })); setDocument(null);
         })} />
       </View>}
       {leaves.data?.items.map(item => <View key={item.id} style={ui.card}><Text style={ui.label}>{item.employee.fullName} · {item.employee.employeeNo} · {item.leaveTypeName}</Text><Text style={ui.body}>{t(locale, statuses[item.status] ?? item.status)} · {date(item.startAt, locale)} {locale === 'pt-BR' ? 'até' : '至'} {date(item.endAt, locale)}</Text><Text style={ui.body}>{item.reason}</Text>{item.employee.id === employeeId && item.status === 'PENDING' && can('leave.create') && <Action title={t(locale, 'leave.withdraw')} secondary disabled={busy} onPress={() => act(() => api!.request(`/leave-requests/${item.id}/withdraw`, { method: 'POST' }))} />}</View>)}

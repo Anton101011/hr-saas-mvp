@@ -14,13 +14,14 @@ function load(relative, overrides = {}) {
 function nodes(n) { return !n || typeof n !== 'object' ? [] : Array.isArray(n) ? n.flatMap(nodes) : typeof n.type === 'function' ? nodes(n.type(n.props)) : [n, ...nodes(n.props?.children)]; }
 function text(n) { return n == null || typeof n === 'boolean' ? '' : Array.isArray(n) ? n.map(text).join('') : typeof n !== 'object' ? String(n) : typeof n.type === 'function' ? text(n.type(n.props)) : text(n.props?.children); }
 const localeCatalogs = load('../../../packages/i18n/src/catalogs.ts').catalogs;
+const documentUpload = load('../components/document-upload.ts');
 const catalogTranslate = (locale, key, values = {}) => (localeCatalogs[locale][key] ?? localeCatalogs['pt-BR'][key] ?? key).replace(/\{([^}]+)\}/g, (_match, name) => String(values[name] ?? ''));
 const testTranslations = { 'attendance.title': '考勤与假期', 'attendance.refresh': '刷新考勤与假期', 'attendance.pending': '待审批', 'attendance.approved': '已通过', 'attendance.rejected': '已驳回', 'attendance.withdrawn': '已撤回', 'attendance.clock_in': '上班', 'attendance.clock_out': '下班', 'attendance.source': '来源', 'attendance.approved_correction': '审批补卡', 'attendance.self_service': '本人打卡', 'attendance.work_date': '记录业务日', 'attendance.timezone_snapshot': '时区快照', 'attendance.recorded_at': '写入时间', 'attendance.legacy_missing': '旧记录未保存', 'attendance.legacy_unknown': '旧记录未知', 'attendance.records_tab': '打卡记录', 'attendance.leave_tab': '请假', 'attendance.correction_tab': '补卡', 'attendance.scope_authorized': '查看授权范围记录', 'attendance.scope_self': '返回本人记录', 'attendance.punch_in': '上班打卡', 'attendance.punch_out': '下班打卡', 'attendance.request_leave': '本人请假申请', 'attendance.choose_leave': '请选择假别', 'attendance.selected_leave': '已选：{type}', 'attendance.leave_type_option': '假别：{type}', 'attendance.submit_leave': '提交请假申请', 'attendance.start_local': '请假开始时间（设备本地）', 'attendance.end_local': '请假结束时间（设备本地）', 'attendance.request_correction': '本人补卡申请', 'attendance.business_date': '补卡公司业务日', 'attendance.correction_time': '补卡时间（设备本地）', 'attendance.correction_reason': '补卡原因', 'attendance.correction_in': '补上班卡', 'attendance.correction_out': '补下班卡', 'attendance.withdraw_correction': '撤回补卡', 'attendance.submit_correction': '提交补卡申请', 'attendance.company_timezone': '查询公司时区', 'attendance.self_records': '本人记录', 'attendance.authorized_records': '授权范围记录', 'attendance.total_records': '共 {count} 条', 'attendance.page': '第 {page} 页', 'attendance.previous': '上一页', 'attendance.next': '下一页', 'attendance.reading': '正在读取记录…', 'attendance.no_records': '暂无记录。', 'attendance.no_read_permission': '当前账号没有此类记录的查看权限。', 'attendance.company_date_from': '公司日期从', 'attendance.company_date_to': '公司日期至', 'attendance.query_dates': '查询打卡日期', 'attendance.end_after_start': '结束时间必须晚于开始时间。', 'attendance.invalid_reason': '原因需填写', 'attendance.invalid_leave_type': '请选择有效假别。', 'attendance.time_not_future': '补卡时间不能晚于当前时间。', 'attendance.invalid_company_date': '请按 YYYY-MM-DD 填写有效公司日期。', 'attendance.hq_settings': '总部基础配置', 'attendance.time_zone': '公司 IANA 时区', 'attendance.save_timezone': '保存公司时区', 'attendance.new_leave_code': '新增假别编码', 'attendance.new_leave_name': '新增假别名称', 'attendance.unit': '计量单位', 'attendance.add_leave_type': '新增假别', 'attendance.leave_type_name': '{code} 名称', 'attendance.leave_type_status': '{code} 状态', 'attendance.enabled': '启用', 'attendance.disabled': '停用', 'attendance.save_leave_type': '保存假别 {code}', 'attendance.saved': '已保存，请查看最新记录。', 'attendance.operation_failed': '操作失败，请重试', 'attendance.unlinked': '账号尚未绑定员工档案。', 'attendance.help': '补充说明', 'leave.self_balance': '我的可用余额', 'leave.no_balance': '暂无已登记余额。', 'leave.balance_ledger': '查看余额台账（共 {total} 条，最近 {count} 条）', 'leave.ledger_actor': '操作人', 'leave.ledger_system_actor': '系统', 'leave.ledger_source': '来源', 'leave.source.manual_admin': '手工调整', 'leave.unlinked': '账号尚未绑定员工档案，无法查看本人余额。', 'leave.calculated_units': '核算单位', 'leave.reason': '请假原因', 'leave.leave_type': '假别', 'leave.withdraw': '撤回请假' };
 const testTranslate = (_locale, key, values = {}) => (testTranslations[key] ?? key).replace(/\{([^}]+)\}/g, (_match, name) => String(values[name] ?? ''));
 const employee = { id: 'e', employeeNo: 'E1', fullName: '本人' };
 const leave = { id: 'leave', employee, leaveTypeId: 'annual', leaveTypeName: '发布时年假', startAt: '2026-11-10T09:00:00Z', endAt: '2026-11-10T10:00:00Z', reason: '本人请假原因', status: 'PENDING', workflowId: 'wf', createdAt: '2026-11-01T00:00:00Z' };
 const correction = { id: 'correction', employee, workDate: '2026-11-01', markId: null, requestedAt: '2026-11-01T09:00:00Z', businessTimeZone: 'UTC', reason: '补卡原因', status: 'PENDING', workflowId: 'wf', createdAt: '2026-11-01T10:00:00Z' };
-function setup(platform, { permissions = ['attendance.read', 'attendance.punch', 'attendance.correct', 'leave.read', 'leave.create'], employeeId = 'e', initialSection = 'leave', linked = true, canManageSettings = false, locale = 'zh-CN' } = {}) {
+function setup(platform, { permissions = ['attendance.read', 'attendance.punch', 'attendance.correct', 'leave.read', 'leave.create'], employeeId = 'e', initialSection = 'leave', linked = true, canManageSettings = false, locale = 'zh-CN', pickedDocument = null } = {}) {
   let index = 0, refIndex = 0;
   const states = [], refs = [], reads = [], writes = [];
   const hooks = { ...React, useState(initial) { const i = index++; if (!(i in states)) states[i] = initial; return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; }, useRef(initial) { const i = refIndex++; refs[i] ||= { current: initial }; return refs[i]; } };
@@ -31,11 +32,11 @@ function setup(platform, { permissions = ['attendance.read', 'attendance.punch',
   };
   const api = async (...args) => { writes.push(args); return {}; };
   let Component;
-  if (platform === 'web') Component = load('../components/Attendance.tsx', { react: hooks, './i18n/LocaleProvider': { useLocale: () => ({ locale, t: locale === 'pt-BR' ? catalogTranslate : testTranslate }) }, './LeaveAdminConfiguration': { LeaveAdminConfiguration: () => null }, './workspace-api': { useWorkspaceData: (_api, url) => result(url), formData: event => event.values } }).Attendance;
+  if (platform === 'web') Component = load('../components/Attendance.tsx', { react: hooks, './i18n/LocaleProvider': { useLocale: () => ({ locale, t: locale === 'pt-BR' ? catalogTranslate : testTranslate }) }, './LeaveAdminConfiguration': { LeaveAdminConfiguration: () => null }, './document-upload': documentUpload, './workspace-api': { useWorkspaceData: (_api, url) => result(url), formData: event => event.values } }).Attendance;
   else {
     const C = tag => ({ children, ...props }) => React.createElement(tag, props, children);
     const native = { ScrollView: C('scroll'), View: C('view'), Text: C('text'), TextInput: C('input'), RefreshControl: C('refresh'), Pressable: C('button'), ActivityIndicator: C('spinner'), StyleSheet: { create: value => value } };
-    Component = load('../../mobile/components/AttendanceScreen.tsx', { react: hooks, 'react-native': native, expo: { uuid: { v4: () => '11111111-1111-4111-8111-111111111111' } }, '../src/ui': load('../../mobile/src/ui.tsx', { 'react-native': native }), '../src/session': { useSession: () => ({ context: { user: { employeeId }, permissionCodes: permissions }, api: { request: api } }) }, '../src/use-remote': { useRemote: result }, '../src/i18n': { useLocale: () => ({ locale, t: locale === 'pt-BR' ? catalogTranslate : testTranslate }) } }).AttendanceScreen;
+    Component = load('../../mobile/components/AttendanceScreen.tsx', { react: hooks, 'react-native': native, '../src/pick-document': { pickDocument: async () => pickedDocument }, expo: { uuid: { v4: () => '11111111-1111-4111-8111-111111111111' } }, '../src/ui': load('../../mobile/src/ui.tsx', { 'react-native': native }), '../src/session': { useSession: () => ({ context: { user: { employeeId }, permissionCodes: permissions }, api: { request: api } }) }, '../src/use-remote': { useRemote: result }, '../src/i18n': { useLocale: () => ({ locale, t: locale === 'pt-BR' ? catalogTranslate : testTranslate }) } }).AttendanceScreen;
   }
   return { reads, writes, render() { index = 0; refIndex = 0; assert.equal(typeof Component, 'function'); return platform === 'web' ? Component({ api, permissionCodes: permissions, employeeId, initialSection, canManageSettings }) : Component({ initialSection }); } };
 }
@@ -85,7 +86,7 @@ for (const platform of ['web', 'mobile']) {
   });
 }
 test('web local datetime conversion carries an explicit offset and rejects impossible dates', () => {
-  const { attendanceLocalDateTime } = load('../components/Attendance.tsx', { './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN', t: testTranslate }) }, './LeaveAdminConfiguration': { LeaveAdminConfiguration: () => null }, './workspace-api': {} });
+  const { attendanceLocalDateTime } = load('../components/Attendance.tsx', { './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN', t: testTranslate }) }, './LeaveAdminConfiguration': { LeaveAdminConfiguration: () => null }, './document-upload': documentUpload, './workspace-api': {} });
   assert.equal(typeof attendanceLocalDateTime, 'function');
   assert.match(attendanceLocalDateTime('2026-11-15T09:30'), /^2026-11-15T09:30:00[+-]\d\d:\d\d$/);
   assert.throws(() => attendanceLocalDateTime('2026-02-30T09:30'));
@@ -180,4 +181,37 @@ test('web reason accepts one character, caps at1000 and form reflects the contra
   nodes(s.render()).find(n => n.type === 'form' && n.props['aria-label'] === '本人请假申请').props.onSubmit({ values: { ...values, reason: '事' } });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(s.writes[0][2].reason, '事');
+});
+
+test('web leave form sends the atestado as base64 with its type and refuses other files', async () => {
+  const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(5000, 7)]);
+  const s = setup('web', { initialSection: 'leave' });
+  const base = { leaveTypeId: 'annual', startAt: '2026-11-15T09:00', endAt: '2026-11-16T09:00', reason: '病假' };
+  const form = () => nodes(s.render()).find(n => n.type === 'form' && n.props['aria-label'] === '本人请假申请');
+  assert.ok(nodes(form()).some(n => n.type === 'input' && n.props.type === 'file' && n.props.accept === 'image/jpeg,image/png,application/pdf'));
+  await form().props.onSubmit({ values: { ...base, attachment: new Blob([Buffer.from('<html>')], { type: 'text/html' }) } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(s.writes, [], 'an HTML file is never uploaded');
+  await form().props.onSubmit({ values: { ...base, attachment: new Blob([bytes], { type: 'image/jpeg' }) } });
+  await new Promise(resolve => setImmediate(resolve));
+  const body = s.writes[0][2];
+  assert.equal(body.attachment.mime, 'image/jpeg');
+  assert.deepEqual(Buffer.from(body.attachment.data, 'base64'), bytes, 'bytes survive the base64 round trip');
+  await form().props.onSubmit({ values: { ...base, attachment: new Blob([], { type: '' }) } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal('attachment' in s.writes[1][2], false, 'an empty file input sends no attachment');
+});
+test('mobile leave request carries the picked atestado and clears it after sending', async () => {
+  const s = setup('mobile', { initialSection: 'leave', pickedDocument: { name: 'atestado.jpg', mime: 'image/jpeg', data: 'AAAA' } });
+  const find = label => nodes(s.render()).find(n => n.type === 'button' && text(n) === label);
+  const input = (label, value) => nodes(s.render()).find(n => n.type === 'input' && n.props.accessibilityLabel === label).props.onChangeText(value);
+  find('假别：当前年假').props.onPress();
+  input('请假开始时间（设备本地）', '2026-11-15T09:00'); input('请假结束时间（设备本地）', '2026-11-16T09:00'); input('请假原因', '病假');
+  const picker = find('leave.attachment');
+  assert.ok(picker, 'an upload button is offered');
+  picker.props.onPress(); await new Promise(resolve => setImmediate(resolve));
+  assert.ok(find('✓ atestado.jpg'), 'the chosen file is shown');
+  await find('提交请假申请').props.onPress();
+  assert.deepEqual(JSON.parse(s.writes[0][1].body).attachment, { mime: 'image/jpeg', data: 'AAAA' });
+  assert.ok(find('leave.attachment'), 'cleared after sending');
 });

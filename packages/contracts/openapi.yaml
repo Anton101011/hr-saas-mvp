@@ -1351,6 +1351,8 @@ paths:
                 unit:
                   type: string
                   enum: [WORKDAY, HALF_DAY, HOUR]
+                requiresAttachment:
+                  type: boolean
       responses:
         '201':
           description: Success
@@ -1385,6 +1387,8 @@ paths:
                   minLength: 1
                   maxLength: 120
                 active:
+                  type: boolean
+                requiresAttachment:
                   type: boolean
       responses:
         '200':
@@ -1715,6 +1719,28 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LeaveRequest'
+  /leave-requests/{requestId}/attachment:
+    get:
+      operationId: getLeaveAttachment
+      description: The request's supporting document, for its employee, an approver assigned to it, or leave.read over the employee.
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The document bytes
+          content:
+            image/jpeg: {}
+            image/png: {}
+            application/pdf: {}
+        '403':
+          description: Not the employee, an assigned approver or a leave reader in scope
+        '404':
+          description: No document
   /leave-requests/{requestId}/withdraw:
     post:
       operationId: withdrawLeaveRequest
@@ -7639,6 +7665,9 @@ components:
         unit:
           type: string
           enum: [WORKDAY, HALF_DAY, HOUR]
+        requiresAttachment:
+          type: boolean
+          description: Requests of this type must carry a supporting document (atestado).
         version:
           type: integer
           minimum: 1
@@ -7822,6 +7851,19 @@ components:
           type: string
           minLength: 1
           maxLength: 1000
+        attachment:
+          $ref: '#/components/schemas/LeaveAttachmentInput'
+    LeaveAttachmentInput:
+      type: object
+      description: Supporting document, base64 JPEG/PNG/PDF of 1 KB to 2 MB; the bytes must match the type.
+      required: [mime, data]
+      properties:
+        mime:
+          type: string
+          enum: [image/jpeg, image/png, application/pdf]
+        data:
+          type: string
+          maxLength: 2800000
     LeaveRequest:
       type: object
       required:
@@ -7857,6 +7899,15 @@ components:
           maxLength: 1000
         leaveTypeName:
           type: string
+        attachment:
+          type:
+            - object
+            - 'null'
+          properties:
+            mime:
+              type: string
+            size:
+              type: integer
         leaveTypeNameSnapshot:
           type:
             - string
