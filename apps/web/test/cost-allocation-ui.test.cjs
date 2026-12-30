@@ -67,13 +67,14 @@ function setup({ seeds = [], canReadEmployees = true, canManage = true, canAppro
   let i = 0;
   const states = [...seeds], calls = [], reads = [];
   const component = load('../components/org-routes/CostAllocations.tsx', {
+    '../i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) },
     react: { ...React, useState(initial) { const index = i++; if (!(index in states)) states[index] = initial; return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }]; } },
     '../workspace-api': { formData: event => event.values, useWorkspaceData: (_api, url) => { reads.push(url); return { data: url === '/organization/changes' ? changes : url === '/cost-centers' ? [{ id: 'cc', code: 'NEW', name: '当前字典新名称', active: true }] : url?.startsWith('/employees') ? { items: [] } : url?.includes('/cost-allocations') ? { employeeId: 'e', asOf: view.asOf, state: 'CONFIGURED', metadataScope: 'CONFIGURATION_SNAPSHOT', allocation: record, history: [record] } : null, error: '', loading: false }; } },
   });
   return { calls, reads, render() { i = 0; assert.equal(typeof component.CostAllocations, 'function'); return component.CostAllocations({ api: async (...args) => { calls.push(args); return {}; }, canReadEmployees, canManage, canApprove, userId }); } };
 }
 test('admin percentage parser uses exact integer basis points and rejects invalid precision/zero/range', () => {
-  const { costAllocationItems } = load('../components/org-routes/CostAllocations.tsx', { '../workspace-api': {} });
+  const { costAllocationItems } = load('../components/org-routes/CostAllocations.tsx', { '../i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, '../workspace-api': {} });
   assert.equal(typeof costAllocationItems, 'function');
   assert.deepEqual(costAllocationItems([{ costCenterId: 'a', percentage: '33.33' }, { costCenterId: 'b', percentage: '66.67' }]), [{ costCenterId: 'a', basisPoints: 3333 }, { costCenterId: 'b', basisPoints: 6667 }]);
   for (const rows of [[], [{ costCenterId: 'a', percentage: '0' }], [{ costCenterId: 'a', percentage: '100.001' }], [{ costCenterId: 'a', percentage: '99.99' }], [{ costCenterId: '', percentage: '100' }], [{ costCenterId: 'a', percentage: '50' }, { costCenterId: 'a', percentage: '50' }]]) assert.throws(() => costAllocationItems(rows));
@@ -174,4 +175,9 @@ test('employee and dynamic center selects have exact accessible names independen
   const out = setup({ seeds: selected }).render();
   assert.ok(nodes(out).some(n => n.type === 'select' && n.props['aria-label'] === '成本分配员工'));
   assert.ok(nodes(out).some(n => n.type === 'select' && n.props['aria-label'] === '成本中心 1'));
+});
+test('admin percentage parser errors follow the Portuguese UI', () => {
+  const { costAllocationItems } = load('../components/org-routes/CostAllocations.tsx', { '../i18n/LocaleProvider': { useLocale: () => ({ locale: 'pt-BR' }) }, '../workspace-api': {} });
+  assert.throws(() => costAllocationItems([{ costCenterId: 'a', percentage: '50' }], 'pt-BR'), /devem somar 100%/);
+  assert.throws(() => costAllocationItems([{ costCenterId: 'a', percentage: '50' }, { costCenterId: 'a', percentage: '50' }], 'pt-BR'), /sem repetição/);
 });

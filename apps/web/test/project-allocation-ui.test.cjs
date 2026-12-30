@@ -32,7 +32,7 @@ const member = { id: 'member-1', version: 7, plannedFte: null };
 test('allocation editor keeps null distinct from zero and submits the loaded member version', async () => {
   const calls = [];
   const { ProjectAllocationEditor } = load('../components/organization/ProjectAllocationEditor.tsx', {
-    '../workspace-api': { formData: event => event.values },
+    '../i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, '../workspace-api': { formData: event => event.values },
   });
   assert.equal(typeof ProjectAllocationEditor, 'function');
   const props = { member, busy: false, write: async (...args) => calls.push(args) };
@@ -96,11 +96,12 @@ test('catalog restricts allocation editors to writable open project periods and 
     { ...member, id: 'past', employeeId: 'e', memberRole: '历史成员', plannedFte: 0, validFrom: '2026-01-01T00:00:00Z', validTo: '2026-01-02T00:00:00Z' },
     { ...member, id: 'cancelled', employeeId: 'e', memberRole: '取消成员', validFrom: '2026-01-01T00:00:00Z', validTo: null, cancelledAt: '2026-01-01T00:00:00Z' },
   ];
-  const editor = load('../components/organization/ProjectAllocationEditor.tsx', { '../workspace-api': { formData: event => event.values } });
+  const editor = load('../components/organization/ProjectAllocationEditor.tsx', { '../i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, '../workspace-api': { formData: event => event.values } });
   function render(type, canUpdate = true, canManageAllocations = canUpdate) {
     let stateIndex = 0;
     const reads = [];
     const { OrganizationCatalog } = load('../components/organization/OrganizationCatalog.tsx', {
+      '../i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) },
       react: { ...React, useState: initial => [['virtualOrgs', 'project'][stateIndex++] ?? initial, () => {}] },
       '../workspace-api': { formData: event => event.values, useWorkspaceData: (_api, url) => { reads.push(url); return { data: url?.endsWith('/members') ? fixture : null, error: '', loading: false }; } },
       './ProjectAllocationEditor': editor,
