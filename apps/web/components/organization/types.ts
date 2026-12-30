@@ -8,5 +8,11 @@ export type Snapshot = { asOf: string; historyStartsAt: string | null; units: Sn
 export type CatalogItem = { id: string; code: string; name: string; active?: boolean; rank?: number; familyId?: string | null; categoryId?: string | null; sequenceId?: string | null; gradeId?: string; currency?: string; minAmount?: number | string; maxAmount?: number | string; validFrom?: string; validTo?: string | null };
 export type Catalog = { families: CatalogItem[]; categories: CatalogItem[]; sequences: CatalogItem[]; grades: CatalogItem[]; jds: CatalogItem[]; virtualOrgs: CatalogItem[]; salaryBands: CatalogItem[] };
 export type Change = { id: string; kind: 'ORG' | 'POSITION' | 'ORG_CAPACITY' | 'ORG_IDENTITY' | 'COST_ALLOCATION'; resourceId: string; requestedById: string; status: string; version: number; reason: string; effectiveAt: string | null; payload: Record<string, unknown>; decisionNote?: string | null };
-export const orgTypes = [['GROUP', '集团'], ['COMPANY', '公司'], ['BUSINESS_UNIT', 'BU'], ['BUSINESS_DIVISION', '事业部'], ['DEPARTMENT', '部门'], ['TEAM', '小组'], ['OTHER', '其他']];
-export const leaderKinds: Record<string, string> = { PRIMARY: '正职', DEPUTY: '副职', ACTING: '代理' };
+type Pair = readonly [zh: string, pt: string];
+type TextLocale = 'pt-BR' | 'zh-CN' | string;
+const orgTypeLabels: Record<string, Pair> = { GROUP: ['集团', 'Grupo'], COMPANY: ['公司', 'Empresa'], BUSINESS_UNIT: ['BU', 'Unidade de negócio'], BUSINESS_DIVISION: ['事业部', 'Divisão de negócios'], DEPARTMENT: ['部门', 'Departamento'], TEAM: ['小组', 'Equipe'], OTHER: ['其他', 'Outro'] };
+const leaderKindLabels: Record<string, Pair> = { PRIMARY: ['正职', 'Principal'], DEPUTY: ['副职', 'Adjunto'], ACTING: ['代理', 'Interino'] };
+/** Organization unit types in display order; render them with orgTypeText. */
+export const orgTypeIds = ['GROUP', 'COMPANY', 'BUSINESS_UNIT', 'BUSINESS_DIVISION', 'DEPARTMENT', 'TEAM', 'OTHER'] as const;
+export const orgTypeText = (type: string, locale: TextLocale) => orgTypeLabels[type]?.[locale === 'pt-BR' ? 1 : 0] ?? type;
+export const leaderKindText = (kind: string, locale: TextLocale) => leaderKindLabels[kind]?.[locale === 'pt-BR' ? 1 : 0] ?? kind;

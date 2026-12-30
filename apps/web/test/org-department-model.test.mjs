@@ -18,6 +18,14 @@ test('Chinese headers map into department fields and normalize types', () => {
  assert.deepEqual(result[0].row,{code:'RD',name:'研发',parentCode:'ROOT',type:'DEPARTMENT'});
  assert.deepEqual(result[0].errors,[]);
 });
+test('the Portuguese template round-trips and reports Portuguese row errors', () => {
+ const headers=model.departmentTemplateHeaders('pt-BR');
+ const result=model.parseDepartmentRows([headers,['RD','Pesquisa','ROOT','Departamento','',''],['RD','Pesquisa 2','','Equipe','','']],['ROOT'],[],'pt-BR');
+ assert.deepEqual(result[0].row,{code:'RD',name:'Pesquisa',parentCode:'ROOT',type:'DEPARTMENT'});
+ assert.equal(result[1].row.type,'TEAM');
+ assert.ok(result[0].errors.includes('Código de unidade repetido'));
+ assert.throws(()=>model.parseDepartmentRows([headers],[],[],'pt-BR'),/ao menos uma linha/);
+});
 test('duplicate codes, missing parents and cycles produce row errors before any write', () => {
  const result=model.parseDepartmentRows([['orgCode','orgName','parentCode'],['A','a','B'],['B','b','A'],['B','b','missing']]);
  assert.ok(result.every(r=>r.errors.length));
