@@ -15,7 +15,7 @@ function load(relative, overrides = {}) {
  compiled._compile(ts.transpileModule(readFileSync(filename, 'utf8'), { compilerOptions: options }).outputText, filename);
  return compiled.exports;
 }
-const { CapacityView } = load('../../web/components/organization/CapacityView.tsx');
+const { CapacityView } = load('../../web/components/organization/CapacityView.tsx', { '../i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) } });
 const localeCatalogs = load('../../../packages/i18n/src/catalogs.ts').catalogs;
 const base = { actualCount: 2, approvedHc: 1, approvedFte: 1, occupancyHc: 1, occupancyFte: 1, reservedHc: 0, pendingHc: 0, availableHc: 0, vacancyHc: 0, overHc: 0, overPeople: 1, budgetOverHc: 0, staffingStatus: 'FULL' };
 const plain = element => element == null || typeof element === 'boolean' ? '' : Array.isArray(element) ? element.map(plain).join('') : typeof element !== 'object' ? String(element) : typeof element.type === 'function' ? plain(element.type(element.props)) : plain(element.props?.children);

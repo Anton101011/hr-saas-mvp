@@ -6,6 +6,9 @@ import { pagination } from '../../platform/list-query';
 import { PrismaService } from '../../prisma.service';
 import { TimeClockService } from '../../attendance/time-clock.service';
 import { dateRange } from '../../attendance/attendance-time';
+import { dateOnly, dayString as dayOf, validDay } from '../../attendance/time-common';
+import { addDays as plusDays, weekday } from '../../attendance/time-engine';
+import { money, toCents } from './money';
 import { NATIONAL_ONLY, employeePlaces, holidayDaysAt, holidaysFor, placeKey, type HolidayPlace } from '../../attendance/holiday-place';
 import { BR_DEFAULT_TABLES, NOTICE_OPTIONS, VARIABLE_PAY_CODES, acquisitionPeriods, calculateBrPayslip, calculateBrTermination, serviceYears, terminationDates, calculateBrThirteenth, calculateBrVacation, monthCalendar, normalizeTables, tablesFor, vacationEntitlement, vacationMonths, type BrPayInput, type BrPayrollTables, type BrPayResult, type PayLine } from './payroll-br';
 import { CompensationImportInput, CompensationInput, PayrollEmployeesQuery, PayrollProfileInput, PayrollRunInput, PayrollRunItemsQuery, PayrollRunVersionInput, TaxTableInput, TerminationInput, TerminationListQuery, VacationHistoryImportInput, VacationInput, VacationListQuery } from './payroll-br.dto';
@@ -31,24 +34,14 @@ export const LINE_LABELS: Record<string, string> = {
   AVISO_PREVIO_DESCONTO: 'Desconto do aviso prévio não cumprido', IRRF_13_REDUCAO_LEI_15270: 'Redução IRRF sobre o 13º (Lei 15.270/2025)', FGTS_MULTA: 'Multa rescisória do FGTS (recolhida pelo empregador)',
 };
 const VACATION_LEAVE_CODE = 'FERIAS';
-const weekday = (day: string): number => dateOnly(day).getUTCDay();
-const plusDays = (day: string, count: number): string => dayOf(new Date(dateOnly(day).getTime() + count * 86_400_000));
 
 type RunKind = 'MONTHLY' | 'THIRTEENTH_FIRST' | 'THIRTEENTH_SECOND';
 /** The payslip batch label: the month for monthly payroll, a year-scoped label for each 13th installment. */
 export const batchPeriodFor = (kind: RunKind, period: string): string => kind === 'MONTHLY' ? period : `${period.slice(0, 4)}-13.${kind === 'THIRTEENTH_FIRST' ? 1 : 2}`;
 
-const dayOf = (value: Date): string => value.toISOString().slice(0, 10);
-const dateOnly = (value: string): Date => new Date(`${value}T00:00:00.000Z`);
-const toCents = (value: Prisma.Decimal | string | number): number => Math.round(Number(value) * 100);
-const money = (centavos: number): string => (centavos / 100).toFixed(2);
 const monthBounds = (period: string): { start: string; end: string } => {
   const [year, month] = period.split('-').map(Number);
   return { start: `${period}-01`, end: dayOf(new Date(Date.UTC(year, month, 0))) };
-};
-const validDay = (value: string, field: string): void => {
-  const at = dateOnly(value);
-  if (!Number.isFinite(at.getTime()) || dayOf(at) !== value) throw new BadRequestException(`${field} is not a valid date`);
 };
 
 @Injectable()

@@ -6,6 +6,9 @@ import { rolesForPermission } from '../../platform/authorization-policy';
 import { pagination } from '../../platform/list-query';
 import { PrismaService } from '../../prisma.service';
 import { isValidCnpj, isValidCpf, normalizeDocument } from '../../attendance/br-documents';
+import { dateOnly, dayString as dayOf } from '../../attendance/time-common';
+import { addDays as plusDays } from '../../attendance/time-engine';
+import { money, toCents } from './money';
 import { ITAU_BANK, ITAU_OCCURRENCES, buildItauRemittance, parseItauReturn, type ItauForm, type ItauLot, type ItauPayment, type ItauReturnStatus, type ItauStatementHistory, type PayeeAccountType, type PixKeyType } from './cnab-itau';
 import { BankAccountImportInput, BankAccountInput, BankConfigInput, BankFileInput, BankFileListQuery, BankFileVersionInput, BankPaymentListQuery, BankReturnInput } from './payroll-bank.dto';
 
@@ -25,11 +28,6 @@ export interface CleanAccount {
   accountType: PayeeAccountType | null; pixKeyType: PixKeyType | null; pixKey: string | null;
 }
 
-const dayOf = (value: Date): string => value.toISOString().slice(0, 10);
-const dateOnly = (value: string): Date => new Date(`${value}T00:00:00.000Z`);
-const toCents = (value: Prisma.Decimal | string | number): number => Math.round(Number(value) * 100);
-const money = (centavos: number): string => (centavos / 100).toFixed(2);
-const plusDays = (day: string, count: number): string => dayOf(new Date(dateOnly(day).getTime() + count * 86_400_000));
 const pad = (value: number, length: number): string => String(value).padStart(length, '0');
 
 /** Local date and time at the bank (Brasília time). */

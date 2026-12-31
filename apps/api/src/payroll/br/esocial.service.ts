@@ -5,6 +5,8 @@ import { rolesForPermission } from '../../platform/authorization-policy';
 import { pagination } from '../../platform/list-query';
 import { PrismaService } from '../../prisma.service';
 import { isValidCnpj, isValidCpf, normalizeDocument } from '../../attendance/br-documents';
+import { dayString as dayOf } from '../../attendance/time-common';
+import { toCents } from './money';
 import { ESOCIAL_DEFAULT_RUBRICS, buildS1010, buildS1200, buildS1210, effectiveRubrics, eventId, remunItems, zipFiles, type EsocialContext, type EsocialEmployer, type PaymentInfo, type RemunDemonstrative, type RubricDef } from './esocial';
 import { EsocialConfigInput, EsocialExportListQuery, EsocialPaymentExportInput, EsocialRemunExportInput, EsocialRubricExportInput } from './esocial.dto';
 import { bankClock } from './payroll-bank.service';
@@ -23,8 +25,6 @@ const MAX_EVENTS = 99_999;
 const CHUNK = 2000;
 const SKIP_LIST_LIMIT = 500;
 
-const dayOf = (value: Date): string => value.toISOString().slice(0, 10);
-const toCents = (value: Prisma.Decimal | string | number): number => Math.round(Number(value) * 100);
 const monthBounds = (period: string): { gte: Date; lte: Date } => {
   const [year, month] = period.split('-').map(Number);
   return { gte: new Date(Date.UTC(year, month - 1, 1)), lte: new Date(Date.UTC(year, month, 0)) };
