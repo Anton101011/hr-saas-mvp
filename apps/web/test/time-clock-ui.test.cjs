@@ -45,7 +45,7 @@ function setup({ permissions, tenantManage = false, employeeId = 'e', computePag
     return { data: [], error: '', loading: false };
   };
   const api = async (...args) => { writes.push(args); if (args[0] === '/time/days/compute') return computePages.shift(); if (args[0] === '/time/periods/p1/timesheets') return { period: { id: 'p1', code: '2026-11', startDate: '2026-11-01', endDate: '2026-11-30', status: 'CLOSED' }, counts: { employees: 4, agreed: 1, disputed: 1, stale: 1, pending: 1 }, items: [] }; if (args[0] === '/time/periods/p1/timesheets/remind') return { notified: 2 }; if (args[0] === '/time/exceptions/resolve') return { applied: args[2].items.length - 1, failed: 1, results: args[2].items.map((item, i) => ({ ...item, ok: i > 0, ...(i ? {} : { error: 'The mark falls in a closed period' }) })) }; if (args[0] === '/time/clocks/import') return { dryRun: args[2].dryRun, valid: true, created: args[2].dryRun ? 0 : 2, updated: 0, assignedEmployees: args[2].dryRun ? 0 : 37, errors: [], rows: args[2].rows.map((row, i) => ({ row: i + 1, code: row.code, action: 'CREATE' })) }; if (args[0] === '/time/clocks/d1/push-token') return { clockCode: 'HUB-01', token: 'tok_once_only' }; if (args[0] === '/time/devices/afd') return { clockCode: 'HUB-01', format: '671', records: 3, marks: 3, inserted: 2, duplicates: 1, conflicts: [], unmatchedDocuments: 1, rejected: [], warnings: [{ code: 'NSR_GAP', from: 121, to: 124 }], recomputedDays: 2 }; if (args[0] === '/time/marks') return { id: 'm', nsr: 42, timeZone: 'America/Sao_Paulo', warnings: ['NO_LOCATION'], receipt: { nsr: 42, employeeName: '本人', employeeDocument: '***.456.789-**', localTime: '15/12/2026 08:00', hash: 'abc', employerName: 'ACME', employerDocument: '00000000000191' } }; return {}; };
-  const Component = load('../components/TimeClock.tsx', { react: hooks, '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: (_api, url) => data(url), formData: event => event.values } }).TimeClock;
+  const Component = load('../components/TimeClock.tsx', { react: hooks, '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: (_api, url) => data(url), formData: event => event.values }, './config-form': load('../components/config-form.tsx', { react: hooks, './workspace-api': { useWorkspaceData: (_api, url) => data(url), formData: event => event.values } }) }).TimeClock;
   return { reads, writes, states, render() { index = 0; refIndex = 0; return Component({ api, file: async () => new Blob(['x']), permissionCodes: permissions, employeeId, tenantManage }); } };
 }
 const tabs = tree => nodes(tree).filter(n => n.props?.role === 'tab').map(text);
@@ -102,7 +102,7 @@ test('CCT rules tab shows premiums, agreement term and flags expired or missing 
 });
 
 test('branch import parses pasted rows, validates first, then imports', async () => {
-  const { parseClockRows } = load('../components/TimeClock.tsx', { '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: () => ({ data: null }), formData: () => ({}) } });
+  const { parseClockRows } = load('../components/TimeClock.tsx', { '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: () => ({ data: null }), formData: () => ({}) }, './config-form': {} });
   const rows = parseClockRows('código;nome;tipo;série;cnpj\nFIL-1;Filial 1;REP_P;;12.ABC.345/01DE-35;Expresso;America/Sao_Paulo;;BR-SP;CCT-SP\nHUB-2\tHub 2\tREP_C\t00004003650009999\t11222333000181\n\n');
   assert.deepEqual(rows.map(row => [row.code, row.name, row.kind ?? '', row.serialNumber ?? '', row.employerDocument ?? '', row.orgUnitCode ?? '', row.ruleSetCode ?? '']), [['FIL-1', 'Filial 1', 'REP_P', '', '12.ABC.345/01DE-35', 'BR-SP', 'CCT-SP'], ['HUB-2', 'Hub 2', 'REP_C', '00004003650009999', '11222333000181', '', '']]);
   const f = setup({ permissions: ['attendance.manage', 'attendance.export'], tenantManage: true });
@@ -146,7 +146,7 @@ test('REP-C devices: push token shown once, AFD only for our REP-P, device file 
 });
 
 test('import summary reports conflicts and rejected lines', () => {
-  const { ingestSummary } = load('../components/TimeClock.tsx', { '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: () => ({ data: null }), formData: () => ({}) } });
+  const { ingestSummary } = load('../components/TimeClock.tsx', { '@northstar/i18n': i18n, './i18n/LocaleProvider': { useLocale: () => ({ locale: 'zh-CN' }) }, './workspace-api': { useWorkspaceData: () => ({ data: null }), formData: () => ({}) }, './config-form': {} });
   const summary = ingestSummary((key, values) => i18n.timeLabel('zh-CN', key, values), { clockCode: 'HUB-01', format: '671', records: 5, marks: 5, inserted: 1, duplicates: 0, conflicts: [7, 9], unmatchedDocuments: 0, rejected: [{ line: 4, code: 'BAD_DATE' }], warnings: [], recomputedDays: 1 });
   assert.ok(summary.includes('7, 9') && summary.includes('4: BAD_DATE'));
 });
@@ -195,4 +195,25 @@ test('presence board: totals and units first, then the people of the opened unit
   shown = text(f.render());
   assert.ok(f.reads.some(url => url === '/time/presence?orgUnitId=u1'));
   assert.ok(shown.includes('Ana') && shown.includes('08:02'), 'last mark shown in São Paulo time');
+});
+test('config forms send the same API bodies: shift create, site edit, clock, holiday and CCT rules', async () => {
+  const f = setup({ permissions: ['attendance.read', 'attendance.manage', 'attendance.export'], tenantManage: true });
+  const submit = async (tab, values, pick = n => n.type === 'form' && nodes(n).some(c => c.props?.name === 'code')) => {
+    openTab(f, tab); f.states.length = 5;
+    const form = nodes(f.render()).find(pick);
+    form.props.onSubmit({ preventDefault() {}, currentTarget: { reset() {} }, values });
+    await flush(); await flush();
+    return f.writes.at(-1);
+  };
+  assert.deepEqual(await submit('shifts', { code: ' C1 ', name: 'Comercial', startTime: '08:00', endTime: '17:00', breakMinutes: '60', breakStartTime: '', active: 'on' }),
+    ['/time/shifts', 'POST', { code: 'C1', name: 'Comercial', startTime: '08:00', endTime: '17:00', breakMinutes: 60, breakStartTime: '', active: true }]);
+  assert.deepEqual(await submit('sites', { code: 'S1', name: 'Hub', latitude: '-23.5', longitude: '-46.6', radiusMeters: '150', timeZone: 'America/Sao_Paulo', stateCode: 'sp', cityCode: '3550308' }),
+    ['/time/sites', 'POST', { code: 'S1', name: 'Hub', latitude: -23.5, longitude: -46.6, radiusMeters: 150, timeZone: 'America/Sao_Paulo', stateCode: 'SP', cityCode: '3550308', active: false }]);
+  const [path, method, clock] = await submit('clocks', { code: 'HUB-9', name: 'Hub 9', kind: 'REP_P', serialNumber: '', timeZone: 'America/Sao_Paulo', employerDocument: '11.222.333/0001-81', employerName: '', inpiRegistration: 'BR1', orgUnitId: 'u1', active: 'on' }, n => n.type === 'form' && nodes(n).some(c => c.props?.name === 'kind'));
+  assert.deepEqual([path, method], ['/time/clocks', 'POST']);
+  assert.deepEqual(JSON.parse(JSON.stringify(clock)), { code: 'HUB-9', name: 'Hub 9', kind: 'REP_P', timeZone: 'America/Sao_Paulo', employerDocument: '11222333000181', inpiRegistration: 'BR1', orgUnitId: null, active: true }, 'empty optionals left out, REP-P never bound to a branch');
+  const holiday = await submit('holidays', { date: '2026-01-25', name: 'Aniversário SP', stateCode: 'sp', cityCode: '3550308' }, n => n.type === 'form' && nodes(n).some(c => c.props?.name === 'date'));
+  assert.deepEqual(holiday, ['/time/holidays', 'POST', { date: '2026-01-25', name: 'Aniversário SP', stateCode: 'SP', cityCode: '3550308', optional: false }]);
+  const [rulesPath, rulesMethod, rules] = await submit('rules', { code: 'CCT-RJ', effectiveFrom: '2026-01-01', name: '', unionName: '', agreementRef: '', validUntil: '', legalReview: 'CONFIRMED', params: '{"overtimePremiumPercent":70}' });
+  assert.deepEqual([rulesPath, rulesMethod, JSON.parse(JSON.stringify(rules))], ['/time/rules', 'PUT', { code: 'CCT-RJ', effectiveFrom: '2026-01-01', name: '', unionName: '', agreementRef: '', legalReview: 'CONFIRMED', params: { overtimePremiumPercent: 70 } }]);
 });

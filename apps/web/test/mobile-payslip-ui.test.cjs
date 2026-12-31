@@ -33,7 +33,7 @@ function setup({ locale = 'pt-BR', permissions = ['payroll.read_self'], total = 
   const C = tag => ({ children, ...props }) => React.createElement(tag, props, children);
   const native = { ScrollView: C('scroll'), View: C('view'), Text: C('text'), RefreshControl: C('refresh'), Pressable: C('button'), ActivityIndicator: C('spinner'), StyleSheet: { create: value => value }, Share: { share: async value => { shared.push(value); } } };
   const request = async url => { requests.push(url); return url.includes('slip-br') ? { ...brSlip, br: holerite } : { ...imported, br: null }; };
-  const mod = load('../../mobile/components/PayrollScreen.tsx', { react: hooks, 'react-native': native, '@northstar/i18n': i18n, '../src/ui': load('../../mobile/src/ui.tsx', { 'react-native': native }), '../src/session': { useSession: () => ({ context: { permissionCodes: permissions }, api: { request } }) }, '../src/use-remote': { useRemote: remote }, '../src/i18n': { useLocale: () => ({ locale }) } });
+  const mod = load('../../mobile/components/PayrollScreen.tsx', { react: hooks, 'react-native': native, '@northstar/i18n': i18n, '../src/ui': load('../../mobile/src/ui.tsx', { './i18n': { useLocale: () => ({ locale: 'zh-CN' }) }, 'react-native': native }), '../src/session': { useSession: () => ({ context: { permissionCodes: permissions }, api: { request } }) }, '../src/use-remote': { useRemote: remote }, '../src/i18n': { useLocale: () => ({ locale }) } });
   return { mod, reads, requests, shared, render() { index = 0; return mod.PayrollScreen(); } };
 }
 const press = (s, label) => { const n = nodes(s.render()).find(node => node.type === 'button' && text(node) === label); assert.ok(n, `button ${label}`); return n.props.onPress(); };

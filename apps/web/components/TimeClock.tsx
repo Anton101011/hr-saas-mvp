@@ -3,6 +3,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import type { AttendancePresence, AttendanceExceptionInbox, AttendanceExceptionResolveResult, AttendanceDayPage, AttendanceDayResult, AttendancePeriod, AttendanceRuleSet, AttendanceRuleSetList, ClockImportResult, ClockImportRow, AttendancePeriodSummary, AttendanceSite, DeviceIngestResult, DevicePushToken, EmployeeTimeBank, TimePayrollLayout, TimesheetStatus, MyAttendanceDays, MyTimeBank, MyTimeProfile, PeriodPayableSplit, ShiftDefinition, TimeBankStatement, TimeClock as TimeClockRow, TimeMark, TimeMarkReceipt } from '@northstar/contracts';
 import { formatMinutes, timeLabel } from '@northstar/i18n';
 import { formData, useWorkspaceData, type WorkspaceApi } from './workspace-api';
+import { ConfigCrud, ConfigForm, ConfigTable, optional, type Column, type Field } from './config-form';
 import { useLocale } from './i18n/LocaleProvider';
 
 type Tab = 'mine' | 'exceptions' | 'presence' | 'days' | 'marks' | 'bank' | 'roster' | 'shifts' | 'sites' | 'profiles' | 'periods' | 'holidays' | 'rules' | 'clocks';
@@ -316,35 +317,35 @@ function Roster({ api, L, act, busy, revision, can }: Shared) {
   </>;
 }
 
+const yesNo = (L: Label, value: boolean): string => value ? L('yes') : L('no');
+const crudLabels = (L: Label) => ({ edit: L('edit'), create: L('create'), save: L('save'), cancel: L('cancel'), actions: L('actions') });
+const BR_ZONES = ['America/Sao_Paulo', 'America/Manaus', 'America/Cuiaba', 'America/Belem', 'America/Fortaleza', 'America/Recife', 'America/Bahia', 'America/Porto_Velho', 'America/Rio_Branco', 'America/Noronha', 'America/Boa_Vista', 'America/Campo_Grande', 'America/Araguaina', 'America/Maceio', 'America/Santarem'];
+const codeName = <T,>(L: Label): Field<T>[] => [{ name: 'code', label: L('code'), required: true, maxLength: 40 }, { name: 'name', label: L('name'), required: true, maxLength: 120 }];
+const active = <T,>(L: Label): Field<T> => ({ name: 'active', label: L('active'), type: 'checkbox', initial: true });
+const placeFields = <T,>(L: Label): Field<T>[] => [
+  { name: 'stateCode', label: L('state'), maxLength: 2, pattern: '[A-Za-z]{2}', parse: value => value.toUpperCase() },
+  { name: 'cityCode', label: L('city'), maxLength: 7, pattern: '\\d{7}' },
+];
+
 function Shifts({ api, L, act, busy, revision, editable }: Shared & { editable: boolean }) {
-  const [editing, setEditing] = useState<ShiftDefinition | null>(null);
-  const list = useWorkspaceData<ShiftDefinition[]>(api, '/time/shifts', revision);
-  return <>
-    {editable && <form className="form-grid" key={editing?.id ?? 'new'} onSubmit={event => { const data = formData(event); void act(async () => { await api(editing ? `/time/shifts/${editing.id}` : '/time/shifts', editing ? 'PATCH' : 'POST', { code: text(data.code), name: text(data.name), startTime: text(data.startTime), endTime: text(data.endTime), breakMinutes: Number(text(data.breakMinutes)), breakStartTime: text(data.breakStartTime), active: data.active === 'on', ...(editing ? { expectedVersion: editing.version } : {}) }); setEditing(null); }); }}>
-      <h3>{editing ? L('edit') : L('create')}</h3><label>{L('code')}<input name="code" required maxLength={40} defaultValue={editing?.code} /></label><label>{L('name')}<input name="name" required maxLength={120} defaultValue={editing?.name} /></label>
-      <label>{L('start')}<input type="time" name="startTime" required defaultValue={editing?.startTime ?? '08:00'} /></label><label>{L('end')}<input type="time" name="endTime" required defaultValue={editing?.endTime ?? '17:00'} /></label>
-      <label>{L('break_minutes')}<input type="number" name="breakMinutes" min={0} max={240} required defaultValue={editing?.breakMinutes ?? 60} /></label><label>{L('break_start')}<input type="time" name="breakStartTime" defaultValue={editing?.breakStartTime ?? ''} /></label><label><input type="checkbox" name="active" defaultChecked={editing?.active ?? true} /> {L('active')}</label>
-      <button className="primary" disabled={busy}>{L('save')}</button>{editing && <button type="button" onClick={() => setEditing(null)}>{L('cancel')}</button>}</form>}
-    {list.error && <p className="notice">{list.error}</p>}
-    <div className="table-scroll"><table><thead><tr><th>{L('code')}</th><th>{L('name')}</th><th>{L('start')}</th><th>{L('end')}</th><th>{L('break_minutes')}</th><th>{L('break_start')}</th><th>{L('active')}</th><th>{L('actions')}</th></tr></thead>
-      <tbody>{list.data?.map(shift => <tr key={shift.id}><td>{shift.code}</td><td>{shift.name}</td><td>{shift.startTime}</td><td>{shift.endTime}</td><td>{shift.breakMinutes}</td><td>{shift.breakStartTime ?? L('none')}</td><td>{shift.active ? L('yes') : L('no')}</td><td>{editable && <button onClick={() => setEditing(shift)}>{L('edit')}</button>}</td></tr>)}</tbody></table></div>
-  </>;
+  const fields: Field<ShiftDefinition>[] = [...codeName<ShiftDefinition>(L),
+    { name: 'startTime', label: L('start'), type: 'time', required: true, initial: '08:00' }, { name: 'endTime', label: L('end'), type: 'time', required: true, initial: '17:00' },
+    { name: 'breakMinutes', label: L('break_minutes'), type: 'number', min: 0, max: 240, required: true, initial: 60 }, { name: 'breakStartTime', label: L('break_start'), type: 'time' }, active<ShiftDefinition>(L)];
+  const columns: Column<ShiftDefinition>[] = [
+    { label: L('code'), cell: row => row.code }, { label: L('name'), cell: row => row.name }, { label: L('start'), cell: row => row.startTime }, { label: L('end'), cell: row => row.endTime },
+    { label: L('break_minutes'), cell: row => row.breakMinutes }, { label: L('break_start'), cell: row => row.breakStartTime ?? L('none') }, { label: L('active'), cell: row => yesNo(L, row.active) }];
+  return <ConfigCrud api={api} path="/time/shifts" labels={crudLabels(L)} act={act} busy={busy} revision={revision} editable={editable} fields={fields} columns={columns} />;
 }
 
 function Sites({ api, L, act, busy, revision, editable }: Shared & { editable: boolean }) {
-  const [editing, setEditing] = useState<AttendanceSite | null>(null);
-  const list = useWorkspaceData<AttendanceSite[]>(api, '/time/sites', revision);
-  return <>
-    {editable && <form className="form-grid" key={editing?.id ?? 'new'} onSubmit={event => { const data = formData(event); void act(async () => { await api(editing ? `/time/sites/${editing.id}` : '/time/sites', editing ? 'PATCH' : 'POST', { code: text(data.code), name: text(data.name), latitude: Number(text(data.latitude)), longitude: Number(text(data.longitude)), radiusMeters: Number(text(data.radiusMeters)), timeZone: text(data.timeZone), stateCode: text(data.stateCode).toUpperCase(), cityCode: text(data.cityCode), active: data.active === 'on', ...(editing ? { expectedVersion: editing.version } : {}) }); setEditing(null); }); }}>
-      <h3>{editing ? L('edit') : L('create')}</h3><label>{L('code')}<input name="code" required maxLength={40} defaultValue={editing?.code} /></label><label>{L('name')}<input name="name" required maxLength={120} defaultValue={editing?.name} /></label>
-      <label>{L('latitude')}<input name="latitude" type="number" step="0.000001" min={-90} max={90} required defaultValue={editing?.latitude} /></label><label>{L('longitude')}<input name="longitude" type="number" step="0.000001" min={-180} max={180} required defaultValue={editing?.longitude} /></label>
-      <label>{L('radius')}<input name="radiusMeters" type="number" min={10} max={5000} required defaultValue={editing?.radiusMeters ?? 150} /></label><label>{L('time_zone')}<select name="timeZone" defaultValue={editing?.timeZone ?? 'America/Sao_Paulo'}>{['America/Sao_Paulo', 'America/Manaus', 'America/Cuiaba', 'America/Belem', 'America/Fortaleza', 'America/Recife', 'America/Bahia', 'America/Porto_Velho', 'America/Rio_Branco', 'America/Noronha', 'America/Boa_Vista', 'America/Campo_Grande', 'America/Araguaina', 'America/Maceio', 'America/Santarem'].map(zone => <option key={zone}>{zone}</option>)}</select></label>
-      <label>{L('state')}<input name="stateCode" maxLength={2} pattern="[A-Za-z]{2}" defaultValue={editing?.stateCode} /></label><label>{L('city')}<input name="cityCode" maxLength={7} pattern="\d{7}" defaultValue={editing?.cityCode} /></label><label><input type="checkbox" name="active" defaultChecked={editing?.active ?? true} /> {L('active')}</label>
-      <button className="primary" disabled={busy}>{L('save')}</button>{editing && <button type="button" onClick={() => setEditing(null)}>{L('cancel')}</button>}</form>}
-    {list.error && <p className="notice">{list.error}</p>}
-    <div className="table-scroll"><table><thead><tr><th>{L('code')}</th><th>{L('name')}</th><th>{L('latitude')}, {L('longitude')}</th><th>{L('radius')}</th><th>{L('time_zone')}</th><th>{L('state')}/{L('city')}</th><th>{L('active')}</th><th>{L('actions')}</th></tr></thead>
-      <tbody>{list.data?.map(site => <tr key={site.id}><td>{site.code}</td><td>{site.name}</td><td>{site.latitude}, {site.longitude}</td><td>{site.radiusMeters}</td><td>{site.timeZone}</td><td>{site.stateCode}/{site.cityCode}</td><td>{site.active ? L('yes') : L('no')}</td><td>{editable && <button onClick={() => setEditing(site)}>{L('edit')}</button>}</td></tr>)}</tbody></table></div>
-  </>;
+  const fields: Field<AttendanceSite>[] = [...codeName<AttendanceSite>(L),
+    { name: 'latitude', label: L('latitude'), type: 'number', step: '0.000001', min: -90, max: 90, required: true }, { name: 'longitude', label: L('longitude'), type: 'number', step: '0.000001', min: -180, max: 180, required: true },
+    { name: 'radiusMeters', label: L('radius'), type: 'number', min: 10, max: 5000, required: true, initial: 150 }, { name: 'timeZone', label: L('time_zone'), type: 'select', options: BR_ZONES, initial: 'America/Sao_Paulo' },
+    ...placeFields<AttendanceSite>(L), active<AttendanceSite>(L)];
+  const columns: Column<AttendanceSite>[] = [
+    { label: L('code'), cell: row => row.code }, { label: L('name'), cell: row => row.name }, { label: `${L('latitude')}, ${L('longitude')}`, cell: row => `${row.latitude}, ${row.longitude}` },
+    { label: L('radius'), cell: row => row.radiusMeters }, { label: L('time_zone'), cell: row => row.timeZone }, { label: `${L('state')}/${L('city')}`, cell: row => `${row.stateCode ?? ''}/${row.cityCode ?? ''}` }, { label: L('active'), cell: row => yesNo(L, !!row.active) }];
+  return <ConfigCrud api={api} path="/time/sites" labels={crudLabels(L)} act={act} busy={busy} revision={revision} editable={editable} fields={fields} columns={columns} />;
 }
 
 function BulkAssign({ api, L, act, busy, revision, clocks, shifts, ruleCodes }: Shared & { clocks: TimeClockRow[]; shifts: ShiftDefinition[]; ruleCodes: string[] }) {
@@ -490,11 +491,11 @@ function Holidays({ api, L, act, busy, revision, editable }: Shared & { editable
   return <>
     <div className="inline-form"><label>{L('year')}<input type="number" min={2000} max={2100} value={year} onChange={event => setYear(Number(event.target.value))} /></label>
       {editable && <button className="primary" disabled={busy} onClick={() => void act(() => api('/time/holidays/seed-br', 'POST', { year }))}>{L('seed_holidays')}</button>}</div>
-    {editable && <form className="inline-form" onSubmit={event => { const data = formData(event), form = event.currentTarget; void act(async () => { await api('/time/holidays', 'POST', { date: text(data.date), name: text(data.name), stateCode: text(data.stateCode).toUpperCase(), cityCode: text(data.cityCode), optional: data.optional === 'on' }); form.reset(); }); }}>
-      <label>{L('date')}<input type="date" name="date" required /></label><label>{L('name')}<input name="name" required maxLength={120} /></label><label>{L('state')}<input name="stateCode" maxLength={2} pattern="[A-Za-z]{2}" /></label><label>{L('city')}<input name="cityCode" maxLength={7} pattern="\d{7}" /></label><label><input type="checkbox" name="optional" /> {L('optional')}</label><button disabled={busy}>{L('create')}</button></form>}
+    {editable && <ConfigForm<Holiday> inline row={null} busy={busy} saveLabel={L('create')} fields={[{ name: 'date', label: L('date'), type: 'date', required: true }, { name: 'name', label: L('name'), required: true, maxLength: 120 }, ...placeFields<Holiday>(L), { name: 'optional', label: L('optional'), type: 'checkbox' }]}
+      onSave={(values, form) => void act(async () => { await api('/time/holidays', 'POST', values); form.reset(); })} />}
     {list.error && <p className="notice">{list.error}</p>}
-    <div className="table-scroll"><table><thead><tr><th>{L('date')}</th><th>{L('name')}</th><th>{L('level')}</th><th>{L('optional')}</th><th>{L('actions')}</th></tr></thead>
-      <tbody>{list.data?.map(row => <tr key={row.id}><td>{row.date}</td><td>{row.name}</td><td>{row.cityCode ? `${row.stateCode}/${row.cityCode}` : row.stateCode || L('national')}</td><td>{row.optional ? L('yes') : L('no')}</td><td>{editable && <button disabled={busy} onClick={() => void act(() => api(`/time/holidays/${row.id}`, 'DELETE'))}>{L('remove')}</button>}</td></tr>)}</tbody></table></div>
+    <ConfigTable rows={list.data ?? []} actionsLabel={L('actions')} actions={row => editable && <button disabled={busy} onClick={() => void act(() => api(`/time/holidays/${row.id}`, 'DELETE'))}>{L('remove')}</button>}
+      columns={[{ label: L('date'), cell: row => row.date }, { label: L('name'), cell: row => row.name }, { label: L('level'), cell: row => row.cityCode ? `${row.stateCode}/${row.cityCode}` : row.stateCode || L('national') }, { label: L('optional'), cell: row => yesNo(L, row.optional) }]} />
   </>;
 }
 
@@ -512,15 +513,19 @@ function Rules({ api, L, act, busy, revision, editable }: Shared & { editable: b
     {data.error && <p className="notice">{data.error}</p>}
     {!!data.data?.unconfigured?.length && <p role="alert" className="notice">{L('unconfigured_rules', { list: data.data.unconfigured.map(row => `${row.code} (${row.employees})`).join(', ') })}</p>}
     {expired.length > 0 && <p role="alert" className="notice">{L('expired_rules', { list: expired.map(row => `${row.code} (${row.validUntil ?? ''})`).join(', ') })}</p>}
-    {data.data && editable && <form className="form-grid" key={base?.id ?? 'new'} onSubmit={event => { const form = formData(event); void act(async () => { let params: Record<string, unknown>; try { params = JSON.parse(text(form.params)) as Record<string, unknown>; } catch { throw Error('JSON'); } await api('/time/rules', 'PUT', { code: text(form.code), effectiveFrom: text(form.effectiveFrom), legalReview: text(form.legalReview), name: text(form.name), unionName: text(form.unionName), agreementRef: text(form.agreementRef), ...(optionalText(form.validUntil) ? { validUntil: text(form.validUntil) } : {}), params }); setBase(null); }); }}>
-      <label>{L('rules_code')}<input name="code" required defaultValue={base?.code ?? 'BR-CLT'} maxLength={40} pattern="[A-Za-z0-9_\-]{1,40}" /></label><label>{L('effective_from')}<input type="date" name="effectiveFrom" required defaultValue={base?.effectiveFrom ?? today()} /></label>
-      <label>{L('rule_name')}<input name="name" maxLength={150} defaultValue={base?.name ?? ''} /></label><label>{L('union')}<input name="unionName" maxLength={150} defaultValue={base?.unionName ?? ''} /></label>
-      <label>{L('cct_ref')}<input name="agreementRef" maxLength={60} placeholder="SP001234/2026" defaultValue={base?.agreementRef ?? ''} /></label><label>{L('valid_until')}<input type="date" name="validUntil" defaultValue={base?.validUntil ?? ''} /></label>
-      <label>{L('legal_review')}<select name="legalReview" defaultValue={base?.legalReview ?? 'PENDING_COUNSEL'}><option value="PENDING_COUNSEL">{L('PENDING_COUNSEL')}</option><option value="CONFIRMED">{L('CONFIRMED')}</option></select></label>
-      <label>{L('params')}<textarea name="params" rows={14} defaultValue={JSON.stringify({ ...data.data.defaults, ...(base?.params ?? data.data.items[0]?.params ?? {}) }, null, 2)} /></label><button className="primary" disabled={busy}>{L('save')}</button>{base && <button type="button" onClick={() => setBase(null)}>{L('cancel')}</button>}</form>}
-    <div className="table-scroll"><table><thead><tr><th>{L('rules_code')}</th><th>{L('rule_name')}</th><th>{L('effective_from')}</th><th>{L('valid_until')}</th><th>{L('cct_ref')}</th><th>{L('premiums')}</th><th>{L('employees_count')}</th><th>{L('legal_review')}</th><th>{L('actions')}</th></tr></thead>
-      <tbody>{data.data?.items.map(row => <tr key={row.id}><td>{row.code}{row.current ? ` · ${L('current')}` : ''}</td><td>{row.name ?? ''}{row.unionName ? ` (${row.unionName})` : ''}</td><td>{row.effectiveFrom}</td><td>{row.validUntil ?? '—'}{row.expired ? ` ⚠ ${L('expired')}` : ''}</td><td>{row.agreementRef ?? '—'}</td><td>{premiumText(L, row.params)}</td><td>{row.current ? row.employees : ''}</td><td>{L(row.legalReview)}</td><td>{editable && <button disabled={busy} onClick={() => setBase(row)}>{L('edit')}</button>}</td></tr>)}
-        {data.data && <tr><td>{L('defaults')}</td><td>CLT</td><td>—</td><td>—</td><td>—</td><td>{premiumText(L, data.data.defaults)}</td><td></td><td>{L('PENDING_COUNSEL')}</td><td></td></tr>}</tbody></table></div>
+    {data.data && editable && <ConfigForm<AttendanceRuleSet> row={base} busy={busy} saveLabel={L('save')} cancelLabel={L('cancel')} onCancel={base ? () => setBase(null) : undefined} fields={[
+      { name: 'code', label: L('rules_code'), required: true, initial: 'BR-CLT', maxLength: 40, pattern: '[A-Za-z0-9_\\-]{1,40}' }, { name: 'effectiveFrom', label: L('effective_from'), type: 'date', required: true, initial: today() },
+      { name: 'name', label: L('rule_name'), maxLength: 150 }, { name: 'unionName', label: L('union'), maxLength: 150 },
+      { name: 'agreementRef', label: L('cct_ref'), maxLength: 60, placeholder: 'SP001234/2026' }, { name: 'validUntil', label: L('valid_until'), type: 'date', parse: optional },
+      { name: 'legalReview', label: L('legal_review'), type: 'select', initial: 'PENDING_COUNSEL', options: ['PENDING_COUNSEL', 'CONFIRMED'].map(value => ({ value, label: L(value) })) },
+      { name: 'params', label: L('params'), type: 'textarea', rows: 14, initial: JSON.stringify({ ...data.data.defaults, ...(data.data.items[0]?.params ?? {}) }, null, 2), value: row => JSON.stringify({ ...data.data?.defaults, ...row.params }, null, 2),
+        parse: value => { try { return JSON.parse(value) as Record<string, unknown>; } catch { throw Error('JSON'); } } }]}
+      onSave={values => void act(async () => { await api('/time/rules', 'PUT', values); setBase(null); })} />}
+    <ConfigTable rows={data.data?.items ?? []} actionsLabel={L('actions')} actions={row => editable && <button disabled={busy} onClick={() => setBase(row)}>{L('edit')}</button>}
+      columns={[{ label: L('rules_code'), cell: row => `${row.code}${row.current ? ` · ${L('current')}` : ''}` }, { label: L('rule_name'), cell: row => `${row.name ?? ''}${row.unionName ? ` (${row.unionName})` : ''}` }, { label: L('effective_from'), cell: row => row.effectiveFrom },
+        { label: L('valid_until'), cell: row => `${row.validUntil ?? '—'}${row.expired ? ` ⚠ ${L('expired')}` : ''}` }, { label: L('cct_ref'), cell: row => row.agreementRef ?? '—' }, { label: L('premiums'), cell: row => premiumText(L, row.params) },
+        { label: L('employees_count'), cell: row => row.current ? row.employees : '' }, { label: L('legal_review'), cell: row => L(row.legalReview) }]}
+      extra={data.data && <tr><td>{L('defaults')}</td><td>CLT</td><td>—</td><td>—</td><td>—</td><td>{premiumText(L, data.data.defaults)}</td><td></td><td>{L('PENDING_COUNSEL')}</td><td></td></tr>} />
   </>;
 }
 
@@ -560,13 +565,13 @@ function Clocks({ api, file, L, act, busy, revision, can, locale, editable }: Sh
   return <>
     {editable && <DeviceImport api={api} L={L} act={act} busy={busy} clocks={list.data ?? []} />}
     {editable && <ClockImport api={api} L={L} act={act} busy={busy} revision={revision} can={can} locale={locale} />}
-    {editable && <form className="form-grid" key={editing?.id ?? 'new'} onSubmit={event => { const data = formData(event); void act(async () => { await api(editing ? `/time/clocks/${editing.id}` : '/time/clocks', editing ? 'PATCH' : 'POST', { code: text(data.code), name: text(data.name), kind: text(data.kind), serialNumber: optionalText(data.serialNumber), timeZone: text(data.timeZone), employerDocument: optionalText(data.employerDocument)?.replace(/[.\/\-\s]/g, '').toUpperCase(), employerName: optionalText(data.employerName), inpiRegistration: optionalText(data.inpiRegistration), orgUnitId: text(data.kind) === 'REP_C' ? optionalText(data.orgUnitId) ?? null : null, active: data.active === 'on', ...(editing ? { expectedVersion: editing.version } : {}) }); setEditing(null); }); }}>
-      <h3>{editing ? L('edit') : L('create')}</h3><label>{L('code')}<input name="code" required maxLength={40} defaultValue={editing?.code} /></label><label>{L('name')}<input name="name" required maxLength={120} defaultValue={editing?.name} /></label>
-      <label>{L('clock_kind')}<select name="kind" defaultValue={editing?.kind ?? 'REP_C'}><option value="REP_C">{L('kind_REP_C')}</option><option value="REP_P">{L('kind_REP_P')}</option></select></label><label>{L('serial')}<input name="serialNumber" maxLength={17} pattern="[0-9A-Za-z]{1,17}" defaultValue={editing?.serialNumber ?? ''} /></label>
-      <label>{L('time_zone')}<input name="timeZone" required defaultValue={editing?.timeZone ?? 'America/Sao_Paulo'} /></label><label>{L('employer_document')}<input name="employerDocument" defaultValue={editing?.employerDocument ?? ''} /></label>
-      <label>{L('employer')}<input name="employerName" maxLength={150} defaultValue={editing?.employerName ?? ''} /></label><label>{L('inpi')}<input name="inpiRegistration" maxLength={17} defaultValue={editing?.inpiRegistration ?? ''} /></label>
-      <label title={L('branch_hint')}>{L('branch')}<select name="orgUnitId" defaultValue={editing?.orgUnitId ?? ''}><option value="">{L('none')}</option>{units.data?.map(unit => <option key={unit.id} value={unit.id}>{unit.code} · {unit.name}</option>)}</select></label><label><input type="checkbox" name="active" defaultChecked={editing?.active ?? true} /> {L('active')}</label>
-      <button className="primary" disabled={busy}>{L('save')}</button>{editing && <button type="button" onClick={() => setEditing(null)}>{L('cancel')}</button>}</form>}
+    {editable && <ConfigForm<TimeClockRow> row={editing} title={editing ? L('edit') : L('create')} busy={busy} saveLabel={L('save')} cancelLabel={L('cancel')} onCancel={editing ? () => setEditing(null) : undefined} fields={[...codeName<TimeClockRow>(L),
+      { name: 'kind', label: L('clock_kind'), type: 'select', initial: 'REP_C', options: ['REP_C', 'REP_P'].map(value => ({ value, label: L(`kind_${value}`) })) }, { name: 'serialNumber', label: L('serial'), maxLength: 17, pattern: '[0-9A-Za-z]{1,17}', parse: optional },
+      { name: 'timeZone', label: L('time_zone'), required: true, initial: 'America/Sao_Paulo' }, { name: 'employerDocument', label: L('employer_document'), parse: value => optional(value)?.replace(/[.\/\-\s]/g, '').toUpperCase() },
+      { name: 'employerName', label: L('employer'), maxLength: 150, parse: optional }, { name: 'inpiRegistration', label: L('inpi'), maxLength: 17, parse: optional },
+      { name: 'orgUnitId', label: L('branch'), title: L('branch_hint'), type: 'select', options: [{ value: '', label: L('none') }, ...(units.data ?? []).map(unit => ({ value: unit.id, label: `${unit.code} · ${unit.name}` }))], parse: (value, all) => text(all.kind) === 'REP_C' ? optional(value) ?? null : null },
+      active<TimeClockRow>(L)]}
+      onSave={values => void act(async () => { await api(editing ? `/time/clocks/${editing.id}` : '/time/clocks', editing ? 'PATCH' : 'POST', { ...values, ...(editing ? { expectedVersion: editing.version } : {}) }); setEditing(null); })} />}
     {token && <p role="alert" className="notice">{L('push_token_once', { clock: token.clockCode, token: '' })}<code>{token.token}</code> <button type="button" onClick={() => setToken(null)}>✕</button></p>}
     {editable && <Unmatched api={api} L={L} revision={revision} locale={locale} />}
     {can('attendance.export') && <p className="muted">{L('afd_note')} {L('aej_note')}</p>}

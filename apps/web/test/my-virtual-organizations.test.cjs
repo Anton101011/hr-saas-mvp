@@ -22,7 +22,7 @@ test('mobile self page preserves scope and supports retry through the remote hoo
 test('mobile failure renders the actual RemoteStatus retry button and calls the page reload handler',()=>{
  const C=tag=>({children,...props})=>React.createElement(tag,props,children);
  const native={ScrollView:C('scroll'),View:C('view'),Text:C('text'),RefreshControl:C('refresh'),Pressable:C('pressable'),ActivityIndicator:C('spinner'),StyleSheet:{create:value=>value}};
- const actualUi=load('../../mobile/src/ui.tsx',{'react-native':native});let retries=0;
+ const actualUi=load('../../mobile/src/ui.tsx',{'./i18n':{useLocale:()=>({locale:'zh-CN'})},'react-native':native});let retries=0;
  const {MyVirtualOrganizationsScreen}=load('../../mobile/components/MyVirtualOrganizationsScreen.tsx',{'react-native':native,'../src/ui':actualUi,'../src/use-remote':{useRemote:()=>({data:null,error:'本机连接失败',loading:false,reload(){retries++;}})},'../src/i18n':localeMock});
  const output=MyVirtualOrganizationsScreen();assert.match(text(output),/本机连接失败/);
  function nodes(n){return n==null||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(nodes):typeof n.type==='function'?nodes(n.type(n.props)):[n,...nodes(n.props?.children)];}

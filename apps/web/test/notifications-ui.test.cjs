@@ -40,7 +40,7 @@ function setup(platform, { data = pageData, error = '', loading = false, permitt
   } else {
     const C = tag => ({ children, ...props }) => React.createElement(tag, props, children);
     const native = { ScrollView: C('scroll'), Text: C('text'), View: C('view'), RefreshControl: C('refresh'), Pressable: C('pressable'), ActivityIndicator: C('spinner'), StyleSheet: { create: value => value } };
-    const ui = load('../../mobile/src/ui.tsx', { 'react-native': native });
+    const ui = load('../../mobile/src/ui.tsx', { './i18n': { useLocale: () => ({ locale: 'zh-CN' }) }, 'react-native': native });
     Component = load('../../mobile/components/NotificationsScreen.tsx', { react: state, 'react-native': native, '../src/ui': ui, '../src/i18n': { useLocale: () => ({ locale: 'zh-CN' }) }, '../src/session': { useSession: () => ({ context: { user: { employeeId: null }, permissionCodes: permitted ? ['notifications.read_self'] : [] }, api: { request: api } }) }, '../src/use-remote': { useRemote: url => { reads.push(url); return { data: url ? data : null, error, loading, reload() { reloads++; } }; } } }).NotificationsScreen;
   }
   return { reads, writes, states, navigations, get reloads() { return reloads; }, render() { index = 0; assert.equal(typeof Component, 'function'); return platform === 'web' ? Component({ api }) : Component({ onNavigate: (tab, target) => navigations.push([tab, target]) }); } };

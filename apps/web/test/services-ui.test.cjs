@@ -21,7 +21,7 @@ function setup(platform, { read = true, create = true, manage = false, record = 
   else {
     const C = tag => ({ children, ...props }) => React.createElement(tag, props, children);
     const native = { ScrollView: C('scroll'), Text: C('text'), TextInput: C('input'), View: C('view'), RefreshControl: C('refresh'), Pressable: C('button'), ActivityIndicator: C('spinner'), StyleSheet: { create: value => value } };
-    Component = load('../../mobile/components/ServicesScreen.tsx', { react: hooks, 'react-native': native, '../src/ui': load('../../mobile/src/ui.tsx', { 'react-native': native }), '../src/i18n': { useLocale: () => ({ locale }) }, '../src/session': { useSession: () => ({ context: { user: { id: 'me', employeeId: null }, permissionCodes: [...(read ? ['services.read_self'] : []), ...(create ? ['services.create_self'] : [])] }, api: { request: api } }) }, '../src/use-remote': { useRemote: remote } }).ServicesScreen;
+    Component = load('../../mobile/components/ServicesScreen.tsx', { react: hooks, 'react-native': native, '../src/ui': load('../../mobile/src/ui.tsx', { './i18n': { useLocale: () => ({ locale: 'zh-CN' }) }, 'react-native': native }), '../src/i18n': { useLocale: () => ({ locale }) }, '../src/session': { useSession: () => ({ context: { user: { id: 'me', employeeId: null }, permissionCodes: [...(read ? ['services.read_self'] : []), ...(create ? ['services.create_self'] : [])] }, api: { request: api } }) }, '../src/use-remote': { useRemote: remote } }).ServicesScreen;
   }
   const s = { reads, writes, render() { index = 0; assert.equal(typeof Component, 'function'); return platform === 'web' ? Component({ api, userId: 'me', canReadSelf: read, canCreate: create, canManage: manage }) : Component(); } };
   return s;

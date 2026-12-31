@@ -133,7 +133,7 @@ test('web self refresh and mobile RemoteStatus expose retry without a write oper
   let retries = 0;
   const C = tag => ({ children, ...props }) => React.createElement(tag, props, children);
   const native = { ScrollView: C('scroll'), View: C('view'), Text: C('text'), RefreshControl: C('refresh'), Pressable: C('pressable'), ActivityIndicator: C('spinner'), StyleSheet: { create: value => value } };
-  const ui = load('../../mobile/src/ui.tsx', { 'react-native': native });
+  const ui = load('../../mobile/src/ui.tsx', { './i18n': { useLocale: () => ({ locale: 'zh-CN' }) }, 'react-native': native });
   const mobile = load('../../mobile/components/MyCostAllocationsScreen.tsx', { 'react-native': native, '../src/ui': ui, '../src/use-remote': { useRemote: () => ({ data: null, loading: false, error: '读取失败', reload() { retries++; } }) }, '../src/i18n': localeMock }).MyCostAllocationsScreen();
   nodes(mobile).find(n => n.type === 'pressable' && text(n) === '重新加载').props.onPress();
   assert.equal(retries, 1);
