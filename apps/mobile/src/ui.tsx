@@ -1,4 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useLocale } from './i18n';
 
 export const ui = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#f6f8fc' }, content: { padding: 20, paddingBottom: 40, gap: 14 },
@@ -13,5 +14,6 @@ export function Action({ title, onPress, disabled = false, secondary = false }: 
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} onPress={onPress} disabled={disabled} style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 10, backgroundColor: secondary ? '#eef2ff' : '#4f46e5', opacity: disabled ? 0.45 : pressed ? 0.7 : 1, alignItems: 'center', justifyContent: 'center' })}><Text style={{ color: secondary ? '#4338ca' : '#fff', fontWeight: '600' }}>{title}</Text></Pressable>;
 }
 export function RemoteStatus({ loading, error, reload }: { loading: boolean; error: string; reload: () => void }) {
-  return <View style={{ gap: 10 }}>{loading && <ActivityIndicator accessibilityLabel="加载中" color="#4f46e5" />}{!!error && <><Text accessibilityRole="alert" style={ui.error}>{error}</Text><Action title="重新加载" onPress={reload} secondary /></>}</View>;
+  const pt = useLocale().locale === 'pt-BR';
+  return <View style={{ gap: 10 }}>{loading && <ActivityIndicator accessibilityLabel={pt ? 'Carregando' : '加载中'} color="#4f46e5" />}{!!error && <><Text accessibilityRole="alert" style={ui.error}>{error}</Text><Action title={pt ? 'Recarregar' : '重新加载'} onPress={reload} secondary /></>}</View>;
 }

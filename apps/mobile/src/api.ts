@@ -6,7 +6,7 @@ export class ApiError extends Error {
 
 export function normalizeApiBase(value: string): string {
   const url = new URL(value.trim());
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('请输入有效的 API 地址');
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('Endereço de API inválido / 请输入有效的 API 地址');
   return url.toString().replace(/\/+$/, '');
 }
 

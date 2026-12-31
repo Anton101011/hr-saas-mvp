@@ -33,10 +33,11 @@ export function SessionProvider({ children }: PropsWithChildren) {
   }, [api, token]);
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
     const access = passwordToken || token;
-    if (!access) throw Error('请重新登录后修改密码。');
+    const pt = locale === 'pt-BR';
+    if (!access) throw Error(pt ? 'Entre novamente para alterar a senha.' : '请重新登录后修改密码。');
     const client = new ApiClient(mobileApiBase, access, () => { setPasswordToken(current => current === access ? null : current); setSession(current => current?.token === access ? null : current); }, locale);
     const result = await client.request<ChangePasswordResult>('/auth/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
-    if (!result.changed || !result.reauthenticate) throw Error('密码修改结果无效，请重新登录确认。');
+    if (!result.changed || !result.reauthenticate) throw Error(pt ? 'Não foi possível confirmar a troca de senha. Entre novamente.' : '密码修改结果无效，请重新登录确认。');
     setPasswordToken(current => current === access ? null : current); setSession(current => current?.token === access ? null : current);
   }, [locale, passwordToken, token]);
   return <SessionContext.Provider value={{ context: session?.context ?? null, api, login, logout, refreshContext, passwordChangeRequired: !!passwordToken, changePassword }}>{children}</SessionContext.Provider>;
